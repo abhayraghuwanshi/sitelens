@@ -49,7 +49,7 @@ export default {
 <tr><td>Simple stats, the easiest self-host</td><td>Umami</td><td>MIT licence, one Node app and a database, clean dashboard</td></tr>
 <tr><td>Simple stats, with a hosted option from the same team</td><td>Plausible</td><td>Mature, privacy-first, offered both self-hosted and as a paid cloud</td></tr>
 <tr><td>Everything GA4 does, on your own server</td><td>Matomo</td><td>Goals, ecommerce, segments, tag manager, and a long track record</td></tr>
-<tr><td>Product analytics for an app</td><td>PostHog</td><td>Funnels, retention, replay and flags in one tool (<a href="/guides/product-analytics-tools/">lesson 7</a>)</td></tr>
+<tr><td>Product analytics for an app</td><td>PostHog</td><td>Funnels, retention, replay and flags in one tool (<a href="/guides/product-analytics-tools/">product analytics tools</a>)</td></tr>
 <tr><td>Funnels and replay in a lighter package</td><td>Rybbit</td><td>Newer, growing quickly; check it’s mature enough for you</td></tr>
 <tr><td>The absolute minimum, no personal data</td><td>GoatCounter or Shynet</td><td>Tiny, private, and fine for a blog or docs site</td></tr>
 </tbody>
@@ -62,7 +62,7 @@ export default {
 <li><strong>Upgrades</strong> sometimes need database migrations. Read the release notes before you update.</li>
 <li><strong>Licences</strong> matter if you change the code: AGPL means that if you run a modified version as a service, you share your changes.</li>
 </ul>
-<p>If you don’t want to run a server, most of these offer a hosted plan, and so do closed-source privacy tools such as Fathom and Simple Analytics (<a href="/guides/google-analytics-alternatives/">lesson 5</a>).</p>
+<p>If you don’t want to run a server, most of these offer a hosted plan, and so do closed-source privacy tools such as Fathom and Simple Analytics (<a href="/guides/google-analytics-alternatives/">analytics alternatives</a>).</p>
 
 <h2>Keep your history when you switch</h2>
 <p>None of these imports your old Google Analytics data completely. Export the reports you care about first, and run both trackers side by side for a few weeks so you can see how the numbers differ. Different tools count visits differently, so a 20% gap is normal. Kauzl reads Plausible, PostHog and Cloudflare Web Analytics as well as Google Analytics; Umami is on our list.</p>

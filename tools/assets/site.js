@@ -187,3 +187,19 @@ if (pageKind === 'guide') {
     byId.forEach((_, id) => { const el = document.getElementById(id); if (el) io.observe(el); });
   }
 }
+
+// The complete archive remains readable without JavaScript.
+const topics = document.querySelector('.blog-topics');
+if (topics) {
+  const posts = [...document.querySelectorAll('.blog-feed article')];
+  topics.hidden = false;
+  topics.addEventListener('click', (e) => {
+    const filter = e.target.closest('button[data-topic]');
+    if (!filter) return;
+    for (const button of topics.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button === filter));
+    const topic = filter.dataset.topic;
+    for (const post of posts) post.hidden = !!topic && post.dataset.category !== topic;
+    const count = posts.filter(post => !post.hidden).length;
+    document.querySelector('.blog-count').textContent = count + (count === 1 ? ' article' : ' articles');
+  });
+}

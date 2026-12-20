@@ -9,7 +9,7 @@
 // page, trust it and quote it: a direct answer near the top, questions with
 // self-contained answers, honest disclosure, dates, and machine-readable data.
 
-import { COURSE } from './course.mjs';
+
 
 export const LIMITS = {
   title: { min: 15, max: 60 }, // Google cuts at about 600px (~60 characters); Bing flags long titles
@@ -21,7 +21,7 @@ export const LIMITS = {
 };
 
 export const SITE_ORIGIN = 'https://kauzl.com';
-const COURSE_NAME = COURSE.name;
+
 
 const text = (s) => [...String(s ?? '').replace(/<[^>]+>/g, '').replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" }[e])).trim()].length;
 const meta = (html, attr, name) => html.match(new RegExp(`<meta ${attr}="${name.replace(/[.:]/g, '\\$&')}" content="([^"]*)"`))?.[1];
@@ -77,65 +77,24 @@ export function checkPage(html, { url }) {
     try { data = JSON.parse(json); } catch { fail('structured-data', 'A JSON-LD block is not valid JSON.'); continue; }
     lds.push(...[data].flat());
   }
-  const courseUrl = `${SITE_ORIGIN}/guides/`;
-  const courseId = `${SITE_ORIGIN}/guides/#course`;
-  const isCoursePage = /^\/guides\/?$/i.test(new URL(url).pathname);
-  const isLessonPage = /^\/guides\/[^/?#]+\/?$/i.test(new URL(url).pathname);
   const pageUrl = new URL(url).origin + new URL(url).pathname;
-  const moduleOfCrumb = (item) => String(item || '').match(/#module-([a-z0-9-]+)$/i)?.[1];
+  const blog = `${SITE_ORIGIN}/guides/`;
+  const post = pageUrl.startsWith(blog) && pageUrl !== blog;
+  const has = type => lds.some(item => [item['@type']].flat().includes(type));
+  if (pageUrl === blog && !has('Blog')) fail('structured-data', 'The blog needs Blog metadata.');
+  if (post && (!has('BlogPosting') || !has('BreadcrumbList'))) fail('structured-data', 'Posts need BlogPosting and breadcrumbs.');
   for (const item of lds) {
-    const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
+    const types = [item['@type']].flat();
     if (!item['@context'] || !item['@type']) fail('structured-data', 'Every JSON-LD block needs @context and @type.');
-    if (types.includes('Article') || types.includes('LearningResource')) {
-      const isLesson = types.includes('LearningResource');
-      for (const k of ['headline', 'datePublished', 'dateModified', 'author', 'publisher']) if (!item[k]) fail('structured-data', `The Article needs ${k}.`);
-      if (item.headline && text(item.headline) > LIMITS.headline.max) fail('structured-data', `The Article headline is over ${LIMITS.headline.max} characters.`);
-      if (isLesson) {
-        // A lesson is an Article and a LearningResource of the one Kauzl course.
-        if (!types.includes('Article') || !types.includes('LearningResource')) fail('structured-data', 'A lesson should be an Article and a LearningResource.');
-        if (item['@id'] !== `${pageUrl}#lesson`) fail('structured-data', `The lesson @id should end in #lesson (found ${item['@id']}).`);
-        for (const k of ['learningResourceType', 'educationalLevel', 'timeRequired', 'position', 'teaches', 'isPartOf']) if (item[k] === undefined) fail('structured-data', `The lesson needs ${k}.`);
-        if (item.learningResourceType !== 'Lesson') fail('structured-data', 'The lesson should be learningResourceType "Lesson".');
-        if (item.educationalLevel !== 'Beginner') fail('structured-data', 'The lesson should be educationalLevel "Beginner".');
-        if (!/^PT\d+M$/.test(String(item.timeRequired))) fail('structured-data', `The lesson timeRequired should be an ISO duration like "PT<minutes>M" (found ${item.timeRequired}).`);
-        if (typeof item.position !== 'number') fail('structured-data', 'The lesson should have a numeric position.');
-        if (!Array.isArray(item.teaches)) fail('structured-data', 'The lesson should teach its goal as an array of strings.');
-        const part = item.isPartOf || {};
-        if (part['@id'] !== courseId) fail('structured-data', `The lesson should be part of the course (${courseId}).`);
-        if (part.name !== COURSE_NAME || part.url !== courseUrl) fail('structured-data', `The lesson isPartOf should name and link the course (${courseUrl}).`);
-      }
+    if (types.includes('Blog') && (item.url !== blog || !item.name || !item.blogPost?.length)) fail('structured-data', 'The blog needs a name, URL and posts.');
+    if (types.includes('Article') || types.includes('BlogPosting')) {
+      for (const k of ['headline', 'datePublished', 'dateModified', 'author', 'publisher']) if (!item[k]) fail('structured-data', `The article needs ${k}.`);
+      if (item.headline && text(item.headline) > LIMITS.headline.max) fail('structured-data', 'Article headline too long.');
+      if (post && (item.isPartOf?.['@id'] !== `${blog}#blog` || item.mainEntityOfPage !== pageUrl)) fail('structured-data', 'Check the blog and article URLs.');
     }
-    if (types.includes('FAQPage') && !(item.mainEntity?.length >= LIMITS.faq.min)) fail('structured-data', `An FAQPage needs at least ${LIMITS.faq.min} questions.`);
-    if (types.includes('Course')) {
-      // The course page describes one free course, with its modules and parts.
-      if (item['@id'] !== courseId) fail('structured-data', `The Course @id should be ${courseId}.`);
-      for (const k of ['name', 'description', 'url', 'inLanguage', 'provider', 'isAccessibleForFree', 'educationalLevel', 'offers', 'hasCourseInstance', 'teaches', 'syllabusSections', 'hasPart']) if (item[k] === undefined) fail('structured-data', `The Course needs ${k}.`);
-      if (item.inLanguage !== 'en') fail('structured-data', 'The Course should be inLanguage "en".');
-      const provider = item.provider || {};
-      // The plan pins the provider url to the bare origin with its trailing slash.
-      if (provider['@type'] !== 'Organization' || provider.name !== 'Kauzl' || provider.url !== `${SITE_ORIGIN}/`) fail('structured-data', 'The Course should name Kauzl (Organization) as provider.');
-      if (item.isAccessibleForFree !== true) fail('structured-data', 'The Course should be isAccessibleForFree.');
-      if (item.educationalLevel !== 'Beginner') fail('structured-data', 'The Course should be educationalLevel "Beginner".');
-      const offer = item.offers || {};
-      if (Number(offer.price) !== 0 || offer.priceCurrency !== 'USD') fail('structured-data', 'The Course offer should be free: price 0, USD.');
-      const instance = item.hasCourseInstance || {};
-      if (instance.courseMode !== 'Online') fail('structured-data', 'The Course instance should be courseMode "Online".');
-      if (!/^PT\d+M$/.test(String(instance.courseWorkload))) fail('structured-data', `The Course instance should have courseWorkload like "PT<minutes>M" (found ${instance.courseWorkload}).`);
-      if (!Array.isArray(item.teaches) || !item.teaches.length) fail('structured-data', 'The Course should teach, one short line per module.');
-      if (!Array.isArray(item.syllabusSections) || !item.syllabusSections.length) fail('structured-data', 'The Course should have syllabusSections.');
-      for (const s of item.syllabusSections) if (!s?.name || !s?.description || !s?.timeRequired) fail('structured-data', 'Each course Syllabus should have name, description and timeRequired.');
-      if (!Array.isArray(item.hasPart) || !item.hasPart.length) fail('structured-data', 'The Course should have hasPart, its lessons in order.');
-    }
-    if (types.includes('BreadcrumbList')) {
-      const items = [...(item.itemListElement || [])].sort((a, b) => (a.position || 0) - (b.position || 0)).map((x) => x.item);
-      if (isCoursePage && items.length !== 1) fail('structured-data', `The course page should have one breadcrumb item, the course (found ${items.length}).`);
-      if (isLessonPage) {
-        if (items.length !== 3) fail('structured-data', `A lesson page should have a 3-item BreadcrumbList: Course, module, lesson (found ${items.length}).`);
-        if (items[0] !== courseUrl) fail('structured-data', `The first breadcrumb item should be the course (${courseUrl}).`);
-        const moduleId = moduleOfCrumb(items[1]);
-        if (!moduleId) fail('structured-data', `The second breadcrumb item should be the module (#module-<id>) (found ${items[1]}).`);
-        if (items[2] !== pageUrl) fail('structured-data', `The third breadcrumb item should be the lesson (${items[2]}).`);
-      }
+    if (post && types.includes('BreadcrumbList')) {
+      const items = item.itemListElement || [];
+      if (items.length !== 2 || items[0].item !== blog || items[1].item !== pageUrl) fail('structured-data', 'Breadcrumbs should link the blog and current article.');
     }
   }
   return problems;

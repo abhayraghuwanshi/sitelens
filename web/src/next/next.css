@@ -2679,3 +2679,8 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 }
 .nx-pop-user .nx-noacct-sheet { display: none; }
 .nx-ptop .nx-noacct-chip.nx-ptop-btn { width: auto; height: 32px; border-radius: var(--radius-pill); white-space: nowrap; }
+
+.tl-recap { max-width: 78ch; overflow-wrap: anywhere; }
+.tl-recap p { margin: 6px 0 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.4; }
+.tl-recap ul { margin: 10px 0 0; padding-left: 1.2em; color: var(--text-2); line-height: 1.55; }
+.tl-recap li + li { margin-top: 5px; }

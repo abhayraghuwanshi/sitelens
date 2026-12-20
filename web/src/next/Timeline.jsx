@@ -244,16 +244,22 @@ export function Timeline({ site, sites, params }) {
   const step = (dir) => (zoom === 'month' ? go({ month: shiftMonth(month, dir), day: '' }) : go({ end: addD(end, dir * ZOOMS[zoom]), day: '' }));
   const offNext = zoom === 'year' || (zoom === 'month' ? month >= last.slice(0, 7) : end >= last);
   const months = Array.from({ length: 6 }, (_, i) => shiftMonth(last.slice(0, 7), -i));
-  const byLabel = custom ? 'Custom events' : L?.name || (lens === 'amount' ? 'Daily totals' : 'vs usual');
+  // Home uses the full day report, independent of a single metric or breakdown.
+  const home = zoom === 'day' && lens === 'amount';
+  const summaryDate = zoom === 'day' ? end : picked || lastData;
+  const showSummary = () => go({ z: 'day', end: summaryDate <= yesterday ? summaryDate : yesterday, day: '', by: '', f: '', m: '', v: '' });
+  const showLens = (by, f = '') => go({ by, f, ...(home ? { z: '', month: end.slice(0, 7), day: end } : {}) });
+  const byLabel = home ? 'Home' : custom ? 'Custom events' : L?.name || (lens === 'amount' ? 'Daily totals' : 'vs usual');
   const lensItems = (
     <>
-      <MenuItem on={lens === 'amount'} onClick={() => go({ by: '', f: '' })}>Daily totals</MenuItem>
-      <MenuItem on={lens === 'change'} onClick={() => go({ by: 'change', f: '' })}>Change vs usual</MenuItem>
+      <MenuItem on={home} onClick={showSummary}>Home · Daily summary</MenuItem>
+      <MenuItem on={!home && lens === 'amount'} onClick={() => showLens('')}>Daily totals</MenuItem>
+      <MenuItem on={lens === 'change'} onClick={() => showLens('change')}>Change vs usual</MenuItem>
       <hr /><span class="tl-lab">Break down by</span>
-      {Object.entries(LENSES).map(([k, x]) => <MenuItem key={k} on={lens === k} onClick={() => go({ by: k, f: '' })}>{x.name}</MenuItem>)}
+      {Object.entries(LENSES).map(([k, x]) => <MenuItem key={k} on={lens === k} onClick={() => showLens(k)}>{x.name}</MenuItem>)}
       {customTypes.length > 0 && <>
         <hr /><span class="tl-lab">Custom event types</span>
-        {customTypes.map(({ key, label }) => <MenuItem key={key} on={custom && focus === key} onClick={() => go({ by: 'custom', f: key })}>{label}</MenuItem>)}
+        {customTypes.map(({ key, label }) => <MenuItem key={key} on={custom && focus === key} onClick={() => showLens('custom', key)}>{label}</MenuItem>)}
       </>}
     </>
   );
@@ -305,7 +311,7 @@ export function Timeline({ site, sites, params }) {
   const metricErrors = hasMetricPicker && lead.data?.by === lens && lead.data.errors?.length > 0
     ? <p class="nx-note-line warn">{lead.data.errors.map((e) => `${e.site}: ${e.message}`).join(' · ')}</p>
     : null;
-  const pickerSlot = (
+  const pickerSlot = !home && (
     <span class="tl-picker-slot">
       {timelinePicker}
       {timelinePicker && <Icon name="updown" size={11} />}
@@ -339,7 +345,7 @@ export function Timeline({ site, sites, params }) {
         {phone ? (
           <span class="tl-bar">
             <span data-tour="opts"><OptionsSheet title="Timeline view" label="View options">
-              <section class="nx-opts-sec"><h3 class="nx-label-sm">Colour the days</h3><div class="nx-pop-list">{lensItems}</div></section>
+              <section class="nx-opts-sec"><h3 class="nx-label-sm">Timeline view</h3><div class="nx-pop-list">{lensItems}</div></section>
               {zoom !== 'day' && <section class="nx-opts-sec"><h3 class="nx-label-sm">Draw as</h3>{drawAs}</section>}
               <section class="nx-opts-sec"><h3 class="nx-label-sm">Marks on the days</h3><div class="nx-pop-list">{markRows}</div></section>
               <section class="nx-opts-sec"><button type="button" class="nx-pop-row" onClick={() => setTimeout(() => setTouring(true), 300)}><Icon name="sparkles" size={14} />Take the tour</button></section>
@@ -349,7 +355,7 @@ export function Timeline({ site, sites, params }) {
         ) : (
           <span class="tl-bar">
             <span class="tl-filter-group" data-tour="by">
-              <Menu name="by" open={menu} setOpen={setMenu} label={<>{byLabel} <Icon name="updown" size={11} /></>} cls="nx-chip tl-breakdown" title="What colours the days">{lensItems}</Menu>
+              <Menu name="by" open={menu} setOpen={setMenu} label={<>{byLabel} <Icon name="updown" size={11} /></>} cls="nx-chip tl-breakdown" title="Timeline view">{lensItems}</Menu>
               {pickerSlot}
             </span>
             <span data-tour="marks"><Menu name="marks" open={menu} setOpen={setMenu} label={<>{marksLabel} <Icon name="updown" size={11} /></>} cls="nx-chip">{markRows}</Menu></span>
@@ -1017,8 +1023,17 @@ export function DayPanel({ site, scope, date, ctx, onClose, inline }) {
           ))}
         </div>
       )}
-      {d.error ? <ErrorState error={d.error} onRetry={d.reload} /> : !d.data ? <Loading height={200} /> : (
+      {d.error ? <ErrorState error={d.error} onRetry={d.reload} /> : !d.data || d.data.date !== date ? <Loading height={200} /> : (
         <>
+          {d.data.headline && (
+            <section class="tl-recap" aria-label="Daily summary">
+              <h3 class="nx-label-sm">Daily summary</h3>
+              <p>{d.data.headline}</p>
+              {d.data.lines?.length > 0 && <ul>{d.data.lines.map((line, i) => (
+                <li key={i}>{line.text}</li>
+              ))}</ul>}
+            </section>
+          )}
           {changes.length > 0 && (
             <div class="tl-sec tl-day-section">
               <h3 class="nx-label-sm">Key changes</h3>

@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { checkPage, checkGuide, checkSite, describe } from './seo-rules.mjs';
 import { owl } from './assets/lib/owl.js';
-import { COURSE, MODULES, COURSE_ORDER, PATHS, lessonNo, moduleOf, inCourseOrder } from './course.mjs';
+import { MODULES, moduleOf } from './course.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Asset URLs carry a hash of the assets folder, so a deploy never pairs new
@@ -46,7 +46,7 @@ const ORDER = [
   'serp-preview', 'open-graph-preview', 'schema-generator',
 ];
 
-// The owl's line on the course page before anyone has answered anything.
+
 
 // 24px line icons, drawn with currentColor (no emoji).
 const ICON_PATHS = {
@@ -82,10 +82,7 @@ async function loadGuides() {
   for (const g of guides) g.minutes = Math.max(3, Math.round(strip([g.body, ...(g.inShort || []), ...(g.faq || []).flat()].join(' ')).split(' ').length / 200));
   const bad = guides.map((g) => describe(`guides/${g.slug}`, checkGuide(g))).filter(Boolean);
   if (bad.length) throw new Error(`Guides break the GEO rules (tools/seo-rules.mjs, docs/seo-rules.md):\n${bad.join('\n')}`);
-  const badPath = Object.values(PATHS).flat().filter((s) => !guides.some((g) => g.slug === s));
-  if (badPath.length) throw new Error(`The course paths (tools/course.mjs) name lessons that are not in the course: ${[...new Set(badPath)].join(', ')}`);
-  ALL_GUIDES = guides;
-  return inCourseOrder(guides);
+  return guides.sort((a, b) => b.published.localeCompare(a.published) || a.slug.localeCompare(b.slug));
 }
 
 async function loadPages() {
@@ -126,7 +123,7 @@ ${ld.map(jsonLd).join('\n')}
 <a class="skip" href="#main">${skip}</a>
 <header class="top"><div class="wrap">
   <div class="brand"><a class="home-link" href="${APP}/home" aria-label="Kauzl home">${owl(30, { variant: 'paper' })}<span class="word">kauzl</span></a><a class="tag" href="${href('')}">free tools</a></div>
-  <nav aria-label="Main"><a href="${href('')}">Tools</a><a href="${ghref('')}">Course</a><a href="${APP}/tour/">Look inside</a><a class="btn amber small" href="#early-access">Get early access</a></nav>
+  <nav aria-label="Main"><a href="${href('')}">Tools</a><a href="${ghref('')}">Blog</a><a href="${APP}/tour/">Look inside</a><a class="btn amber small" href="${APP}/start">Open Kauzl</a></nav>
 </div></header>
 ${band}
 <main class="wrap" id="main">${body}</main>
@@ -140,10 +137,7 @@ ${scripts.map((s) => `<script type="module" src="${BASE}/assets/${s}?v=${ASSET_V
   return html;
 }
 
-// Kauzl is invite-only: the call to action is the early-access form, posted to
-// the app's /waitlist (same origin when the tools are served at kauzl.com/tools/).
-// from= records where people joined: tools or guides.
-// A lesson body cut into its h2 sections, each shaped by what it holds, so
+// An article body cut into its h2 sections, each shaped by what it holds, so
 // they don't all read as the same block: a number per section, "Choose X if /
 // Choose Y if" side by side, tables and code in their own frame.
 const anchor = (t) => strip(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
@@ -175,33 +169,17 @@ function sectionize(html) {
   return { html: out, toc: secs.map((s) => ({ id: s.id, title: strip(s.title) })) };
 }
 
-// The end of a lesson: one short box in the reading column, no chart.
-function ctaCompact(from = 'guides') {
-  return `<aside class="cta-mini" id="early-access" aria-label="Get early access to Kauzl">
-<div><b>See what happened on your site, day by day.</b><p>Kauzl puts your traffic, search and AI answers on one calendar, next to what you shipped.</p></div>
-<form class="join" method="post" action="${APP}/waitlist">
-<input type="hidden" name="from" value="${from}">
-<label class="hp" aria-hidden="true">Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label>
-<input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@company.com" aria-label="Your email">
-<button class="btn amber" type="submit">Get early access</button>
-</form>
-</aside>`;
+function ctaCompact() {
+  return `<aside class="cta-mini" id="early-access"><div><b>See your traffic on a calendar</b><p>Compare visits and sign-ups with the day you shipped a change.</p></div><a class="btn amber" href="${APP}/start">Open Kauzl</a></aside>`;
 }
 
-function cta(c = {}, from = 'tools') {
-  return `<aside class="cta" id="early-access" aria-label="Get early access to Kauzl">
-<div class="cta-copy">${owl(56, { variant: 'paper' })}
-<h2>${c.title || 'See what happened on your site, day by day.'}</h2>
-<p>${c.text || 'Kauzl is an analytics calendar: each day’s traffic, search and AI answers next to what you shipped, posted and launched, and what moved and why.'}</p>
-<form class="join" method="post" action="${APP}/waitlist">
-<input type="hidden" name="from" value="${from}">
-<label class="hp" aria-hidden="true">Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label>
-<input type="email" name="email" required maxlength="254" autocomplete="email" placeholder="you@company.com" aria-label="Your email">
-<button class="btn amber" type="submit">Get early access</button>
-</form>
-<p class="fine">Kauzl is opening to a few teams at a time. <a href="${APP}/tour/">Look inside first</a> · <a href="${APP}/login">Sign in</a></p></div>
-<div class="cta-chart" aria-hidden="true"><span class="lbl">Your last launch</span>
-<div class="bars"><i class="b"></i><i class="a"></i></div><div class="keys"><span>Before</span><span>After</span></div></div>
+function cta(c = {}) {
+  return `<aside class="mac-download" id="early-access" aria-label="Kauzl for Mac">
+${owl(54, { variant: 'paper' })}
+<div><h2>${c.title || 'See what changed after your launch.'}</h2>
+<p>${c.text || 'Compare traffic and sign-ups with your releases and campaigns on one calendar.'}</p></div>
+<div class="mac-action"><a class="btn amber" href="https://get.kazekit.com/kauzl">Download Kauzl for Mac ↓</a>
+<small>Apple silicon · macOS 13.5 or later</small></div>
 </aside>`;
 }
 
@@ -222,7 +200,7 @@ ${cta(p.cta)}
 <article class="content">${p.content || ''}
 ${p.faq?.length ? `<h2>Questions</h2><div class="faq">${p.faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>` : ''}
 </article>
-${reading.length ? `<h2 class="section-title">Learn it in the course</h2><ol class="clist">${reading.map(courseRow).join('')}</ol>` : ''}
+${reading.length ? `<h2 class="section-title">Related articles</h2><ol class="clist">${reading.map(postRow).join('')}</ol>` : ''}
 <h2 class="section-title">More free tools</h2>
 <div class="grid">${more.map(tile).join('')}</div>`;
   const ld = [{
@@ -240,113 +218,67 @@ ${reading.length ? `<h2 class="section-title">Learn it in the course</h2><ol cla
   return layout({ slug: p.slug, page: `tool:${p.slug}`, title: p.title, description: p.description, band, body, ld, scripts: p.script ? [p.script] : [] });
 }
 
-// The guides are one free course, "Learn web analytics for your app": five
-// modules of numbered lessons, read in order or dipped into. The course itself
-// (name, modules, lesson order) lives in tools/course.mjs, the one source of
-// truth; a guide must be listed there to get a lesson number, one that isn't is
-// appended at the end.
+const topic = (g) => MODULES[moduleOf(g.slug)]?.name || 'Analytics';
+const postRow = (g) => `<li><a class="lrow" href="${ghref(g.slug)}"><span class="ltitle">${esc(g.h1 || g.title)}</span><span class="lmin">${g.minutes} min read</span></a></li>`;
 
-let ALL_GUIDES = [];
-// One lesson in the course list: number, title, minutes.
-const courseRow = (g) => `<li><a class="lrow" href="${ghref(g.slug)}"><span class="lnum">${lessonNo(g, ALL_GUIDES)}</span><span class="ltitle">${esc(g.short || g.h1)}</span><span class="lmin">${g.minutes} min</span></a></li>`;
-const lessonLink = (g, dir) => g ? `<a class="lesson-link ${dir}" href="${ghref(g.slug)}"><span>${dir === 'prev' ? '← Previous' : 'Next →'} · Lesson ${lessonNo(g, ALL_GUIDES)}</span><b>${esc(g.short || g.h1)}</b></a>` : '<span></span>';
-
-// One lesson: hero with its place in the course, an "In short" box, the body,
-// FAQ, previous and next lessons, the tools it uses, and the rest of its module.
 function guidePage(g, guides, pages) {
   const tools = pages.filter((p) => (g.tools || []).includes(p.slug));
-  const ordered = inCourseOrder(guides);
-  const i = ordered.indexOf(g);
-  const n = lessonNo(g, guides);
-  const m = moduleOf(g.slug);
-  const modName = m >= 0 ? `Module ${m + 1}: ${MODULES[m].name}` : 'More lessons';
-  // The owl can only ever say the welcome and the module-finished lines; the
-  // checkpoint's own answers live in the goal/steps/check the build renders.
-  const checkpoint = (g) => {
-    if (!g.steps?.length && !g.check?.length) return '';
-    let html = `<h2>Checkpoint</h2>`;
-    if (g.steps?.length) html += `<h3>Do it now</h3><ul class="do-now">${g.steps.map((s, i) => `<li><label><input type="checkbox" data-step="${i}" /> <span>${s.text}${s.href ? ` <a href="${esc(s.href)}">${esc(s.href)}</a>` : ''}</span></label></li>`).join('')}</ul>`;
-    if (g.check?.length) html += `<h3>Check yourself</h3>${g.check.map((q, qi) => `<fieldset class="check"><legend>${q.q}</legend>${q.options.map((o, oi) => `<label><input type="radio" name="check-${qi}" value="${oi}"${q.answer === oi ? ' checked' : ''}> ${o}</label>`).join('')}${q.why ? `<details class="check-why"><summary>Why</summary><p>${q.why}</p></details>` : ''}</fieldset>`).join('')}`;
-    return html;
-  };
-  // Module crumb and breadcrumb: the module is a section of the course, so it
-  // links there rather than to a lesson.
-  const modCrumb = m >= 0 ? `<a href="${SITE}${GUIDES}/#module-${MODULES[m].id}">${esc(MODULES[m].name)}</a>` : esc(modName);
+  const related = guides.filter((post) => post !== g && topic(post) === topic(g)).slice(0, 3);
   const band = `<section class="band article-band"><div class="wrap band-in">
-<div class="band-copy"><p class="crumbs"><a href="${ghref('')}">${esc(COURSE.name)}</a><span aria-hidden="true"> / </span>${modCrumb}</p>
+<div class="band-copy"><p class="crumbs"><a href="${ghref('')}">Blog</a><span aria-hidden="true"> / </span>${esc(topic(g))}</p>
 <h1>${esc(g.h1 || g.title)}</h1><p class="lead">${g.lead || g.description}</p>
-<p class="article-meta"><span class="lesson-badge">Lesson ${n} of ${guides.length}</span> By the Kauzl team · Updated <time datetime="${g.updated || g.published}">${fmtDate(g.updated || g.published)}</time> · ${g.minutes} min read</p></div>
+<p class="article-meta">By the Kauzl team · Updated <time datetime="${g.updated || g.published}">${fmtDate(g.updated || g.published)}</time> · ${g.minutes} min read</p></div>
 </div></section>`;
   const sec = sectionize(g.body);
-  const extra = [...(checkpoint(g) ? [{ id: 'checkpoint', title: 'Checkpoint' }] : []), ...(g.faq?.length ? [{ id: 'questions', title: 'Questions' }] : [])];
-  const toc = [...sec.toc, ...extra];
+  const toc = g.faq?.length ? [...sec.toc, { id: 'questions', title: 'Questions' }] : sec.toc;
   const body = `
 <div class="lesson-wrap">
 ${toc.length > 2 ? `<nav class="toc" aria-label="On this page"><div><p>On this page</p><ol>${toc.map((t) => `<li><a href="#${t.id}">${esc(t.title)}</a></li>`).join('')}</ol></div></nav>` : ''}
 <article class="content article">
 ${g.inShort?.length ? `<aside class="in-short"><p class="lbl">In short</p><ul>${g.inShort.map((x) => `<li>${x}</li>`).join('')}</ul></aside>` : ''}
-${g.goal?.length ? `<section class="ls-goal"><h2>By the end of this lesson</h2><ul>${g.goal.map((t) => `<li>${t}</li>`).join('')}</ul></section>` : ''}
 ${sec.html}
-${checkpoint(g) ? `<section class="ls-wrap ls-check" id="checkpoint">${checkpoint(g)}</section>` : ''}
 ${g.faq?.length ? `<section class="ls-wrap ls-faq" id="questions"><h2>Questions</h2><div class="faq">${g.faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div></section>` : ''}
 </article>
 </div>
-<nav class="lesson-nav" aria-label="Course lessons">${lessonLink(ordered[i - 1], 'prev')}${lessonLink(ordered[i + 1], 'next')}</nav>
+${related.length ? `<section class="blog-related"><h2>Related articles</h2><ul class="clist">${related.map(postRow).join('')}</ul></section>` : ''}
 ${tools.length ? `<section class="try"><h2>Try it with a free tool</h2><ul>${tools.map((p) => `<li><a href="${href(p.slug)}"><b>${esc(p.name)}</b><span>${esc(p.blurb || p.description)}</span></a></li>`).join('')}</ul></section>` : ''}
 ${ctaCompact('guides')}`;
   const ld = [{
-    '@context': 'https://schema.org', '@type': ['Article', 'LearningResource'], '@id': `${gurl(g.slug)}#lesson`,
+    '@context': 'https://schema.org', '@type': 'BlogPosting', '@id': `${gurl(g.slug)}#article`,
     headline: g.h1 || g.title, description: g.description,
     datePublished: g.published, dateModified: g.updated || g.published, mainEntityOfPage: gurl(g.slug),
     author: { '@type': 'Organization', name: 'Kauzl', url: APP }, publisher: { '@type': 'Organization', name: 'Kauzl', url: APP },
-    isPartOf: { '@type': 'Course', '@id': `${SITE}${GUIDES}/#course`, name: COURSE.name, url: gurl('') },
-    position: n, learningResourceType: 'Lesson', educationalLevel: 'Beginner', timeRequired: `PT${g.minutes}M`,
-    teaches: g.goal || [],
+    isPartOf: { '@type': 'Blog', '@id': `${gurl('')}#blog`, name: 'Kauzl Blog', url: gurl('') },
+    articleSection: topic(g),
   }, {
     '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
-      { '@type': 'ListItem', position: 1, name: COURSE.name, item: gurl('') },
-      ...(m >= 0 ? [{ '@type': 'ListItem', position: 2, name: MODULES[m].name, item: `${SITE}${GUIDES}/#module-${MODULES[m].id}` }] : []),
-      { '@type': 'ListItem', position: m >= 0 ? 3 : 2, name: g.h1 || g.title, item: gurl(g.slug) },
+      { '@type': 'ListItem', position: 1, name: 'Kauzl Blog', item: gurl('') },
+      { '@type': 'ListItem', position: 2, name: g.h1 || g.title, item: gurl(g.slug) },
     ],
   }];
   if (g.faq?.length) ld.push({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: g.faq.map(([q, a]) => ({ '@type': 'Question', name: strip(q), acceptedAnswer: { '@type': 'Answer', text: strip(a) } })) });
-  return layout({ canonical: gurl(g.slug), page: `guide:${g.slug}`, ogType: 'article', skip: 'Skip to the lesson', title: g.title, description: g.description, band, body, ld });
+  return layout({ canonical: gurl(g.slug), page: `guide:${g.slug}`, ogType: 'article', skip: 'Skip to the article', title: g.title, description: g.description, band, body, ld });
 }
 
-// The course page: two lessons to start with, then the syllabus by module.
 function guidesIndex(guides) {
-  const ordered = inCourseOrder(guides);
-  const total = ordered.reduce((s, g) => s + g.minutes, 0);
-  const band = `<section class="band home"><div class="wrap band-in">
-<div class="band-copy"><p class="eyebrow">A free course from kauzl</p>
-<h1>Learn web analytics for your app.</h1>
-<p class="lead">${guides.length} short lessons, from your first tracking script to being recommended by ChatGPT. Compare the tools, read your numbers, and know when a change worked. Each lesson stands alone and comes with a free tool.</p>
-<p class="course-meta"><a class="btn amber" href="${ghref(ordered[0].slug)}">Start with lesson 1 →</a><span>${MODULES.length} modules · about ${total >= 60 ? `${Math.round(total / 30) / 2} hours` : `${total} minutes`} in all</span></p></div>
-<div class="perch" aria-hidden="true">${owl(190, { variant: 'paper', className: 'hero-owl' })}<span class="branch"></span></div>
-</div></section>`;
-  const bySlug = Object.fromEntries(guides.map((g) => [g.slug, g]));
-  const rest = ordered.filter((g) => !COURSE_ORDER.includes(g.slug));
-  // One plain list: a short heading per module, then its lessons in order.
-  const mod = (m, i) => `<section id="module-${m.id}" class="cmod"><h2><span>Module ${i + 1}</span>${m.name}</h2><p>${m.sub}</p><ol class="clist">${m.lessons.filter((l) => bySlug[l.slug]).map((l) => courseRow(bySlug[l.slug])).join('')}</ol></section>`;
-  const body = `<div class="course">${MODULES.map(mod).join('')}
-${rest.length ? `<section class="cmod"><h2>More lessons</h2><ol class="clist">${rest.map(courseRow).join('')}</ol></section>` : ''}</div>
-${cta({}, 'guides')}`;
-  const courseUrl = `${SITE}${GUIDES}/#course`;
-  const courseLd = {
-    '@context': 'https://schema.org', '@type': 'Course', '@id': courseUrl, name: COURSE.name, description: COURSE.description, url: gurl(''),
-    provider: { '@type': 'Organization', name: 'Kauzl', url: `${SITE}/` }, isAccessibleForFree: true, educationalLevel: 'Beginner', inLanguage: 'en',
-    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD', category: 'Free' },
-    hasCourseInstance: { '@type': 'CourseInstance', courseMode: 'Online', courseWorkload: `PT${total}M` },
-    teaches: MODULES.map((m) => m.teaches),
-    syllabusSections: MODULES.map((m) => ({ '@type': 'Syllabus', name: m.name, description: m.sub, timeRequired: `PT${m.lessons.reduce((s, l) => s + (bySlug[l.slug]?.minutes || 0), 0)}M` })),
-    hasPart: ordered.map((g) => ({ '@type': 'Article', '@id': `${gurl(g.slug)}#lesson`, headline: g.h1 || g.title, url: gurl(g.slug), position: lessonNo(g, guides) })),
-  };
-  const ld = [courseLd, { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: COURSE.name, item: gurl('') }] }];
-  return layout({
-    canonical: gurl(''), page: 'index:guides', skip: 'Skip to the lessons', title: 'Learn Web Analytics: A Free Course for Your App | Kauzl',
-    description: 'A free course in short lessons: GA4 and UTMs, analytics tools compared, A/B tests, AI search, and connecting your data to Claude and ChatGPT.',
-    band, body, ld,
-  });
+  const description = 'Practical articles on web analytics, search traffic, product launches and AI referrals from the Kauzl team.';
+  const band = `<section class="band blog-head"><div class="wrap"><h1>Kauzl Blog</h1>
+<p class="lead">How people find your site, what they do there and which changes make a difference.</p></div></section>`;
+  const topics = [...new Set(guides.map(topic))];
+  const body = `<div class="blog-feed">
+<div class="blog-topics" role="group" aria-label="Filter articles by topic" hidden>
+<button type="button" data-topic="" aria-pressed="true">All articles</button>
+${topics.map(t => `<button type="button" data-topic="${esc(t)}" aria-pressed="false">${esc(t)}</button>`).join('')}
+</div>
+<p class="blog-count" role="status">${guides.length} articles</p>
+${guides.map(g => `<article data-category="${esc(topic(g))}"><a href="${ghref(g.slug)}">
+<div class="post-date"><time datetime="${g.published}">${fmtDate(g.published)}</time><span>${g.minutes} min read</span></div>
+<div><span class="post-topic">${esc(topic(g))}</span><h2>${esc(g.h1 || g.title)}</h2><p>${esc(g.description)}</p></div>
+<span aria-hidden="true" class="post-arrow">↗</span></a></article>`).join('')}
+</div>${ctaCompact()}`;
+  const ld = [{ '@context': 'https://schema.org', '@type': 'Blog', '@id': `${gurl('')}#blog`, name: 'Kauzl Blog', description, url: gurl(''),
+    blogPost: guides.map(g => ({ '@type': 'BlogPosting', '@id': `${gurl(g.slug)}#article`, headline: g.h1 || g.title, url: gurl(g.slug), datePublished: g.published })) }];
+  return layout({ canonical: gurl(''), page: 'index:guides', skip: 'Skip to articles', title: 'Kauzl Blog | Web Analytics, Search and AI Traffic', description, band, body, ld });
 }
 
 const tile = (p) => `<a class="tile" href="${href(p.slug)}"><span class="ic">${icon(p.slug)}</span><h3>${esc(p.name)}</h3><p>${esc(p.blurb || p.description)}</p><span class="go" aria-hidden="true">Open →</span></a>`;
@@ -360,37 +292,37 @@ const SHORT = {
 };
 const FEATURED = {
   'did-it-work': {
-    kick: 'Most used', line: 'Paste daily numbers from before and after a launch. Get a straight answer: real change, or noise.',
+    kick: 'Launch analysis', line: 'Compare daily numbers before and after a launch to see if the change stands out.',
     visual: `<div class="fv-ba"><span>Before</span><span class="t"><i style="width:62%"></i></span><b>412/day</b><span>After</span><span class="t a"><i style="width:84%"></i></span><b>538/day</b></div><p class="fv-foot"><b class="good">+31%</b> · very likely real</p>`,
   },
   'utm-builder': {
-    kick: 'Campaigns', line: 'Tag every link you share, in bulk, with naming checks so GA4 reports stay clean.',
+    kick: 'Campaigns', line: 'Tag campaign links in bulk and catch naming mistakes before they reach GA4.',
     visual: `<p class="fv-url">kauzl.com/pricing<span>?utm_source=</span><b>reddit</b><span>&amp;utm_medium=</span><b>social</b><span>&amp;utm_campaign=</span><b>launch</b></p><p class="fv-foot">3 links tagged · names checked</p>`,
   },
 };
-const feature = (p) => `<a class="feature" href="${href(p.slug)}"><div><p class="kick">${FEATURED[p.slug].kick}</p><h3>${esc(SHORT[p.slug] || p.name)}</h3><p>${FEATURED[p.slug].line}</p><span class="go">Open the tool →</span></div><div class="fv" aria-hidden="true">${FEATURED[p.slug].visual}</div></a>`;
+const feature = (p) => `<a class="feature" id="${p.slug}" href="${href(p.slug)}"><div><p class="kick">${FEATURED[p.slug].kick}</p><h3>${esc(SHORT[p.slug] || p.name)}</h3><p>${FEATURED[p.slug].line}</p><span class="go" aria-hidden="true">↗</span></div><div class="fv" aria-hidden="true">${FEATURED[p.slug].visual}</div></a>`;
 const row = (p) => `<li><a class="row" href="${href(p.slug)}"><span class="ic">${icon(p.slug)}</span><span><b>${esc(SHORT[p.slug] || p.name)}</b><small>${esc(p.blurb || p.description)}</small></span></a></li>`;
 
 function indexPage(pages) {
   const groups = [
-    ['Experiments', 'Know when a test is done, and who won.', ['ab-test-calculator', 'sample-size-calculator']],
-    ['AI search', 'Decide who reads your site, and see who does.', ['ai-robots-txt-generator', 'ai-crawler-log-analyzer', 'llms-txt-generator']],
-    ['Before you publish', 'How your page looks before anyone clicks.', ['serp-preview', 'open-graph-preview', 'schema-generator']],
+    ['experiments', 'Experiments', 'Plan a test and check the result.', ['ab-test-calculator', 'sample-size-calculator']],
+    ['ai-search', 'AI search', 'Manage crawler access and inspect bot visits.', ['ai-robots-txt-generator', 'ai-crawler-log-analyzer', 'llms-txt-generator']],
+    ['publishing', 'Publishing', 'Preview search results and shared links.', ['serp-preview', 'open-graph-preview', 'schema-generator']],
   ];
   const bySlug = Object.fromEntries(pages.map((p) => [p.slug, p]));
-  const listed = new Set([...Object.keys(FEATURED), ...groups.flatMap(([, , s]) => s)]);
+  const listed = new Set([...Object.keys(FEATURED), ...groups.flatMap(([, , , s]) => s)]);
   const rest = pages.filter((p) => !listed.has(p.slug));
-  const band = `<section class="band home"><div class="wrap band-in">
-<div class="band-copy"><p class="eyebrow">Free tools from kauzl</p>
-<h1>Small tools for your website.</h1>
-<p class="lead">Tag a campaign, check whether a launch moved anything, size an A/B test, and get ready for AI search. Everything runs in your browser. Nothing to sign up for, and nothing you type leaves the page.</p>${perks}</div>
-<div class="perch" aria-hidden="true">${owl(210, { variant: 'paper', className: 'hero-owl' })}<span class="branch"></span></div>
+  const band = `<section class="directory-head"><div class="wrap">
+<div><h1>Free website tools.</h1>
+<p>Measure launches, build campaign links and check your search visibility. Everything runs in your browser, no account required.</p></div>
+${owl(108, { variant: 'paper', className: 'hero-owl' })}
+<nav aria-label="Jump to tools"><a href="#did-it-work">Launches</a><a href="#utm-builder">UTM Builder</a>${groups.map(([id, name]) => `<a href="#${id}">${name}</a>`).join('')}</nav>
 </div></section>`;
   const body = `
-<section class="group"><h2 class="section-title">Start here</h2><p class="section-sub">The two questions every launch asks.</p>
+<section class="group"><h2 class="sr">Featured tools</h2>
 <div class="features">${Object.keys(FEATURED).filter((s) => bySlug[s]).map((s) => feature(bySlug[s])).join('')}</div></section>
-<section class="group"><h2 class="section-title">More tools</h2>
-<div class="cols">${groups.map(([name, sub, slugs]) => `<div class="col"><h3>${name}</h3><p class="col-sub">${sub}</p><ul>${slugs.filter((s) => bySlug[s]).map((s) => row(bySlug[s])).join('')}</ul></div>`).join('')}
+<section class="group"><h2 class="sr">More tools</h2>
+<div class="cols">${groups.map(([id, name, sub, slugs]) => `<div class="col" id="${id}" tabindex="-1"><h3>${name}</h3><p class="col-sub">${sub}</p><ul>${slugs.filter((s) => bySlug[s]).map((s) => row(bySlug[s])).join('')}</ul></div>`).join('')}
 ${rest.length ? `<div class="col"><h3>More</h3><ul>${rest.map(row).join('')}</ul></div>` : ''}</div></section>
 ${cta()}`;
   return layout({
@@ -405,7 +337,7 @@ const guides = await loadGuides();
 footer = `<footer class="foot"><div class="wrap">
 <div class="foot-brand">${owl(40)}<div><p class="word">kauzl</p><p>The owl that watches your site, day by day.</p></div></div>
 <div class="foot-lists"><p class="foot-h">Free tools</p><ul>${pages.map((p) => `<li><a href="${href(p.slug)}">${esc(p.name)}</a></li>`).join('')}</ul>
-<p class="foot-h">Course</p><ul><li><a href="${ghref('')}">All ${guides.length} lessons →</a></li></ul></div>
+<p class="foot-h">Blog</p><ul><li><a href="${ghref('')}">All ${guides.length} articles →</a></li></ul></div>
 <p class="small">© ${new Date().getFullYear()} Kauzl · Free tools that run in your browser · <a href="${APP}">kauzl.com</a></p>
 </div></footer>`;
 
@@ -438,26 +370,16 @@ ${entries.map(([loc, mod]) => `  <url><loc>${loc}</loc><lastmod>${mod}</lastmod>
 </urlset>
 `);
 // llms.txt (llmstxt.org): a Markdown map of the site for AI assistants, served
-// at kauzl.com/llms.txt. The free course is one course, with its modules and
-// numbered lessons; every lesson and tool is still listed.
+// at kauzl.com/llms.txt.
 const llms = `# Kauzl
 
 > Kauzl is an analytics calendar for your website. It reads Google Analytics 4, Plausible, PostHog, Cloudflare Web Analytics, Search Console and Bing, shows each day next to your releases, posts and campaigns, and says what changed, why, and whether it is real. These are its free guides and browser tools.
 
-## Free course: ${COURSE.name}
+## Kauzl Blog
 
-${COURSE_ORDER.length} lessons in ${MODULES.length} modules. Course page: ${gurl('')}
+All articles: ${gurl('')}
 
-${MODULES.map((m, i) => `### Module ${i + 1}: ${m.name}
-
-${m.lessons.filter((l) => guides.some((g) => g.slug === l.slug)).map((l) => {
-  const g = guides.find((x) => x.slug === l.slug);
-  return `${COURSE_ORDER.indexOf(l.slug) + 1}. [${g.short || g.h1}](${gurl(l.slug)}): ${g.description}`;
-}).join('\n')}
-`).join('\n')}
-### More lessons
-
-${guides.filter((g) => !COURSE_ORDER.includes(g.slug)).map((g) => `- [${g.short || g.h1}](${gurl(g.slug)}): ${g.description}`).join('\n')}
+${guides.map(g => `- [${g.h1 || g.title}](${gurl(g.slug)}): ${g.description}`).join('\n')}
 
 ## Free tools
 

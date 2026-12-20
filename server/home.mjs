@@ -18,7 +18,7 @@ export const FAVICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="htt
 
 export const FONTS = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Host+Grotesk:wght@400;500;600;700&display=swap';
 
-import { COURSE, MODULES, COURSE_ORDER } from '../tools/course.mjs';
+import { MODULES } from '../tools/course.mjs';
 import { HOME_LOGOS } from './home-logos.mjs';
 import { BRAND_MARKS, BRAND_NAMES } from '../shared/brand-marks.js';
 
@@ -402,7 +402,7 @@ export function homePage({ signedIn = false, tools = false, ga = '', v = '' } = 
 <body data-page="home:">
 <header class="top"><div class="wrap">
   <a class="brand" href="/home" aria-label="Kauzl home">${owl(30, { variant: 'paper' })}<span class="word">kauzl</span></a>
-  <nav class="links" aria-label="Sections"><a href="#features">Features</a><a href="#how">How it works</a>${toolsLink('<a class="keep" href="/tools/">Free tools</a><a href="/guides/">Course</a>')}</nav>
+  <nav class="links" aria-label="Sections"><a href="#features">Features</a><a href="#how">How it works</a>${toolsLink('<a class="keep" href="/tools/">Free tools</a><a href="/guides/">Blog</a>')}</nav>
   <a class="btn ghost small" href="${enter}">Open Kauzl</a>
 </div></header>
 
@@ -522,11 +522,7 @@ curl -X POST https://kauzl.com/m/&lt;metric-key&gt; \\
   <div class="foot-brand">${owl(40)}<div><p class="word">kauzl</p><p>The owl that watches your site, day by day.</p><p class="foot-why"><b>Why an owl</b> · <em>Kauz</em> is German for a small owl, and Kauzl sounds like “causal”. Its left eye is before you shipped, the right one after.</p></div></div>
   <nav class="foot-col" aria-label="Kauzl"><h2>Kauzl</h2><ul><li><a href="#inside">Try the demo</a></li><li><a href="#features">Features</a></li><li><a href="#how">How it works</a></li><li><a href="#faq">FAQ</a></li><li><a href="${enter}">Open Kauzl</a></li><li><a href="/privacy">Privacy policy</a></li><li><a href="/terms">Terms of service</a></li></ul></nav>
 ${tools ? `  <nav class="foot-col" aria-label="Free tools"><h2>Free tools</h2><ul>${FREE_TOOLS.map(([slug, name]) => `<li><a href="/tools/${slug}/">${name}</a></li>`).join('')}<li><a href="/tools/">All tools →</a></li></ul></nav>
-  <nav class="foot-col" aria-label="Free course"><h2>Free course</h2><ul>${COURSE_ORDER.slice(0, 4).map((slug) => {
-    const mod = MODULES.find((m) => m.lessons.some((l) => l.slug === slug));
-    const lesson = mod.lessons.find((l) => l.slug === slug);
-    return `<li><a href="/guides/${slug}/">Lesson ${COURSE_ORDER.indexOf(slug) + 1} · ${lesson.name}</a></li>`;
-  }).join('')}<li><a href="/guides/">All ${COURSE_ORDER.length} lessons →</a></li></ul></nav>
+  <nav class="foot-col" aria-label="Blog"><h2>Blog</h2><ul>${MODULES.flatMap(m => m.lessons).slice(0, 4).map(post => `<li><a href="/guides/${post.slug}/">${post.name}</a></li>`).join('')}<li><a href="/guides/">All articles →</a></li></ul></nav>
 ` : ''}</div></footer>
 <script src="/home.js${q}" defer></script>
 ${tools ? `<script type="module" src="/tools/assets/site.js${q}"></script>` : ''}

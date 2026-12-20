@@ -41,7 +41,7 @@ Kauzl reads Google Analytics, Search Console, Bing and GitHub.
 - [UTM builder](https://kauzl.com/tools/utm-builder/): build campaign links
 
 ## Optional
-- [Course](https://kauzl.com/guides/): every lesson in order</code></pre>
+- [Blog](https://kauzl.com/guides/): analytics articles</code></pre>
 <p>Keep each note to one line saying what the page answers. Put the pages you most want read first. The <em>Optional</em> section is, by the proposal’s convention, the part a tool can skip when it’s short on space.</p>
 
 <h2>Who actually reads llms.txt</h2>

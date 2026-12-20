@@ -12,7 +12,7 @@ export default {
   h1: 'Web analytics tools, mapped: which kind does your app need?',
   description: 'Seven kinds of analytics tools, the question each one answers, and the names in each: GA4, Plausible, PostHog, Clarity, Semrush, Sentry and more.',
   blurb: 'Seven kinds of analytics tools, the one question each answers, and which you need first.',
-  lead: '“Analytics” covers at least seven kinds of tool, and each answers a different question. Most apps need two or three, not one of each. This lesson maps the market so you can pick. We make Kauzl, one of the tools on the map, and say where it fits.',
+  lead: '“Analytics” covers at least seven kinds of tool, and each answers a different question. Most apps need two or three, not one of each. This article maps the market so you can pick. We make Kauzl, one of the tools on the map, and say where it fits.',
   published: '2026-11-22',
   tools: ['did-it-work', 'utm-builder'],
   inShort: [
@@ -39,11 +39,11 @@ export default {
 
 <h2>What to set up first, by stage</h2>
 <ol class="steps-list">
-<li><strong>Before launch:</strong> one traffic counter and Search Console. Tag every link you share with UTMs (<a href="/guides/what-is-a-utm-code/">lesson 3</a>). That’s enough to answer “did anyone come, and from where?”.</li>
-<li><strong>First sign-ups:</strong> add product analytics, or send sign-up and activation events to your traffic counter. You now need funnels and retention, not just visits (<a href="/guides/product-analytics-tools/">lesson 7</a>).</li>
-<li><strong>A page that underperforms:</strong> add session replay on that page. Ten recordings often explain what a month of numbers can’t (<a href="/guides/session-replay-heatmaps/">lesson 8</a>).</li>
-<li><strong>Search becomes a channel:</strong> add an SEO crawler and, if you write a lot, a keyword tool (<a href="/guides/seo-tools-compared/">lesson 9</a>).</li>
-<li><strong>Buyers ask AI:</strong> start checking AI answers for your category (<a href="/guides/generative-engine-optimization/">lesson 17</a>).</li>
+<li><strong>Before launch:</strong> one traffic counter and Search Console. Tag every link you share with UTMs (<a href="/guides/what-is-a-utm-code/">UTM guide</a>). That’s enough to answer “did anyone come, and from where?”.</li>
+<li><strong>First sign-ups:</strong> add product analytics, or send sign-up and activation events to your traffic counter. You now need funnels and retention, not just visits (<a href="/guides/product-analytics-tools/">product analytics tools</a>).</li>
+<li><strong>A page that underperforms:</strong> add session replay on that page. Ten recordings often explain what a month of numbers can’t (<a href="/guides/session-replay-heatmaps/">session replay guide</a>).</li>
+<li><strong>Search becomes a channel:</strong> add an SEO crawler and, if you write a lot, a keyword tool (<a href="/guides/seo-tools-compared/">SEO tools compared</a>).</li>
+<li><strong>Buyers ask AI:</strong> start checking AI answers for your category (<a href="/guides/generative-engine-optimization/">AI search guide</a>).</li>
 </ol>
 
 <h2>What no single tool does</h2>
@@ -59,8 +59,7 @@ export default {
 </table>
 <p>That gap is why Kauzl exists, but you can close it by hand. Keep a dated log of what you change, and check each change against normal swings with the free <a href="/tools/did-it-work/">Did it work? checker</a>.</p>
 
-<h2>How this course is laid out</h2>
-<p>This is lesson 1 of a free course on web analytics for your app. Module 1 sets up the basics. Module 2 compares the tools in each kind, from the research behind this map. Module 3 is about reading the numbers, module 4 about AI search, and module 5 about asking AI agents about your data. Each lesson stands alone, so skip to what you need.</p>
+
 `,
   goal: [
     'Know which question each analytics tool answers.',

@@ -54,7 +54,7 @@ export default {
 <p>All three change plans and limits often. Check current pricing on their sites before you commit (as of November 2026).</p>
 
 <h2>When GA4 is enough</h2>
-<p>If your app has a handful of key actions, GA4 can carry you a long way. Send events such as <code>sign_up</code>, <code>create_project</code> and <code>purchase</code>, mark them as key events, and use a funnel exploration. You lose per-user history and easy retention curves, which is the point at which a product analytics tool pays for itself. <a href="/guides/google-analytics-4-setup/">Lesson 2</a> covers the GA4 events to set up first.</p>
+<p>If your app has a handful of key actions, GA4 can carry you a long way. Send events such as <code>sign_up</code>, <code>create_project</code> and <code>purchase</code>, mark them as key events, and use a funnel exploration. You lose per-user history and easy retention curves, which is the point at which a product analytics tool pays for itself. <a href="/guides/google-analytics-4-setup/">Our GA4 setup guide</a> covers the GA4 events to set up first.</p>
 
 <h2>Plan your events before you pick a tool</h2>
 <ul>
@@ -63,7 +63,7 @@ export default {
 <li><strong>Add the properties you’ll filter by:</strong> plan, platform, source.</li>
 <li><strong>Call identify on login,</strong> so the same person on phone and laptop counts once.</li>
 </ul>
-<p>When you change the product, compare before and after against normal swings, not just the raw numbers. The <a href="/tools/ab-test-calculator/">A/B test calculator</a> and <a href="/guides/statistical-significance-ab-testing/">lesson 14</a> show how.</p>
+<p>When you change the product, compare before and after against normal swings, not just the raw numbers. The <a href="/tools/ab-test-calculator/">A/B test calculator</a> and <a href="/guides/statistical-significance-ab-testing/">our statistical significance guide</a> show how.</p>
 `,
   faq: [
     ['What is product analytics?', 'Product analytics measures what users do inside an app or website after they sign up: which features they use, where they drop out of key flows, and whether they come back. PostHog, Mixpanel and Amplitude are the best-known tools.'],
