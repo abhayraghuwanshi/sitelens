@@ -543,10 +543,14 @@ function postForm(path, fields, { cookie, origin = ORIGIN, ip, visitor } = {}) {
 }
 const waitlisted = () => gateway.db.prepare('SELECT email, source FROM waitlist ORDER BY email').all().map((r) => ({ ...r }));
 
-test('anyone can join the waitlist from the home page; bad emails, bots and other sites are turned away', async () => {
+test('home offers the Mac download and the waitlist API rejects bad emails, bots and other sites', async () => {
   const home = await call('/');
-  assert.match(home.body, /<form class="join" method="post" action="\/waitlist">/);
-  assert.match(home.body, /href="\/start">Start, no sign-in/);
+  assert.ok(home.body.includes('href="https://get.kazekit.com/kauzl">Download Kauzl for Mac'));
+  assert.match(home.body, /href="\/start">Open Kauzl/);
+  assert.match(home.body, /Apple silicon/);
+  assert.doesNotMatch(home.body, /Request invite|Request an account invitation/);
+  assert.match(home.body, /href="#inside">Try the demo/);
+  assert.match(home.body, /Sample site.*Select <strong>Nov 11<\/strong>/);
   assert.match(home.body, /id="early-access"/);
 
   const ok = await postForm('/waitlist', { email: ' New.Person@Example.com ', from: 'home' }, { ip: '203.0.113.1' });

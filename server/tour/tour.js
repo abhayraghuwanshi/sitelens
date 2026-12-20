@@ -50,7 +50,7 @@ const SITES = [
 ];
 const INBOX = [
   { site: 'kauzl', k: 'alert', t: 'Google picked a different address for the GA4 BigQuery guide', s: 'Indexing · found today · 2,120 visits a month', go: 'view:pages|tab:health|ix:/guides/ga4-bigquery-export' },
-  { site: 'kauzl', k: 'alert', t: 'Signups fell 40% on Tuesday', s: 'Goal alert · 2 days ago' },
+  { site: 'kauzl', k: 'alert', t: 'Signups fell on Wednesday', s: 'Goal alert · 2 days ago' },
   { site: 'kauzl', k: 'todo', id: 't1', t: 'Rewrite the pricing page title for “analytics for small sites”', s: 'From Search · 18 clicks a week at stake' },
   { site: 'kauzl', k: 'todo', id: 't2', t: 'Add FAQ schema to the GA4 setup guide', s: 'From Page review' },
   { site: 'kauzl', k: 'todo', id: 't4', t: 'Put the UTM definition in the first sentence', s: 'From How it reads · 6,600 searches a month' },
@@ -366,7 +366,7 @@ const SOURCES = [['Google', 0], ['Direct', 1], ['ChatGPT', 2], ['Reddit', 3], ['
 const SCALE = { kauzl: 1, docs: 0.45, demo: 3.1, all: 4.55 };
 const EVENTS = [
   ['kauzl', '2026-11-04', 'deploy', 'New pricing page'], ['kauzl', '2026-11-04', 'content', 'Guide: GA4 MCP server'], ['kauzl', '2026-11-07', 'release', 'v0.9 released'],
-  ['kauzl', '2026-11-10', 'deploy', 'Signup button moved'], ['kauzl', '2026-11-11', 'alert', 'Signups fell 40%'], ['kauzl', '2026-11-12', 'mention', 'Mentioned on Hacker News'],
+  ['kauzl', '2026-11-10', 'deploy', 'Signup button moved'], ['kauzl', '2026-11-11', 'alert', 'Signups fell'], ['kauzl', '2026-11-12', 'mention', 'Mentioned on Hacker News'],
   ['kauzl', '2026-11-15', 'post', 'Posted on r/analytics'], ['kauzl', '2026-11-15', 'content', 'Page: Kauzl vs Plausible'], ['kauzl', '2026-11-17', 'deploy', 'Owl loader'],
   ['kauzl', '2026-10-08', 'deploy', 'Dark mode'], ['kauzl', '2026-10-14', 'content', 'Guide: Track ChatGPT traffic'], ['kauzl', '2026-10-21', 'post', 'Launch thread on X'], ['kauzl', '2026-10-28', 'release', 'v0.8 released'],
   ['docs', '2026-11-09', 'deploy', 'Docs search'], ['docs', '2026-11-13', 'alert', 'MCP setup page lost 2 spots'],
@@ -603,7 +603,9 @@ function dayStory(scope, date) {
   const lead = evs.find((e) => e[2] !== 'alert');
   if (lead) parts.push(MARK_SAY[lead[2]](lead[3], hh(evHour(lead))));
   const al = evs.find((e) => e[2] === 'alert');
-  if (al) parts.push(`An alert fired: ${al[3]}`);
+  if (scope === 'kauzl' && date === '2026-11-11') {
+    parts.push(`Sign-ups were ${pct(ch('signups'))} compared with ${than}. The sign-up button moved yesterday. Check whether visitors are reaching it`);
+  } else if (al) parts.push(`An alert fired: ${al[3]}`);
   else { const sg = ch('signups'); if (Math.abs(sg) >= 0.3) parts.push(`Signups were ${sg > 0 ? 'up' : 'down'} ${Math.round(Math.abs(sg) * 100)}%`); }
   const nw = d.pages.find((x) => x.isNew);
   if (nw) parts.push(`<b>${nameOf(nw.p)}</b>, a new page, took ${Math.round(nw.share * 100)}% of landings on its first day`);
@@ -861,15 +863,14 @@ function calendarBody(scope, phone, lim) {
   const ml = CAL_METRICS.find(([k]) => k === ctx.metric)?.[1] || 'Visits';
   const metricMenu = `<div class="pop menu">${CAL_METRICS.map(([k, l]) => item(`cal-m:${k}`, l, ctx.metric === k)).join('')}</div>`;
   const metric = LEADS[ctx.lens] ? '' : `<span class="mk-wrap"><button type="button" class="chip${S.pop === 'metric' ? ' on' : ''}" data-act="pop:metric" aria-expanded="${S.pop === 'metric'}" aria-haspopup="menu" title="Which number">${ml} ${ic('chev', 12)}</button>${S.pop === 'metric' ? metricMenu : ''}</span>`;
-  const add = `<button type="button" class="icon-btn" data-act="noop" aria-label="Add a post, note or job" title="Add a post, note or job">${ic('plus', 15)}</button>`;
+  const add = S.solo ? '' : `<button type="button" class="icon-btn" data-act="noop" aria-label="Add a post, note or job" title="Add a post, note or job">${ic('plus', 15)}</button>`;
   // One bar in the page header, as in the app: period · what colors the days · marks · calendar or line · add.
   const ctl = `<div class="hdctl">${period}<span class="bargrp">${by}${metric}${marks}${viewSeg}${add}</span></div>`;
   const grid = asLine ? tlLine(scope, days, ctx, phone) : zoom === 'year' ? yearGrid(scope, ctx) : zoom === 'month' ? monthGrid(scope, ctx, phone, false) : zoom === '28d' ? rollGrid(scope, days, ctx, phone, false) : zoom === '7d' ? weekView(scope, days, ctx, phone) : dayView(scope, days[0], ctx);
   const map = `<div class="map">${grid}<div class="mapkey">${asLine ? '<span class="scale">Hover to read a day · click to open it · drag across days to sum them up</span>' : scaleKey(ctx)}</div></div>`;
-  // Setup notes sit under the header, like the app's: here, the AI answer job that can't run yet.
-  const note = scope === 'all' ? '' : `<p class="setup-note">${ic('bell', 14)}<span><b>AI answer checks have never run.</b> 9 questions are set up but no Anthropic key is set, so Kauzl can’t say whether assistants name you.</span></p>`;
   const sub = `Every day: how it went, where people landed, what shipped${scope === 'all' ? ' · all sites' : ''}`;
-  const html = phone ? head('Timeline', sub, { phone, right: '' }) + ctl + note : head('Timeline', sub, { phone, right: ctl }) + note;
+  // The embed already has a guide above the calendar. Keep room for the dates.
+  const html = S.solo && phone ? ctl : head('Timeline', S.solo ? '' : sub, { phone, right: phone ? '' : ctl }) + (phone ? ctl : '');
   if (phone) return html + map + `<div class="insp">${zoom === 'day' ? dayPanel(scope, days[0], true) : windowPanel(scope, days, ctx, zoom, true)}</div>`;
   const panel = S.srange ? rangePanel(scope, S.srange[0], S.srange[1]) : null;
   const dd = zoom === 'day' ? days[0] : C.day;
@@ -2984,9 +2985,19 @@ document.addEventListener('change', (e) => {
   if (p.get('device') === 'phone' || p.get('device') === 'desktop') S.device = p.get('device');
   else if (window.innerWidth < 760) S.device = 'phone';
   if (p.get('embed') === '1') document.body.classList.add('embed');
-  // ?only=timeline: just the Timeline page, no sidebar or tabs (the home page's "Look inside"). ?theme=dark|light pins the theme.
+  // ?only=timeline: just the Timeline page, no sidebar or tabs (the home page demo). ?theme=dark|light pins the theme.
   if (p.get('only') === 'timeline') {
     S.solo = true; S.view = 'timeline'; S.cal.lens = 'amount'; document.body.classList.add('solo');
+    // Adapt to the frame width even when the visitor resizes after the tour loads.
+    if (!p.has('device')) {
+      const narrow = matchMedia('(max-width: 759px)');
+      S.device = narrow.matches ? 'phone' : 'desktop';
+      narrow.addEventListener('change', () => {
+        S.device = narrow.matches ? 'phone' : 'desktop';
+        S.pop = null;
+        render();
+      });
+    }
     // Framed by the home page: say how tall the Timeline is, so the frame fits it and nothing scrolls inside.
     if (window.parent !== window) {
       let last = 0;

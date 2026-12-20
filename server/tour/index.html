@@ -1038,8 +1038,6 @@ pre.sql { margin: 0; font: 12.5px/1.6 var(--mono); white-space: pre-wrap; color:
 .thbtn { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 0; text-transform: inherit; letter-spacing: inherit; }
 .bargrp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hdctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.setup-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 14px; border-radius: 8px; font-size: 13px; color: var(--text); background: color-mix(in srgb, var(--warn-ink) 12%, var(--surface)); }
-.setup-note > svg { flex: none; margin-top: 2px; color: var(--warn-ink); }
 .hdctl .mo { display: flex; align-items: center; gap: 2px; }
 .hdctl .icon-btn[disabled] { opacity: .35; cursor: default; }
 .hdctl .chip { display: inline-flex; align-items: center; gap: 4px; }
@@ -1607,6 +1605,7 @@ body.embed .tour-main { padding: 0; max-width: none; }
 body.embed .hint { display: none; }
 /* ?only=timeline: the Timeline page alone, filling the frame. */
 body.solo { background: var(--bg); padding: 0; }
+body.embed.solo .map { --accent: #7187a7; }
 body.solo .stage { padding: 0; overflow: visible; }
 body.solo .app { border: 0; border-radius: 0; }
 body.solo .app.d { grid-template-columns: minmax(0, 1fr); height: auto; min-width: 0; }
