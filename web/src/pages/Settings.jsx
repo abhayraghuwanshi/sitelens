@@ -576,7 +576,7 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
     </form>
   );
   return (
-    <Card title="Google account" sub={auth.connected ? (auth.mode === 'oauth' ? 'Signed in · refreshes automatically' : auth.mode === 'service' ? 'Service account key · never expires' : 'Pasted access token') : 'Not connected'}>
+    <Card title="Google account" sub={auth.connected ? (auth.mode === 'oauth' ? 'Signed in · refreshes automatically' : auth.mode === 'service' ? 'Connected with a service account key' : 'Pasted access token') : 'Not connected'}>
       <div class="stack">
         {auth.connected && (
           <div class="row">
@@ -601,20 +601,17 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
         {auth.mode === 'service' && (
           <p class="note m-0">
             Add <code>{auth.email}</code> in GA4 (Admin → Property access management, Viewer) and in Search Console (Settings → Users and permissions, Restricted).
-            For BigQuery, give it BigQuery Data Viewer and Job User in the project; for Firebase logs, Logs Viewer.
+            For BigQuery, grant Data Viewer on the export dataset and Job User on the billing project. For Firebase logs, grant Logs Viewer.
           </p>
         )}
         <form class="stack" onSubmit={useKey}>
           <b>Use a service account key, no sign-in</b>
           <textarea rows="4" placeholder='{ "type": "service_account", … }' value={key} onInput={(e) => setKey(e.currentTarget.value)} aria-label="Service account key (JSON)" autocomplete="off" spellcheck={false} />
           <input type="file" accept="application/json,.json" onChange={readKeyFile} aria-label="Or choose the key file" />
-          <p class="note m-0">
-            In Google Cloud: IAM → Service accounts → create one → Keys → Add key → JSON. Then add its email as a viewer in GA4 and a user in Search Console.
-            It never expires, and Kauzl only reads.
-          </p>
           <button class="btn self-start" type="submit" disabled={keyBusy || !key.trim()}>{keyBusy ? 'Checking…' : 'Use this key'}</button>
           {keyError && <p class="small text-bad m-0">{keyError.message}</p>}
         </form>
+        <GoogleServiceAccountHelp />
         <div class="stack">
           <div class="stack">
             {hosted ? (
@@ -645,6 +642,47 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
         </>}
       </div>
     </Card>
+  );
+}
+
+const GOOGLE_SERVICE_ACCOUNT_COMMANDS = [
+  '(',
+  '  set -e',
+  '  umask 077',
+  '  PROJECT_ID="your-google-cloud-project-id"',
+  '  SA_NAME="kauzl-analytics"',
+  '  SA_EMAIL="$SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"',
+  '  KEY_FILE="$HOME/kauzl-analytics-key.json"',
+  '',
+  '  gcloud services enable analyticsadmin.googleapis.com analyticsdata.googleapis.com --project="$PROJECT_ID"',
+  '  gcloud iam service-accounts create "$SA_NAME" --display-name="Kauzl Analytics" --project="$PROJECT_ID"',
+  '  gcloud iam service-accounts keys create "$KEY_FILE" --iam-account="$SA_EMAIL" --project="$PROJECT_ID"',
+  '  printf "Service account email: %s\\nJSON key: %s\\n" "$SA_EMAIL" "$KEY_FILE"',
+  ')',
+].join('\n');
+
+function GoogleServiceAccountHelp() {
+  return (
+    <details class="advanced">
+      <summary>Help with creating a Google Analytics service account</summary>
+      <div class="stack">
+        <div>
+          <b>1. Create the service account and JSON key</b>
+          <p class="note m-0">Open Google Cloud Shell or use a terminal signed in with <code>gcloud auth login</code>. Replace <code>your-google-cloud-project-id</code> with your Google Cloud project ID, then run these commands. Use a project where you can enable APIs, create service accounts, and create keys.</p>
+        </div>
+        <div class="snippet"><pre><code>{GOOGLE_SERVICE_ACCOUNT_COMMANDS}</code></pre></div>
+        <div>
+          <b>2. Grant Viewer access in Google Analytics</b>
+          <p class="note m-0">In GA4, go to Admin → Property access management and add the printed service account email as a Viewer on each property Kauzl should read. Use the same email for web and app properties, including apps created directly in GA4.</p>
+          <p class="note m-0">For search reports, add the email in Search Console → Settings → Users and permissions. For daily Goals and returning visits, enable the BigQuery API in the billing project, grant BigQuery Job User on that project and BigQuery Data Viewer on the GA4 export dataset.</p>
+        </div>
+        <div>
+          <b>3. Upload the key and select your property</b>
+          <p class="note m-0">If you used Cloud Shell, download the JSON key to your computer first. Choose the file above and click <b>Use this key</b>. Then open Account → Sites → your site → Analytics, select the GA4 property, and save. Keep the JSON key private and outside your repository.</p>
+        </div>
+        <p class="note m-0">Prefer the Google Cloud Console? Open IAM &amp; Admin → Service Accounts, create the account, then choose Keys → Add key → Create new key → JSON. Enable the Analytics Admin API and Analytics Data API in the same project. If your organization blocks key creation, <a href="https://docs.cloud.google.com/iam/docs/keys-create-delete">see Google’s key creation requirements</a>.</p>
+      </div>
+    </details>
   );
 }
 
@@ -706,10 +744,15 @@ function SiteForm({ initial, auth, focus, part = '', measures = null, onCancel, 
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const live = auth.connected && !auth.expired;
+  const editsAnalytics = !part || part === 'analytics';
+  const editsBigQuery = !part || part === 'bigquery';
+  const editsProduct = !['analytics', 'bigquery'].includes(part);
+  const propertyId = form.propertyId.trim().replace(/^properties\//, '');
+  const hasProperty = /^\d+$/.test(propertyId);
 
-  const properties = useAsync(() => (live ? api.get('/google/properties') : Promise.resolve([])), [live]);
-  const streams = useAsync(() => (live && form.propertyId ? api.get(`/google/streams?property=${form.propertyId}`) : Promise.resolve([])), [live, form.propertyId]);
-  const searchSites = useAsync(() => (live ? api.get('/google/search-sites').catch(() => []) : Promise.resolve([])), [live]);
+  const properties = useAsync(() => (live && editsAnalytics ? api.get('/google/properties') : []), [live, editsAnalytics]);
+  const streams = useAsync(() => (live && editsAnalytics && hasProperty ? api.get(`/google/streams${qs({ property: propertyId })}`) : []), [live, editsAnalytics, propertyId]);
+  const searchSites = useAsync(() => (live && editsAnalytics ? api.get('/google/search-sites').catch(() => []) : []), [live, editsAnalytics]);
   // A new site: once its address is typed, pick the Search Console property for it (domain or URL-prefix).
   useEffect(() => {
     if (initial.id || form.searchSite || !form.host || !searchSites.data?.length) return;
@@ -719,7 +762,7 @@ function SiteForm({ initial, auth, focus, part = '', measures = null, onCancel, 
       || urls.find((u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') === host);
     if (match) set({ searchSite: match });
   }, [form.host, searchSites.data]);
-  const setup = useAsync(() => api.get('/products/setup'), []);
+  const setup = useAsync(() => (editsProduct ? api.get('/products/setup') : null), [editsProduct]);
   const existing = initial.id ? setup.data?.products.find((p) => p.siteId === initial.id) : null;
   const [product, setProduct] = useState(null);
   useEffect(() => {
@@ -727,9 +770,9 @@ function SiteForm({ initial, auth, focus, part = '', measures = null, onCancel, 
   }, [setup.data]);
   useFocusStage(focus, Boolean(product));
   const setProductPatch = (patch) => setProduct((p) => ({ ...p, ...patch }));
-  const projects = useAsync(() => (live && form.useBq ? api.get('/google/bq-projects').catch(() => []) : Promise.resolve([])), [live, form.useBq]);
+  const projects = useAsync(() => (live && editsBigQuery && form.useBq ? api.get('/google/bq-projects').catch(() => []) : []), [live, editsBigQuery, form.useBq]);
   // The property's BigQuery export, found for you: project, dataset and location.
-  const bqExport = useAsync(() => (live && /^\d+$/.test(form.propertyId) ? api.get(`/google/bq-export?property=${form.propertyId}`) : Promise.resolve(null)), [live, form.propertyId]);
+  const bqExport = useAsync(() => (live && editsBigQuery && hasProperty ? api.get(`/google/bq-export${qs({ property: propertyId })}`) : null), [live, editsBigQuery, propertyId]);
   useEffect(() => {
     const found = bqExport.data;
     if (!found?.found && !(found?.linked && found.project)) return;
@@ -762,7 +805,7 @@ function SiteForm({ initial, auth, focus, part = '', measures = null, onCancel, 
       // A retry after a product error updates this site rather than adding another.
       set({ id: site.id });
       await saveSourcePicks(site.id, sourcePicks);
-      if (product) {
+      if (editsProduct && product) {
         await api.post('/products/setup', {
           ...product,
           siteId: site.id,
@@ -827,24 +870,28 @@ function SiteForm({ initial, auth, focus, part = '', measures = null, onCancel, 
                 clear: () => set({ propertyId: '', streamName: '' }), fields: <>
                 <label class="field">Property
                   {properties.data?.length ? (
-                    <select value={form.propertyId} onChange={(e) => set({ propertyId: e.currentTarget.value, streamName: '' })}>
+                    <select value={propertyId} onChange={(e) => set({ propertyId: e.currentTarget.value, streamName: '' })}>
                       <option value="">Choose a property…</option>
+                      {propertyId && !properties.data.some((p) => p.id === propertyId) && <option value={propertyId}>Property {propertyId}</option>}
                       {properties.data.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.account} ({p.id})</option>)}
                     </select>
                   ) : (
-                    <input value={form.propertyId} placeholder="123456789" inputMode="numeric" onInput={(e) => set({ propertyId: e.currentTarget.value })} />
+                    <input value={form.propertyId} placeholder="123456789" inputMode="numeric" onInput={(e) => set({ propertyId: e.currentTarget.value, streamName: '' })} />
                   )}
+                  {properties.error && <small class="text-bad">{properties.error.message}</small>}
                 </label>
                 <label class="field">Web stream
-                  <select value={form.streamName} disabled={!form.propertyId} onChange={(e) => {
+                  <select value={form.streamName} disabled={!hasProperty || streams.loading} onChange={(e) => {
                     const stream = (streams.data || []).find((s) => s.name === e.currentTarget.value);
                     set({ streamName: e.currentTarget.value });
-                    if (stream && form.useBq && !form.bq.streamId) setBq({ streamId: stream.id });
+                    if (editsBigQuery && stream && form.useBq && !form.bq.streamId) setBq({ streamId: stream.id });
                   }}>
                     <option value="">Whole property</option>
+                    {form.streamName && !streams.data?.some((s) => s.name === form.streamName) && <option value={form.streamName}>{form.streamName}</option>}
                     {(streams.data || []).map((s) => <option key={s.id} value={s.name}>{s.name} · {s.defaultUri}</option>)}
                   </select>
                   <small>Pick one when a property has several sites.</small>
+                  {streams.error && <small class="text-bad">{streams.error.message}</small>}
                 </label>
               </> },
               { key: 'gsc', icon: 'search', name: 'Search Console', what: 'Google searches that show and click your site.', on: Boolean(form.searchSite),
@@ -954,7 +1001,7 @@ function SiteForm({ initial, auth, focus, part = '', measures = null, onCancel, 
       </Card>
       )}
 
-      {part === 'analytics' || part === 'bigquery' ? null : product
+      {!editsProduct ? null : product
         ? <ProductStages form={{ ...product, siteId: initial.id || '' }} set={setProductPatch} setup={setup.data} inSite only={part} skip={part ? [] : ['domains']} hint={form.host} />
         : setup.error ? <ErrorState error={setup.error} onRetry={setup.reload} /> : <Loading height={120} />}
 

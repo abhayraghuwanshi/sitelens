@@ -43,6 +43,7 @@ const PATHS = {
   flame: 'M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 3-6 0 2 1 3 2 3 0-3-1-5 1-8z',
   chat: 'M5 5h14v10H10l-4 4v-4H5z',
   chevron: 'M9 6l6 6-6 6',
+  panelRight: 'M3 5h18v14H3zM15 5v14',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
   megaphone: 'M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1zM17 9a4 4 0 0 1 0 6M7 14l1 5h3l-1-4',
   globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9M12 3c-2.5 2.5-3.5 5.5-3.5 9s1 6.5 3.5 9',

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { createPortal } from 'preact/compat';
 import { api, qs } from '../api.js';
 import { useAsync, usePersistent } from '../hooks.js';
 import { moneyFormat } from './AdMoney.jsx';
@@ -8,7 +9,6 @@ import { ClaudeComments } from '../components/ClaudeComments.jsx';
 import { TimelineAdd } from '../pages/Calendar.jsx';
 import { TimelineCreate } from './TimelineCreate.jsx';
 import { Page, OptionsSheet } from './Page.jsx';
-import { SetupNote } from './TimelineTop.jsx';
 import { pushPanel } from './Panel.jsx';
 import { useSiteProduct } from '../product.js';
 import { People, REGION } from './Live.jsx';
@@ -81,7 +81,7 @@ export function usualOf(map, date, k) {
   return vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
 }
 
-export function Timeline({ site, sites, params }) {
+export function Timeline({ site, sites, params, inspectorCollapsed, setInspectorCollapsed, toolbarTarget }) {
   const scope = site ? site.id : 'all';
   const today = iso(Date.now());
   const yesterday = addD(today, -1);
@@ -114,6 +114,7 @@ export function Timeline({ site, sites, params }) {
     for (const [k, v] of Object.entries(patch)) (v === '' || v === null || v === undefined ? p.delete(k) : p.set(k, v));
     const path = site ? `/site/${site.id}/timeline` : '/timeline';
     location.hash = `${path}${p.toString() ? `?${p}` : ''}`;
+    if (!phone && patch.day && inspectorCollapsed) setInspectorCollapsed(false);
     setMenu('');
   };
 
@@ -203,7 +204,9 @@ export function Timeline({ site, sites, params }) {
   // On a phone the calendar is the screen and one day (the picked one, else yesterday)
   // sits in a sheet docked above the tab bar (DaySheet).
   const phoneDay = picked && picked <= last ? picked : last;
-  const ctx = { map, metric, lens, items, hasMetricPicker: pickOne, usual, fill, evOn, jumpOn, focused, share, last, picked: phone && zoom !== 'day' ? phoneDay : picked, L, phone, go, vf, vk, today };
+  const selectedDay = phone && zoom !== 'day' ? phoneDay : picked;
+  const selectDay = (day) => go({ day: selectedDay === day && (phone || !inspectorCollapsed) ? '' : day });
+  const ctx = { map, metric, lens, items, hasMetricPicker: pickOne, usual, fill, evOn, jumpOn, focused, share, last, picked: selectedDay, selectDay, L, phone, go, vf, vk, today };
   const touch = useRef(null);
   // A day picked on a phone stays in sight above the sheet that rose to show it, as Maps
   // keeps a picked place visible above its card.
@@ -301,20 +304,23 @@ export function Timeline({ site, sites, params }) {
       })}
     </select>
   );
-  const timelinePicker = L || custom ? metricPicker : (
+  const totalsMetrics = METRICS.filter(([key]) => !MONEY.has(key) || key === metric || days.some((date) => map.get(date)?.[key] != null));
+  const selectMetric = (key) => go({ m: key === 'sessions' ? '' : key });
+  const timelinePicker = L || custom ? metricPicker : phone ? (
     <select class="tl-pbtn tl-goal-metric" aria-label="Timeline metric" value={metric}
-      onChange={(e) => go({ m: e.currentTarget.value === 'sessions' ? '' : e.currentTarget.value })}>
-      {METRICS.filter(([key]) => !MONEY.has(key) || key === metric || days.some((date) => map.get(date)?.[key] != null))
-        .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      onChange={(e) => selectMetric(e.currentTarget.value)}>
+      {totalsMetrics.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select>
+  ) : (
+    <Menu name="metric" open={menu} setOpen={setMenu} cls="nx-chip tl-metric-trigger" title="Timeline metric"
+      label={<><span>{totalsMetrics.find(([key]) => key === metric)?.[1]}</span><Icon name="chevron" size={13} class="tl-select-chevron" /></>}>
+      {totalsMetrics.map(([key, label]) => <MenuItem key={key} on={key === metric} onClick={() => selectMetric(key)}>{label}</MenuItem>)}
+    </Menu>
   );
-  const metricErrors = hasMetricPicker && lead.data?.by === lens && lead.data.errors?.length > 0
-    ? <p class="nx-note-line warn">{lead.data.errors.map((e) => `${e.site}: ${e.message}`).join(' · ')}</p>
-    : null;
   const pickerSlot = !home && (
     <span class="tl-picker-slot">
       {timelinePicker}
-      {timelinePicker && <Icon name="updown" size={11} />}
+      {timelinePicker && (phone || L || custom) && <Icon name={phone ? 'updown' : 'chevron'} size={phone ? 11 : 13} />}
     </span>
   );
   const report = site && BREAKDOWN_REPORTS[lens];
@@ -355,7 +361,7 @@ export function Timeline({ site, sites, params }) {
         ) : (
           <span class="tl-bar">
             <span class="tl-filter-group" data-tour="by">
-              <Menu name="by" open={menu} setOpen={setMenu} label={<>{byLabel} <Icon name="updown" size={11} /></>} cls="nx-chip tl-breakdown" title="Timeline view">{lensItems}</Menu>
+              <Menu name="by" open={menu} setOpen={setMenu} label={<><span>{byLabel}</span><Icon name="chevron" size={13} class="tl-select-chevron" /></>} cls="nx-chip tl-breakdown" title="Timeline view">{lensItems}</Menu>
               {pickerSlot}
             </span>
             <span data-tour="marks"><Menu name="marks" open={menu} setOpen={setMenu} label={<>{marksLabel} <Icon name="updown" size={11} /></>} cls="nx-chip">{markRows}</Menu></span>
@@ -407,7 +413,6 @@ export function Timeline({ site, sites, params }) {
           : loading ? <Loading height={320} owl label="Reading every day…" />
           : (
             <>
-              {metricErrors}
               {reportLink}
               <div class="tl-map card card-plain">
                 {asLine ? <LineView days={days} items={items} ctx={ctx} evList={evList} />
@@ -418,7 +423,6 @@ export function Timeline({ site, sites, params }) {
               </div>
             </>
           )}
-        {site && <SetupNote site={site} />}
         <DaySheet picked={picked} swipe={swipe}>
           <DayPanel key={phoneDay} site={site} scope={scope} date={phoneDay} ctx={ctx} />
         </DaySheet>
@@ -426,32 +430,34 @@ export function Timeline({ site, sites, params }) {
     );
   }
 
+  const controlsInHeader = !phone && toolbarTarget;
   return (
-    <Page title="Timeline" sub={`Every day: how it went, where people landed, what shipped${site ? '' : ' · all sites'}`} actions={controls}
+    <Page title="Timeline"
+      sub={`Every day: how it went, where people landed, what shipped${site ? '' : ' · all sites'}`} actions={controlsInHeader ? null : controls}
       corner={zoom !== 'day' && <button type="button" class="tl-tour-btn" onClick={() => setTouring(true)} title="A quick walk through the Timeline"><Icon name="sparkles" size={13} />Tour</button>}>
-      {site && <SetupNote site={site} />}
+      {controlsInHeader && createPortal(controls, toolbarTarget)}
       {tour}
       {addForm}
       {err ? <ErrorState error={err} onRetry={() => { metrics.reload(); events.reload(); lead.reload?.(); }} />
         : loading ? <Loading height={420} owl label="Reading every day…" />
         : (
           <>
-            {metrics.data.errors?.length > 0 && <p class="nx-note-line warn">{metrics.data.errors.map((e) => `${e.site}: ${e.message}`).join(' · ')}</p>}
-            {metricErrors}
             {reportLink}
-            <div class={`tl-split${zoom === 'day' ? ' one' : ''}`}>
+            <div class={`tl-split${zoom === 'day' ? ' one' : inspectorCollapsed && !phone ? ' compact' : ''}`}>
               <div class="tl-map card card-plain">
                 {zoom === 'day' ? <DayPanel site={site} scope={scope} date={end} ctx={ctx} inline />
                   : asLine ? <LineView days={days} items={items} ctx={ctx} evList={evList} />
-                  : zoom === 'year' ? <YearGrid days={days} ctx={ctx} />
-                  : zoom === '7d' ? <WeekView days={days} ctx={ctx} />
-                  : <MonthGrid days={days} zoom={zoom} ctx={ctx} />}
+                  : <div class="tl-calendar-scroll" role="region" aria-label="Timeline calendar" tabIndex={0}>
+                    {zoom === 'year' ? <YearGrid days={days} ctx={ctx} />
+                      : zoom === '7d' ? <WeekView days={days} ctx={ctx} />
+                      : <MonthGrid days={days} zoom={zoom} ctx={ctx} />}
+                  </div>}
                 {zoom !== 'day' && <ScaleKey ctx={ctx} asLine={asLine} />}
               </div>
               {zoom !== 'day' && !phone && (
-                <aside class="tl-insp card card-plain" aria-label={picked ? 'Day' : 'Period'}>
-                  {picked ? <DayPanel site={site} scope={scope} date={picked} ctx={ctx} onClose={() => go({ day: '' })} />
-                    : <WindowPanel days={days} zoom={zoom} label={periodLabel} items={items} ctx={ctx} evList={evList} />}
+                <aside id="tl-inspector" class="tl-insp card card-plain" aria-label="Timeline details" hidden={inspectorCollapsed}>
+                  {!inspectorCollapsed && (picked ? <DayPanel site={site} scope={scope} date={picked} ctx={ctx} onClose={() => go({ day: '' })} />
+                    : <WindowPanel days={days} zoom={zoom} label={periodLabel} items={items} ctx={ctx} evList={evList} />)}
                 </aside>
               )}
             </div>
@@ -485,7 +491,8 @@ function DaySheet({ picked, swipe, children }) {
     const top = document.querySelector('.nx-ptop')?.getBoundingClientRect().bottom || 60;
     const bar = document.querySelector('.nx-tabbar')?.offsetHeight || 60;
     const full = Math.max(320, vh - top - bar - 8);
-    return { peek: 136, half: Math.min(full, Math.round(vh * 0.52)), full, bar };
+    // Peek: the date, the verdict and the day's visits with their comparison (DayCard).
+    return { peek: 144, half: Math.min(full, Math.round(vh * 0.52)), full, bar };
   };
   useEffect(() => { if (picked) setSnap((x) => (x === 'peek' ? 'half' : x)); }, [picked]);
   useEffect(() => { if (body.current && snap !== 'full') body.current.scrollTop = 0; }, [snap]);
@@ -712,7 +719,7 @@ function Cell({ d, ctx }) {
   }
   return (
     <button type="button" class={`tl-day${ctx.picked === d ? ' sel' : ''}${(!ctx.hasMetricPicker && !ctx.L && !ctx.focused && row[ctx.metric] == null) ? ' nodata' : ''}`} data-state={(!ctx.hasMetricPicker && !ctx.L && !ctx.focused) ? (row[ctx.metric] == null ? 'no-data' : (row[ctx.metric] === 0 ? 'zero' : 'data')) : undefined} style={ctx.fill(d)} aria-label={fmtD(d, { weekday: 'long', day: 'numeric', month: 'long' })}
-      onClick={() => ctx.go({ day: ctx.picked === d ? '' : d })}>
+      onClick={() => ctx.selectDay(d)}>
       <span class="tl-dtop">
         <span class="tl-dn">{n}</span>
         {ev.length > 0 && (ctx.phone
@@ -745,7 +752,7 @@ function WeekView({ days, ctx }) {
         const u = ctx.usual(d);
         const c = v != null && u ? v / u - 1 : null;
         return (
-          <button key={d} type="button" class={`tl-wcol${ctx.picked === d ? ' sel' : ''}`} onClick={() => ctx.go({ day: ctx.picked === d ? '' : d })}>
+          <button key={d} type="button" class={`tl-wcol${ctx.picked === d ? ' sel' : ''}`} onClick={() => ctx.selectDay(d)}>
             <span class="tl-wtop" style={ctx.fill(d)}>
               <span class="muted small">{fmtD(d, { weekday: 'short', day: 'numeric' })}</span>
               <b>{ctx.hasMetricPicker ? metricNumber(v) : ctx.L ? fmt(v) : ctx.vf(v)}</b>
@@ -970,11 +977,201 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
   );
 }
 
+// The day's verdict, from the server's tone (the same words as its headline).
+const VERDICT = { up2: 'Big day', up: 'Busier than usual', down2: 'Quiet day', down: 'Slower than usual' };
+function dayVerdict(data) {
+  if (!data || data.sessions == null) return null;
+  if (data.partial) return { text: 'So far today', tone: 'is-muted' };
+  if (data.tone === 'flat') return { text: `A typical ${data.weekday}`, tone: 'is-muted' };
+  const text = VERDICT[data.tone];
+  return text ? { text, tone: data.tone.startsWith('up') ? 'is-good' : 'is-bad' } : null;
+}
+function Verdict({ v }) {
+  return v ? <span class={`tl-dc-verdict ${v.tone}`}><i aria-hidden="true" />{v.text}</span> : null;
+}
+// "31×" for a big jump, else a signed percent, as the headline says it. r: the exact
+// ratio when known (the server sends its baseline rounded, which would skew small days).
+function changeWord(v, b, r = v / b) {
+  if (v == null || b == null || b <= 0 || !Number.isFinite(r)) return null;
+  if (r >= 1.95) return `${r >= 10 ? Math.round(r) : Math.round(r * 10) / 10}×`;
+  const p = Math.round(Math.abs(r - 1) * 100);
+  return p ? `${r > 1 ? '+' : '−'}${p}%` : 'Same';
+}
+const changeClass = (v, b) => (v == null || !b ? 'muted' : toneClass(changeTone(v / b - 1, { volume: Math.max(v, b) })));
+const LENS_TITLE = { bing: 'Bing search', job: 'Job results', metric: 'Connected metrics', custom: 'Custom event totals', page: 'Landing page visits', source: 'Visits from this source', query: 'Search clicks', citation: 'Citation sources' };
+
+// The picked day at a glance, as one card: its verdict, visits against a usual (or last)
+// same weekday with that weekday's last five weeks drawn small (the usual is their
+// median), the other numbers, what moved and the alerts. Desktop: a framed card with the
+// verdict and the comparison switch on top. Phone: the sheet is the card, so no frame;
+// the verdict rides in the sheet's header beside the date (the peek shows it with the
+// visits), the numbers sit in tiles and the switch spans the width under them.
+function DayCard({ data, date, ctx, siteLabel }) {
+  const [cmp, setCmp] = usePersistent('tl-cmp', 'usual');
+  const phone = ctx.phone;
+  const week = cmp === 'week' && !data.partial;
+  const wd = data.weekday || fmtD(date, { weekday: 'long' });
+  const weekAgo = addD(date, -7);
+  const row = ctx.map.get(date);
+  const vf = ctx.vf || ((x, key) => (MONEY.has(key) && x != null ? x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : fmt(x)));
+  const baseOf = (k) => (week ? ctx.map.get(weekAgo)?.[k] ?? null : ctx.usual(date, k));
+
+  const visits = data.sessions;
+  const vBase = week ? ctx.map.get(weekAgo)?.sessions ?? null : data.baseline;
+  const word = data.partial ? null : changeWord(visits, vBase, !week && data.change != null ? 1 + data.change : undefined);
+  const vs = vBase == null ? (week ? `No count for last ${wd}` : null)
+    : data.partial ? `A full ${wd} is usually ~${fmt(vBase)}`
+    : week ? `vs ${fmt(vBase)} last ${wd}` : `vs ~${fmt(vBase)} on a usual ${wd}`;
+  const weeks = [28, 21, 14, 7, 0].map((n) => {
+    const d = addD(date, -n);
+    return { d, v: n ? ctx.map.get(d)?.sessions ?? null : visits };
+  });
+  const known = weeks.filter((w) => w.v != null);
+  const top = Math.max(1, ...known.map((w) => w.v), vBase || 0);
+  const bars = visits != null && known.length >= 3 && (
+    <figure class="tl-dc-bars" aria-label={`Visits on the last five ${wd}s: ${weeks.map((w) => `${fmtD(w.d, { day: 'numeric', month: 'short' })}, ${w.v == null ? 'no data' : fmt(w.v)}`).join('; ')}`}>
+      <span class="tl-dc-plot">
+        {!week && vBase != null && <i class="tl-dc-usual" style={`bottom:${(vBase / top) * 100}%`} title={`A usual ${wd}: ~${fmt(vBase)}`} />}
+        {weeks.map((w, i) => (
+          <span key={w.d} class={`tl-dc-bar${i === 4 ? ' now' : week && i === 3 ? ' was' : ''}`}
+            title={`${fmtD(w.d, { weekday: 'short', day: 'numeric', month: 'short' })}: ${w.v == null ? 'no data' : `${fmt(w.v)} visit${w.v === 1 ? '' : 's'}`}`}>
+            <b style={`height:${w.v == null ? 0 : w.v ? Math.max(6, (w.v / top) * 100) : 3}%`} />
+          </span>
+        ))}
+      </span>
+      <figcaption>Last 5 {wd}s</figcaption>
+    </figure>
+  );
+
+  const tiles = METRICS.filter(([k]) => k !== 'sessions').map(([k, label]) => {
+    const v = row?.[k] ?? null;
+    if (v === null) return null;
+    const b = data.partial ? ctx.usual(date, k) : baseOf(k);
+    if (MONEY.has(k) && !v && !b) return null; // no ad spend that day or usually: nothing to say
+    const diff = b == null || data.partial ? null : MONEY.has(k) ? v - b : Math.round(v) - Math.round(b);
+    const mag = diff == null ? 0 : MONEY.has(k) ? Math.round(Math.abs(diff) * 100) / 100 : Math.abs(diff);
+    if (!v && !b) return { k, label, value: vf(v, k), base: null, change: '', tone: 'muted' }; // none, as usual
+    return {
+      k, label, value: vf(v, k), base: b == null ? null : vf(b, k),
+      change: diff == null ? '' : mag === 0 ? 'Same' : `${diff > 0 ? '+' : '−'}${vf(mag, k)}`,
+      tone: diff == null || mag === 0 ? 'muted' : diff > 0 ? 'good' : 'bad',
+    };
+  }).filter(Boolean);
+  const cols = tiles.length === 4 ? 2 : Math.min(3, tiles.length) || 1;
+  const lensItems = ctx.hasMetricPicker && ctx.items?.length > 0 && (!['page', 'source', 'query'].includes(ctx.lens) || ctx.focused)
+    ? (ctx.focused ? [ctx.focused] : ctx.items) : [];
+
+  const alerts = data.alerts || [];
+  const lines = data.lines || [];
+  const pending = lines.filter((l) => l.pending);
+  // All sites: one row a site instead of a sentence each.
+  const siteRows = lines.some((l) => l.kind === 'site') ? (data.sites || []).filter((s) => s.sessions != null) : [];
+  // The alert sentence repeats the alerts listed below it.
+  const moved = lines.filter((l) => !l.pending && l.kind !== 'site' && !(l.kind === 'alert' && alerts.length));
+  // Several sites: each site's lines under its name, without the "site: " in front.
+  const owner = (l) => (data.sites || []).find((x) => l.text.startsWith(`${x.label}: `));
+  const groups = [];
+  for (const l of moved) {
+    const o = siteRows.length ? owner(l) : null;
+    const text = o ? l.text.slice(o.label.length + 2) : l.text;
+    const g = groups.at(-1)?.site === (o?.label || '') ? groups.at(-1) : (groups.push({ site: o?.label || '', lines: [] }), groups.at(-1));
+    g.lines.push({ ...l, text });
+  }
+  const lag = pending.length === 1 ? pending[0].text : pending.length ? `Search Console hasn’t reported this day yet for ${pending.length} sites; it lags 2–3 days.` : '';
+  const ownPrefix = siteLabel ? `${siteLabel}: ` : null;
+  const changes = alerts.map((alert) => {
+    const c = timelineChange(alert);
+    const label = ownPrefix && c.label?.startsWith(ownPrefix) ? c.label.slice(ownPrefix.length).replace(/^./, (x) => x.toUpperCase()) : c.label;
+    return { id: alert.id, ...c, label, tone: alert.direction === 'up' ? 'good' : alert.direction === 'down' ? 'bad' : '' };
+  });
+
+  // The comparison switch: in the card's top row on desktop; a narrow card (CSS) and the
+  // phone put it in a row of its own under the numbers instead.
+  const seg = !data.partial && visits != null && (
+    <span class="tl-seg small tl-dc-seg" role="group" aria-label="Compare with">
+      <button type="button" class={!week ? 'on' : ''} aria-pressed={!week} onClick={() => setCmp('usual')}>Usual {phone ? wd : ''}</button>
+      <button type="button" class={week ? 'on' : ''} aria-pressed={week} onClick={() => setCmp('week')}>{phone ? `Last ${wd}` : 'Last week'}</button>
+    </span>
+  );
+  const verdict = dayVerdict(data);
+  return (
+    <section class={`tl-dc${phone ? ' phone' : ''}`} aria-label={`${fmtD(date, { weekday: 'long', day: 'numeric', month: 'long' })} at a glance`}>
+      {!phone && (verdict || seg) && <div class="tl-dc-head"><Verdict v={verdict} />{seg}</div>}
+      <div class="tl-dc-top">
+        {visits == null ? <p class="tl-dc-none">{data.headline}</p> : (
+          <div class={`tl-dc-hero${bars ? '' : ' solo'}`}>
+            <p class="tl-dc-big"><b>{fmt(visits)}</b><span>visit{visits === 1 ? '' : 's'}</span></p>
+            {(word || vs) && <p class="tl-dc-vs">{word && <b class={changeClass(visits, vBase)}>{word}</b>}{vs}</p>}
+            {bars}
+          </div>
+        )}
+        {tiles.length > 0 && (
+          <div class="tl-dc-tiles" style={`--cols:${cols}`}>
+            {tiles.map((t) => (
+              <div key={t.k} class="tl-dc-tile">
+                <span>{t.label}</span>
+                <span class="tl-dc-val"><b>{t.value}</b>{t.change && <span class={t.tone}>{t.change}</span>}</span>
+                {t.base != null && <small>{data.partial ? 'full day ~' : week ? `last ${fmtD(weekAgo, { weekday: 'short' })} ` : 'usually '}{t.base}</small>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {seg && <div class={`tl-dc-segrow${phone ? '' : ' narrow'}`}>{seg}</div>}
+      {lensItems.length > 0 && (
+        <div class="tl-dc-zone">
+          <h3 class="nx-label-sm">{LENS_TITLE[ctx.lens] || 'Goals and product metrics'}</h3>
+          <div class="tl-dc-lens">
+            {lensItems.map((item) => (
+              <div key={item.key} class="tl-dc-lensrow"><span>{item.label}</span><b>{metricNumber(item.byDate.get(date))}{item.unit && <small> {item.unit}</small>}</b></div>
+            ))}
+          </div>
+        </div>
+      )}
+      {siteRows.length > 0 && (
+        <div class="tl-dc-zone">
+          <h3 class="nx-label-sm">By site · vs a usual {wd}</h3>
+          {siteRows.map((s) => (
+            <div key={s.id} class="tl-dc-site"><span>{s.label}</span><b>{fmt(s.sessions)}</b><span class={changeClass(s.sessions, s.baseline)}>{data.partial ? '' : changeWord(s.sessions, s.baseline) || ''}</span></div>
+          ))}
+        </div>
+      )}
+      {moved.length > 0 && (
+        <div class="tl-dc-zone">
+          <h3 class="nx-label-sm">{['up', 'up2', 'down', 'down2'].includes(data.tone) ? 'What moved' : 'Notes on the day'}</h3>
+          {groups.map((g) => (
+            <div key={g.site || '-'} class="tl-dc-group">
+              {g.site && <h4>{g.site}</h4>}
+              <ul class="tl-dc-lines">
+                {g.lines.map((l, i) => {
+                  const note = l.note && l.text.endsWith(l.note) ? l.note : '';
+                  return <li key={i}>{note ? l.text.slice(0, -note.length).trim() : l.text}{note && <small>{note}</small>}</li>;
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+      {changes.length > 0 && (
+        <div class="tl-dc-zone">
+          <h3 class="nx-label-sm">Alerts</h3>
+          {changes.map((c) => (
+            <div key={c.id} class="tl-dc-alert">
+              <span class={c.tone}><Icon name="bell" size={14} /></span>
+              <span><b>{c.label}</b>{c.detail && <small>{c.detail}</small>}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {lag && <p class="tl-dc-foot">{lag}</p>}
+    </section>
+  );
+}
+
 // One day: what happened in a sentence, its numbers against a usual (or last) same weekday,
 // where visits came from and landed, and what was marked that day.
 export function DayPanel({ site, scope, date, ctx, onClose, inline }) {
   const d = useAsync(() => api.get(`/calendar/day${qs({ site: scope, date })}`), [scope, date]);
-  const [cmp, setCmp] = usePersistent('tl-cmp', 'usual');
   const [tab, setTab] = useState(['page', 'source', 'query'].includes(ctx.lens) ? ctx.lens : 'page');
   const [adding, setAdding] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -982,7 +1179,7 @@ export function DayPanel({ site, scope, date, ctx, onClose, inline }) {
   const wd = fmtD(date, { weekday: 'long' });
   const prev = addD(date, -1);
   const next = addD(date, 1);
-  const baseOf = (k) => (cmp === 'week' ? ctx.map.get(addD(date, -7))?.[k] ?? null : ctx.usual(date, k));
+  const loaded = d.data?.date === date ? d.data : null;
   const byValue = (list) => [...list].sort((a, b) => b.value - a.value);
   const lists = d.data ? {
     page: byValue(merge(d.data.sites, 'pages')), source: byValue(merge(d.data.sites, 'sources')), country: byValue(merge(d.data.sites, 'countries')),
@@ -1001,8 +1198,6 @@ export function DayPanel({ site, scope, date, ctx, onClose, inline }) {
     const before = s([1, 2, 3].map((i) => addD(date, -i)));
     return before ? s([1, 2, 3].map((i) => addD(date, i))) / before - 1 : undefined;
   };
-  const row = ctx.map.get(date);
-  const changes = (d.data?.alerts || []).map((alert) => ({ id: alert.id, ...timelineChange(alert) }));
   const marks = (d.data?.events || []).map((event) => ({ kind: kindOf(event.kind), label: event.label, url: event.url, detail: event.kind === 'custom' ? event.body : '' }));
   const ef = marks.some((m) => m.kind !== 'alert' && m.kind !== 'mention') ? effect() : undefined;
   return (
@@ -1013,68 +1208,12 @@ export function DayPanel({ site, scope, date, ctx, onClose, inline }) {
           <b>{fmtD(date, { weekday: 'short', day: 'numeric', month: 'short' })}</b>
           <button type="button" class="nx-icon-btn" aria-label="Day after" disabled={next > ctx.last} onClick={() => ctx.go({ day: next, ...(inline && !onClose ? { end: next } : {}) })}><Icon name="chevron" size={14} /></button>
         </span>
+        {ctx.phone && <Verdict v={dayVerdict(loaded)} />}
         {onClose && <button type="button" class="nx-icon-btn" aria-label="Back to the whole period" title="Back to the whole period" onClick={onClose}><Icon name="x" size={14} /></button>}
       </div>
-      {ctx.hasMetricPicker && ctx.items?.length > 0 && (!['page', 'source', 'query'].includes(ctx.lens) || ctx.focused) && (
-        <div class="tl-sec">
-          <h3 class="nx-label-sm">{ctx.lens === 'bing' ? 'Bing search' : ctx.lens === 'job' ? 'Job results' : ctx.lens === 'metric' ? 'Connected metrics' : ctx.lens === 'custom' ? 'Custom event totals' : ctx.lens === 'page' ? 'Landing page visits' : ctx.lens === 'source' ? 'Visits from this source' : ctx.lens === 'query' ? 'Search clicks' : ctx.lens === 'citation' ? 'Citation sources' : 'Goals and product metrics'}</h3>
-          {(ctx.focused ? [ctx.focused] : ctx.items).map((item) => (
-            <div key={item.key} class="tl-num"><span>{item.label}</span><b>{metricNumber(item.byDate.get(date))}</b><span class="muted">{item.unit}</span></div>
-          ))}
-        </div>
-      )}
-      {d.error ? <ErrorState error={d.error} onRetry={d.reload} /> : !d.data || d.data.date !== date ? <Loading height={200} /> : (
+      {d.error ? <ErrorState error={d.error} onRetry={d.reload} /> : !loaded ? <Loading height={200} /> : (
         <>
-          {d.data.headline && (
-            <section class="tl-recap" aria-label="Daily summary">
-              <h3 class="nx-label-sm">Daily summary</h3>
-              <p>{d.data.headline}</p>
-              {d.data.lines?.length > 0 && <ul>{d.data.lines.map((line, i) => (
-                <li key={i}>{line.text}</li>
-              ))}</ul>}
-            </section>
-          )}
-          {changes.length > 0 && (
-            <div class="tl-sec tl-day-section">
-              <h3 class="nx-label-sm">Key changes</h3>
-              {changes.map((event) => (
-                <div key={event.id} class="tl-day-change">
-                  <Icon name="bell" size={14} />
-                  <span><b>{event.label}</b>{event.detail && <small class="muted">{event.detail}</small>}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          <div class="tl-sec tl-day-section">
-            <div class="tl-cmprow">
-              <h3 class="nx-label-sm">Daily activity</h3>
-              <span class="tl-seg small" role="group" aria-label="Compare with">
-                <button type="button" class={cmp === 'usual' ? 'on' : ''} aria-pressed={cmp === 'usual'} onClick={() => setCmp('usual')}>Usual {wd}</button>
-                <button type="button" class={cmp === 'week' ? 'on' : ''} aria-pressed={cmp === 'week'} onClick={() => setCmp('week')}>Last {wd}</button>
-              </span>
-            </div>
-            <table class="tl-comparison" aria-label="Daily activity comparison">
-              <thead><tr><th scope="col">Metric</th><th scope="col">This day</th><th scope="col">{cmp === 'week' ? 'Last week' : 'Typical'}</th><th scope="col">Difference</th></tr></thead>
-              <tbody>
-              {METRICS.map(([k, l]) => {
-                const v = row?.[k] ?? null;
-                if (v === null) return null;
-                const b = baseOf(k);
-                if (MONEY.has(k) && !v && !b) return null; // no ad spend that day or usually: nothing to say
-                const difference = b == null ? null : MONEY.has(k) ? v - b : Math.round(v) - Math.round(b);
-                const vf = ctx.vf || ((x, key) => (MONEY.has(key) && x != null ? x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : fmt(x)));
-                const magnitude = MONEY.has(k) ? Math.round(Math.abs(difference) * 100) / 100 : Math.round(Math.abs(difference));
-                const change = difference == null ? '—' : magnitude === 0 ? 'Same' : `${difference > 0 ? '+' : '−'}${vf(magnitude, k)}`;
-                return (
-                  <tr key={k}>
-                    <th scope="row">{l}</th><td><b>{vf(v, k)}</b></td><td class="muted">{vf(b, k)}</td>
-                    <td class={difference == null || magnitude === 0 ? 'muted' : difference > 0 ? 'good' : 'bad'}>{change}</td>
-                  </tr>
-                );
-              })}
-              </tbody>
-            </table>
-          </div>
+          <DayCard data={loaded} date={date} ctx={ctx} siteLabel={site?.label} />
           <DayGoalsAndRetention site={site} scope={scope} date={date} countries={lists?.country} phone={ctx.phone}>
             {hours && (
               <div class="tl-sec tl-day-section">

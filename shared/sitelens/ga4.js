@@ -47,7 +47,7 @@ function friendly(kind, status, rawMessage, endpoint) {
     case 'auth':
       return 'Google rejected the access token. It probably expired — paste a fresh token in Settings.';
     case 'disabled':
-      return 'The Google Analytics Data API is not enabled for this token\'s Google Cloud project. Enable it, then try again.';
+      return `The Google Analytics ${endpoint.startsWith(ADMIN_BASE) ? 'Admin' : 'Data'} API is not enabled for this token's Google Cloud project. Enable it, then try again.`;
     case 'permission':
       return 'This token does not have access to that GA4 property. Use an account with at least Viewer access.';
     case 'quota':

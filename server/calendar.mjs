@@ -147,7 +147,8 @@ export function composeStory({ date, today = '', sessions = null, baseline = nul
       const pick = siteUp ? s.sources[0] : s.sources.at(-1);
       if (pick && Math.abs(pick.gain) >= 3) {
         const why = isDirect(pick.label) ? ` ${DIRECT_MEANS}` : '';
-        lines.push({ kind: 'source', text: siteUp
+        // note: the explaining sentence at the end of text, so a screen can set it smaller.
+        lines.push({ kind: 'source', ...(why ? { note: DIRECT_MEANS } : {}), text: siteUp
           ? `${where}${visits(pick.value)} ${cameFrom(pick.label)} (usually ~${num(pick.expected)}).${why}`
           : `${where}Fewer ${cameFrom(pick.label).replace(/^came/, 'came')}: ${visits(pick.value)}, usually ~${num(pick.expected)}.${why}` });
       }
@@ -156,7 +157,7 @@ export function composeStory({ date, today = '', sessions = null, baseline = nul
       const page = s.pages[0];
       if (page.gain >= 3) lines.push({ kind: 'page', text: `${where}${pageName(page.label)} got the most extra: ${visits(page.value)} started there (usually ~${num(page.expected)}).` });
     }
-    if (s.search?.pending) lines.push({ kind: 'search', text: `${where}Search Console hasn’t reported this day yet; it lags 2–3 days.` });
+    if (s.search?.pending) lines.push({ kind: 'search', pending: true, site: s.label, text: `${where}Search Console hasn’t reported this day yet; it lags 2–3 days.` });
     else if (s.search && s.search.clicks !== null) {
       const sc = dayTone(s.search.clicks, s.search.baseline);
       const vs = sc.change !== null && Number.isFinite(sc.change) && sc.tone !== 'flat' && s.search.baseline ? ` (usually ~${num(s.search.baseline)})` : '';

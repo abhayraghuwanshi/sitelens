@@ -103,7 +103,8 @@ test('composeStory: headline by tone, drivers only when the day moved', () => {
   assert.match(drop.headline, /^Quiet day/);
   assert.equal(drop.headline, 'Quiet day: 100 visits, 67% fewer than a usual Wednesday (~300).');
   assert.ok(drop.lines.some((l) => l.text === 'Fewer came from Google search: 90 visits, usually ~100.'));
-  assert.ok(drop.lines.some((l) => /lags 2–3 days/.test(l.text)));
+  assert.ok(drop.lines.some((l) => /lags 2–3 days/.test(l.text) && l.pending === true));
+  assert.ok(!drop.lines.some((l) => l.note), 'a named source needs no note');
 
   const today = composeStory({ date: '2026-11-02', today: '2026-11-02', sessions: 120, baseline: 400 });
   assert.equal(today.tone, 'none');
@@ -114,6 +115,8 @@ test('composeStory: headline by tone, drivers only when the day moved', () => {
     sites: [{ id: 'a', label: 'A', sessions: 133, baseline: 36, sources: [{ label: 'Direct', value: 67, expected: 15, gain: 52 }], pages: [{ label: '/', value: 26, expected: 12, gain: 14 }] }] });
   assert.equal(direct.headline, 'Big day: 133 visits, 3.7× a usual Thursday (~36).');
   assert.equal(direct.lines[0].text, '67 visits came straight to the site (usually ~15). That’s visits with no link we can see: someone typed the address, used a bookmark, or tapped a link in an app or chat.');
+  assert.ok(direct.lines[0].text.endsWith(direct.lines[0].note), 'the note is the end of the text');
+  assert.match(direct.lines[0].note, /^That’s visits with no link/);
   assert.equal(direct.lines[1].text, 'The home page got the most extra: 26 visits started there (usually ~12).');
   assert.equal(composeStory({ date: '2026-11-01' }).headline, 'No traffic data for this day.');
 });

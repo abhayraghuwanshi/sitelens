@@ -43,6 +43,8 @@ const MORE_KEYS = new Set([...MORE_VIEWS.map((v) => v.key), 'live', 'raw', 'acco
 export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const { sites, auth } = state;
   const [lastSite, setLastSite] = usePersistent('site', 'demo');
+  const [inspectorCollapsed, setInspectorCollapsed] = usePersistent('tl-inspector-collapsed', false);
+  const [timelineToolbar, setTimelineToolbar] = useState(null);
   const { scope, view, tab } = resolve(route.parts, route.params);
   const site = scope === 'all' ? null : sites.find((s) => s.id === scope) || null;
   useEffect(() => {
@@ -107,7 +109,8 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     ? <Page title="Live" sub={`Who is on ${site.label} right now`}><LivePage key={site.id} site={site} /></Page>
     : <Page title="Live now" sub="Every site, right now"><LiveAll sites={sites} live={live} /></Page>;
   else if (view === 'jobs') body = <TimelineJobs site={site} sites={sites} />;
-  else if (view === 'timeline') body = <Timeline key={site?.id || 'all'} site={site} sites={sites} params={route.params} />;
+  else if (view === 'timeline') body = <Timeline key={site?.id || 'all'} site={site} sites={sites} params={route.params}
+    inspectorCollapsed={inspectorCollapsed} setInspectorCollapsed={setInspectorCollapsed} toolbarTarget={timelineToolbar} />;
   else if (view === 'story') body = <Sites sites={sites} auth={auth} viewer={state.viewer} browser={state.browser} goals={goals} />;
   else if (view === 'setup' && site?.shared) body = <ErrorState error={{ message: `Settings are for ${site.shared.by}, who shared ${site.label} with you to view.` }} />;
   else if (setupMoved) body = null;
@@ -146,26 +149,24 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     : state.viewer ? 'Viewing shared sites'
     : state.browser && !auth.connected ? 'This browser · no sign-in'
     : auth.connected ? (auth.expired ? 'Google sign-in expired' : auth.broken ? 'Google needs you' : 'Google connected') : 'Google not connected';
-  const connOn = !state.demo && !state.viewer && auth.connected && !auth.expired && !auth.broken;
-  const connBad = !state.demo && !state.viewer && auth.connected && (auth.expired || auth.broken);
 
   const scopeBtn = (phone) => (
     <button type="button" class="nx-scope" onClick={() => toggle('scopes')} aria-expanded={pop === 'scopes'} aria-haspopup="true">
-      <Logo size={phone ? 24 : 28} title="" />
-      <span class="nx-who"><b>{site ? site.label : 'All sites'}</b><small>{site ? (site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host || site.id) : `${sites.length} site${sites.length === 1 ? '' : 's'}`}</small></span>
-      <Icon name="updown" size={15} />
+      {phone && <Logo size={24} title="" />}
+      <span class="nx-who"><b>{site ? site.label : 'All sites'}</b>{phone && <small>{site ? (site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host || site.id) : `${sites.length} site${sites.length === 1 ? '' : 's'}`}</small>}</span>
+      <Icon name={phone ? 'updown' : 'chevron'} size={phone ? 15 : 13} />
     </button>
   );
 
   const scopeRows = (
     <div class="nx-pop-list" role="menu">
-      <a role="menuitem" class={`nx-pop-row${!site ? ' on' : ''}`} href={scopeHref('all')}>
+      <a role="menuitem" class={`nx-pop-row${!site ? ' on' : ''}`} href={scopeHref('all')} onClick={() => setPop(null)}>
         <Icon name="grid" /><b>All sites</b><span class="nx-pop-meta">{liveFor() != null && <span>{liveFor()} now</span>}</span>
       </a>
       <hr />
       {sites.map((s) => (
         <div key={s.id} class={`nx-pop-row nx-pop-site${site?.id === s.id ? ' on' : ''}`}>
-          <a role="menuitem" class="nx-pop-main" href={scopeHref(s.id)}>
+          <a role="menuitem" class="nx-pop-main" href={scopeHref(s.id)} onClick={() => setPop(null)}>
             <span class={`nx-live-dot${liveFor(s.id) ? ' on' : ''}`} aria-hidden="true" />
             <span class="nx-pop-name">{s.label}{s.demo ? <span class="muted"> · sample</span> : s.shared ? <span class="muted"> · shared</span> : null}</span>
             <span class="nx-pop-meta">
@@ -199,6 +200,8 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   );
 
   const liveN = liveFor(site?.id);
+  const liveLabel = liveN == null ? 'Live' : `${liveN} on now`;
+  const accountLabel = state.viewer ? 'Viewer' : 'Account';
   const morePanel = (
     <div class="nx-more-sheet">
       <span class="nx-more-head">{site ? site.label : 'All sites'}</span>
@@ -224,17 +227,46 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const inMore = MORE_KEYS.has(view) || Boolean(SECTIONS[view]);
   const moreView = MORE_VIEWS.find((v) => v.key === view) || (view === 'live' ? { icon: 'pulse', label: 'Live' } : view === 'raw' ? { icon: 'layers', label: 'Raw data' } : view === 'account' ? { icon: 'settings', label: 'Account' } : null);
   const inboxN = waiting(site?.id);
+  const showTimelineToolbar = view === 'timeline' && (scope === 'all' || site);
+  const showInspector = showTimelineToolbar && route.params.get('z') !== 'day';
+  const inspectorLabel = inspectorCollapsed ? 'Expand Timeline details' : 'Collapse Timeline details';
 
   return (
     <div class="nx">
       {/* Desktop */}
-      <aside class="nx-side">
-        <div class="nx-anchor">
-          {scopeBtn(false)}
-          {pop === 'scopes' && <div class="nx-pop nx-pop-scopes">{scopeRows}</div>}
+      <header class="nx-dtop">
+        <div class="nx-dcontext">
+          <a class="nx-dbrand" href="#/" aria-label="Kauzl home"><Logo size={30} title="" /><span>Kauzl</span></a>
+          <div class="nx-anchor nx-dscope">
+            {scopeBtn(false)}
+            {pop === 'scopes' && <div class="nx-pop nx-pop-scopes">{scopeRows}</div>}
+          </div>
         </div>
-        {site?.shared && <p class="nx-shared" title={`Shared by ${site.shared.by}`}><Icon name="eye" size={13} /> View only · shared by {site.shared.by}</p>}
-        <a class={`nx-livelink${view === 'live' ? ' on' : ''}`} href={hrefFor(scopeId, 'live')}>
+        {showTimelineToolbar && <div class="nx-dtimeline" ref={setTimelineToolbar} onPointerDown={() => setPop(null)} />}
+        <div class="nx-dactions">
+          <button type="button" class="nx-icon-btn nx-djump" onClick={() => toggle('jump')} aria-haspopup="dialog"
+            aria-label="Jump to" title="Jump to">
+            <Icon name="search" size={17} />
+          </button>
+          <div class="nx-anchor">
+            <button type="button" class={`nx-avatar nx-daccount${view === 'account' ? ' on' : ''}`}
+              onClick={() => toggle('user')} aria-label={`${accountLabel} and theme, ${conn}`}
+              title={`${accountLabel} · ${conn}`} aria-expanded={pop === 'user'} aria-haspopup="true">{initial(auth, state)}</button>
+            {pop === 'user' && <div class="nx-pop nx-pop-user">{userRows}</div>}
+          </div>
+          {showInspector && (
+            <button type="button" class="nx-icon-btn tl-insp-toggle" aria-expanded={!inspectorCollapsed} aria-controls="tl-inspector"
+              aria-label={inspectorLabel} title={inspectorLabel}
+              onClick={() => { setInspectorCollapsed(!inspectorCollapsed); setPop(null); }}>
+              <Icon name="panelRight" size={17} />
+            </button>
+          )}
+        </div>
+      </header>
+      <aside class="nx-side">
+        {site?.shared && <p class="nx-shared" title={`Shared by ${site.shared.by}`}><Icon name="eye" size={13} /><span>View only · shared by {site.shared.by}</span></p>}
+        <a class={`nx-livelink${view === 'live' ? ' on' : ''}`} href={hrefFor(scopeId, 'live')}
+          aria-label={liveLabel}>
           <span class={`nx-live-dot${liveN ? ' on' : ''}`} aria-hidden="true" />
           <span>{liveN == null ? 'Live' : <><b>{liveN}</b> on now</>}</span>
           <span class="nx-livelink-go">See who →</span>
@@ -242,20 +274,13 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         <nav class="nx-nav" aria-label="Views">
           {/* Reports open from the Timeline; page checks open from each page's Checks. */}
           {views.filter((v) => !v.report).map((v) => (
-            <NavItem key={v.key} href={linkFor(v.key)} icon={v.icon} active={view === v.key}>
+            <NavItem key={v.key} href={linkFor(v.key)} icon={v.icon} active={view === v.key}
+              label={`${v.label}${v.key === 'inbox' && inboxN ? `, ${inboxN} waiting` : ''}`}>
               {v.label}
               {v.key === 'inbox' && inboxN ? <span class="nx-count">{inboxN}</span> : null}
             </NavItem>
           ))}
         </nav>
-        <div class="nx-foot nx-anchor">
-          {state.browser && <NoAccount />}
-          {pop === 'user' && <div class="nx-pop nx-pop-user">{userRows}</div>}
-          <button type="button" class={`nx-me${view === 'account' ? ' on' : ''}`} onClick={() => toggle('user')} aria-expanded={pop === 'user'} aria-haspopup="true">
-            <span class="nx-avatar" aria-hidden="true">{initial(auth, state)}</span>
-            <span class="nx-who"><b>{state.viewer ? 'Viewer' : 'Account'}</b><small class={connBad ? 'bad' : undefined}><span class={`nx-dot${connOn ? ' on' : connBad ? ' bad' : ''}`} aria-hidden="true" />{conn}</small></span>
-          </button>
-        </div>
       </aside>
 
       {/* Phone */}
@@ -326,9 +351,9 @@ function NoAccount() {
   );
 }
 
-function NavItem({ href, icon, active, children }) {
+function NavItem({ href, icon, active, label, children }) {
   return (
-    <a class={`nx-item${active ? ' active' : ''}`} href={href} aria-current={active ? 'page' : undefined}>
+    <a class={`nx-item${active ? ' active' : ''}`} href={href} aria-current={active ? 'page' : undefined} aria-label={label}>
       <Icon name={icon} size={16} /> <span class="nx-item-text">{children}</span>
     </a>
   );
