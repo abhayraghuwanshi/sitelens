@@ -1,0 +1,40 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createPhoneDoor, phoneKey } from '../server/phone-door.mjs';
+
+const key = 'a'.repeat(24);
+function knock(url, { method = 'GET', cookie = '' } = {}) {
+  let passed = null;
+  const out = { status: 0, headers: {}, body: '' };
+  const door = createPhoneDoor({ key, port: 4318, handle: (req) => { passed = req; } });
+  door({ url, method, headers: { host: '192.168.1.5:4319', cookie } }, { writeHead(s, h) { out.status = s; out.headers = h; return this; }, end(b = '') { out.body = b; } });
+  return { ...out, passed };
+}
+const cookie = `kauzl_phone=${key}`;
+
+test('nothing opens without the private link', () => {
+  for (const url of ['/phone', '/api/phone', '/api/state', '/phone?key=wrong', '/phone.webmanifest']) assert.equal(knock(url).status, 403, url);
+  assert.equal(knock('/phone', { cookie: 'kauzl_phone=nope' }).status, 403);
+});
+
+test('the link becomes a cookie, and the key leaves the address', () => {
+  const r = knock(`/phone?key=${key}`);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.Location, '/phone');
+  assert.match(r.headers['Set-Cookie'], /HttpOnly; SameSite=Lax/);
+});
+
+test('a phone reaches the phone app and nothing else', () => {
+  for (const url of ['/phone', '/assets/phone-Ab_1.js', '/api/phone', '/api/phone/number?metric=visits']) assert.equal(knock(url, { cookie }).passed?.headers.host, '127.0.0.1:4318', url);
+  assert.ok(knock('/api/timeline', { cookie, method: 'POST' }).passed);
+  for (const url of ['/', '/api/state', '/api/settings', '/auth/google', '/assets/../api/state', '/assets/%2e%2e/index.html']) assert.equal(knock(url, { cookie }).status, 404, url);
+  assert.equal(knock('/api/phone', { cookie, method: 'POST' }).status, 404);
+});
+
+test('the key is kept between starts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kauzl-'));
+  assert.equal(phoneKey(dir), phoneKey(dir));
+});

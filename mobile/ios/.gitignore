@@ -1,0 +1,12 @@
+App/build
+App/Pods
+App/output
+DerivedData
+xcuserdata
+.DS_Store
+
+# Cordova plugins for Capacitor
+capacitor-cordova-ios-plugins
+
+# App/App/public and the two config files stay in git: Apple's cloud build has no Node to make them.
+# After changing anything in mobile/www, run `npm run sync` in mobile/ and commit.

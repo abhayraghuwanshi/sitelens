@@ -11,6 +11,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "vite build",
     "start": "vite build && node --no-warnings=ExperimentalWarning server/index.mjs",
+    "phone": "vite build && node --no-warnings=ExperimentalWarning scripts/phone.mjs",
     "serve": "node --no-warnings=ExperimentalWarning server/index.mjs",
     "hosted": "node --no-warnings=ExperimentalWarning server/hosted.mjs",
     "test": "node --no-warnings=ExperimentalWarning --test",
@@ -43,9 +44,11 @@
     "@anthropic-ai/sdk": "^1.3.0",
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
     "@fontsource-variable/host-grotesk": "^5.3.0",
+    "@fontsource-variable/sn-pro": "^6.0.1",
     "mysql2": "^3.24.6",
     "postgres": "^4.1.1",
     "undici": "^8.9.0",
+    "uqr": "^0.1.3",
     "yaml": "^2.9.1"
   }
 }

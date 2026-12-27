@@ -19,6 +19,15 @@ npm run dev          # API on :4318 (auto-restart) + Vite on http://127.0.0.1:51
 
 The built-in **Demo site** works immediately. API views use the extension's sample data, and warehouse views run on a generated 120-day world of about 14k sessions with GA4-style events and parameters.
 
+## Phone app
+
+One number at a time, what changed, and a timeline of what you put out.
+
+- **On this computer:** `npm start`, then open http://127.0.0.1:4318/phone
+- **On your phone, same Wi-Fi:** `npm run phone`, then scan the code it shows with your camera. On a Mac you can double-click `Kauzl on my phone.command` instead. In Safari, Share, then Add to Home Screen.
+
+The private link opens only the phone app, not settings or sign-ins. It travels unencrypted, so use it on your own Wi-Fi. To lock every phone out, delete `phone-key` in the data folder and restart.
+
 ## Two engines, one UI
 
 | Mode | Views | Source |

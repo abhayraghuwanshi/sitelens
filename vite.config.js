@@ -17,5 +17,10 @@ export default defineConfig({
     fs: { allow: ['..'] },
     proxy: { '/api': api, '/auth': api },
   },
-  build: { outDir: 'dist', emptyOutDir: true },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    // Two pages: Studio, and the phone app at /phone.
+    rollupOptions: { input: { index: fileURLToPath(new URL('./web/index.html', import.meta.url)), phone: fileURLToPath(new URL('./web/phone.html', import.meta.url)) } },
+  },
 });

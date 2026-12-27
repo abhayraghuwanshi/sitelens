@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kauzl</title>
+<style>
+@font-face { font-family: 'SN Pro'; src: url('sn-pro.woff2') format('woff2'); font-weight: 200 900; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { color-scheme: light; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 24px) 28px calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; justify-content: center; background: linear-gradient(#c6ddfb, #ebf3fe) fixed; color: #16181d; font: 17px/24px 'SN Pro', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+svg { display: block; margin-bottom: 14px; }
+section { display: flex; flex-direction: column; gap: 14px; }
+h1, p { margin: 0; }
+h1 { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
+p { color: #484d58; }
+.bad { color: #b3261e; font-weight: 500; }
+code { font: inherit; font-weight: 600; color: #16181d; }
+textarea, button { font: inherit; border: 0; border-radius: 16px; }
+textarea { width: 100%; height: 84px; padding: 14px 16px; background: #fff; color: #16181d; resize: none; font-size: 16px; }
+textarea:focus-visible, button:focus-visible { outline: 2px solid #2467e3; outline-offset: 2px; }
+button { height: 54px; background: #16181d; color: #fff; font-weight: 600; }
+button.plain { height: 44px; background: none; color: #16181d; }
+button:disabled { background: #8a91a0; }
+</style>
+</head>
+<body>
+<svg width="52" height="52" viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" fill="#16181d"/><circle cx="22.500" cy="34" r="9.500" fill="#fff"/><circle cx="41.500" cy="34" r="9.500" fill="#fff"/><circle cx="22.500" cy="34" r="4.600" fill="#16181d"/><circle cx="41.500" cy="34" r="4.600" fill="#16181d"/></svg>
+<section id="ask" hidden>
+  <h1>Connect to your computer</h1>
+  <p>On your computer, open the Kauzl folder and run <code>npm run phone</code>. Paste the link it shows here.</p>
+  <textarea id="link" aria-label="Your private link" placeholder="http://192.168…" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url"></textarea>
+  <p id="why" class="bad" role="alert" hidden></p>
+  <button id="go">Connect</button>
+</section>
+<section id="off" hidden>
+  <h1>Kauzl isn’t answering</h1>
+  <p>Check that Kauzl is running on your computer, and that this phone is on the same Wi-Fi.</p>
+  <p>If iPhone asked to find devices on your network, it needs a yes. You can change it in iPhone Settings, under Kauzl.</p>
+  <button id="again">Try again</button>
+  <button id="change" class="plain">Use a new link</button>
+</section>
+<script src="connect.js"></script>
+</body>
+</html>

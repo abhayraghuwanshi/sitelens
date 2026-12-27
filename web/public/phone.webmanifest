@@ -1,0 +1,10 @@
+{
+  "name": "Kauzl",
+  "short_name": "Kauzl",
+  "start_url": "/phone",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#c6ddfb",
+  "theme_color": "#c6ddfb",
+  "icons": [{ "src": "/phone-icon.png", "sizes": "512x512", "type": "image/png" }]
+}
