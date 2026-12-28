@@ -58,9 +58,6 @@ export function Phone() {
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
   const menu = useData(`/phone?${q({ site: view.site })}`);
-  // Signed in with an account: only then is there something to sign out of.
-  const [me, setMe] = useState('');
-  useEffect(() => { if (HOSTED) api.get('/me').then((r) => setMe(r.email || '')).catch(() => {}); }, []);
 
   // A site that was removed, or a menu that no longer has the chosen number.
   useEffect(() => { if (!menu.waiting && menu.error?.kind === 'validation' && view.site !== 'all') set({ site: 'all' }); }, [menu.error]);
@@ -87,7 +84,8 @@ export function Phone() {
   return (
     <div class="phone" style={{ '--sky-top': top, '--sky-low': low, '--ink-line': ink }}>
       <div class="sky" />
-      {menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
+      {view.tab === 'settings' ? <Settings />
+        : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
         : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
           : view.tab === 'home' ? <Home site={view.site} metric={metric} range={view.range} numbers={numbers} pick={(id) => set({ metric: id })} />
             : <Timeline site={view.site} metric={lens} name={numbers.find((n) => n.id === lens)?.name} add={() => setAdding(true)} fresh={fresh} />}
@@ -101,7 +99,6 @@ export function Phone() {
           {view.tab === 'home' && metric !== 'live' && (
             <div class="ranges"><Slide on={view.range} />{RANGES.map(([id, label]) => <button type="button" key={id} aria-pressed={view.range === id} onClick={() => set({ range: id })}>{label}</button>)}</div>
           )}
-          {me && <form class="me" method="post" action="/logout"><span class="one">{me}</span><button type="submit">Sign out</button></form>}
         </div>
       )}
       <nav class="bar" aria-label="Main">
@@ -109,8 +106,9 @@ export function Phone() {
           <Slide on={view.tab} />
           <button type="button" aria-current={view.tab === 'home' ? 'page' : undefined} onClick={() => go('home')}><Glyph d={ICON.home} size={24} width={2} /><span>Home</span></button>
           <button type="button" aria-current={view.tab === 'timeline' ? 'page' : undefined} onClick={() => go('timeline')}><Glyph d={ICON.time} size={24} width={1.6} /><span>Timeline</span></button>
+          <button type="button" aria-current={view.tab === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Glyph d={ICON.settings} size={24} width={1.6} /><span>Settings</span></button>
         </div>
-        <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>
+        {view.tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>}
       </nav>
       {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
     </div>
@@ -285,6 +283,29 @@ function Add({ is, sites, site, close, done }) {
       </form>
     </div>
   );
+}
+
+// Always reachable, even when the numbers aren't: it's where you sign out.
+function Settings() {
+  return (
+    <main class="home settings">
+      <h1>Settings</h1>
+      <section class="sheet">
+        <h2>Account</h2>
+        {HOSTED ? <Account /> : <p class="note">This is Kauzl on your own computer, so there’s no account to sign out of.</p>}
+        <h2>Sites and Google</h2>
+        <p class="note">To add a site or connect Google, open {DESK} on your computer.</p>
+      </section>
+    </main>
+  );
+}
+function Account() {
+  const { data, error, retry } = useData('/me');
+  if (error) return <><p class="note bad">Couldn’t load your account.</p><button type="button" class="wide" onClick={retry}>Try again</button></>;
+  if (!data) return <p class="note" role="status">Loading</p>;
+  // Using Kauzl in this browser without an account: signing out there would delete its data.
+  if (!data.email) return <><p class="note">You’re using Kauzl in this browser without an account.</p><a class="wide" href="/login">Sign in</a></>;
+  return <><p class="note">Signed in as</p><p class="who">{data.email}</p><form method="post" action="/logout"><button type="submit" class="wide bad">Sign out</button></form></>;
 }
 
 function Empty() {

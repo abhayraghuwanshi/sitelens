@@ -49,6 +49,7 @@ export const Badge = ({ kind, small }) => (
 );
 export const ICON = {
   home: 'M5 20v-8M10 20V5M15 20V9M20 20v-6', time: 'M4 6h16v14H4zM4 10.500h16M8.500 3.500V8M15.500 3.500V8',
+  settings: 'M4 8h9M17 8h3M15 6a2 2 0 1 0 0 4 2 2 0 1 0 0-4M4 16h3M11 16h9M9 14a2 2 0 1 0 0 4 2 2 0 1 0 0-4',
   go: 'M9 5l7 7-7 7', back: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6L6 18',
 };
 export const Owl = ({ size = 28 }) => (
