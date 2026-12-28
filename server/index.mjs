@@ -64,6 +64,7 @@ import { createRedditCycles, redditCycleRoutes } from './reddit-cycles.mjs';
 import { createPageJourney, pageJourneyRoutes } from './page-journey.mjs';
 import { createCalendarStore } from './calendar-store.mjs';
 import { createFeed, feedRoutes } from './feed.mjs';
+import { samplePicture } from './site-pictures.mjs';
 import { createLinks, linkRoutes } from './links.mjs';
 import { setHomeRepo, showsOnHome } from './home-repos.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
@@ -198,7 +199,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const articles = createArticles({ auth, store, getToken: githubToken, vercel, cacheDb, fetchImpl });
   const annotations = createAnnotations({ store, githubDbPath: () => (github.hasDb() ? github.dbPath : null), extensions });
   const editor = createArticleEditor({ auth, store, articles, annotations, getToken: githubToken, env, fetchImpl });
-  const vitals = createVitals({ dbPath: join(store.dir, 'vitals.db'), store, env, getToken: () => auth.token(), bigquery, fetchImpl });
+  const vitals = createVitals({ dbPath: join(store.dir, 'vitals.db'), store, env, getToken: () => auth.token(), bigquery, fetchImpl, deployedAt: () => newestDeploys() });
   const siteConfig = createSiteConfig({ dir: join(store.dir, 'config'), cacheDb, repos: async (site) => (await siteRepoScope(site)).repos, getToken: githubToken, fetchImpl });
   const mentions = createMentions({ dbPath: join(store.dir, 'mentions.db'), store, env, siteConfig, fetchImpl });
   const alerts = createAlerts({ store, engines, github, extensions, auth, listingProperty, appStore, mentions, siteConfig, plausible, posthog, cloudflare: cloudflareAnalytics, databases: { check: () => databases.check() }, fetchImpl });
@@ -240,7 +241,18 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   // Calendar days are local, so the story's "today" is too.
   const phone = createPhone({ calendar, history, engines, store });
   const links = createLinks({ store, auth, cache: createCache({ db: cacheDb, name: 'links', staleFor: cacheDb ? STALE_FOR : 0 }) });
-  const feed = createFeed({ links, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  // Host → when its newest deploy of the last two days went live.
+  async function newestDeploys() {
+    const day = (back) => new Date(Date.now() - back * 86_400_000).toLocaleDateString('en-CA');
+    const [{ events }, sites] = await Promise.all([calendar.events({ site: 'all', from: day(2), to: day(0) }), store.sites()]);
+    const out = new Map();
+    for (const e of events.filter((x) => x.kind === 'deploy' && x.at)) {
+      const host = sites.find((s) => `site:${s.id}` === e.scope)?.host?.toLowerCase();
+      if (host) out.set(host, Math.max(out.get(host) || 0, e.at));
+    }
+    return out;
+  }
+  const feed = createFeed({ pictures: vitals.pictures, links, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
   const phoneLens = createPhoneLens({ calendar, store, auth, links });
   const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
@@ -850,6 +862,16 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         'Content-Type': icon.type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       }).end(icon.body);
+    }
+
+    // What a site looked like after a deploy, for its post in the feed (server/site-pictures.mjs).
+    const pictureMatch = req.method === 'GET' && url.pathname.match(/^\/api\/sites\/([\w-]+)\/picture$/);
+    if (pictureMatch) {
+      const site = await store.site(pictureMatch[1]);
+      const at = Number(url.searchParams.get('at')) || 0;
+      const picture = site?.demo ? await samplePicture(at) : site?.host ? vitals.picture(site.host, at) : null;
+      if (!picture) return res.writeHead(404, { 'Cache-Control': 'private, max-age=60' }).end();
+      return res.writeHead(200, { 'Content-Type': picture.type, 'Cache-Control': 'private, max-age=2592000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).end(picture.body);
     }
 
     if (url.pathname.startsWith('/api/')) {

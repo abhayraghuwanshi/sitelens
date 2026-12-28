@@ -20,7 +20,7 @@ export function Thing({ is, thing: { kind, it, rows }, graph, goals, show, close
           {repo && it.about && <p class="note">{it.about}</p>}
           {facts.length > 0 && <div class="facts">{facts.map(([n, text]) => <p key={text}><b>{say(n)}</b><small>{text}</small></p>)}</div>}
           <h3>Lately</h3>
-          {rows.length ? <Rows className="two" items={rows} id={(r) => r.id} row={(r) => <Row r={{ ...r, metric: '' }} lead={r.on} show={show} />} />
+          {rows.length ? <Rows className="posts" items={rows} id={(r) => r.id} row={(r) => <Row r={{ ...r, metric: '' }} when={r.on} show={show} />} />
             : <p class="note">Nothing in the last 8 weeks.</p>}
         </div>
         <div class="thing-to">

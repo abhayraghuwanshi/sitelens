@@ -1,14 +1,16 @@
 // Where everything lives in the app (docs/redesign/README.md → Navigation).
 // One scope (a site, or All sites) and one view. Routes:
 //   All sites:  #/ (Sites) · #/inbox · #/timeline · #/live · #/<report> (pick a site)
-//   One site:   #/site/<id> (its Timeline, the site's home) · #/site/<id>/<view>[?tab=<tab>]
+//   One site:   #/site/<id>/home (its Home) · #/site/<id> (its Timeline) · #/site/<id>/<view>[?tab=<tab>]
+//   A product without a site: #/feed?of=product:<id>
 // Older links (#/todos, #/alerts, #/calendar, #/site/<id>/<old report>…) land in
 // the right view and tab through LEGACY below.
 
 // View registry. Report routes remain available for Timeline drill-downs.
 export const VIEWS = [
-  // 'story' is All sites' home: the start page (Sites.jsx). A site's home is its Timeline (Story was removed 2026-11-20).
-  { key: 'story', label: 'Home', icon: 'grid', allOnly: true },
+  // 'story' is Home: of every product (Sites.jsx), or of the site you picked (ProductFeed.jsx), which is what
+  // picking one opens. Someone else's shared site has none.
+  { key: 'story', label: 'Home', icon: 'grid', own: true },
   { key: 'timeline', label: 'Trends', icon: 'calendar' },
   { key: 'jobs', label: 'Jobs', icon: 'refresh' },
   { key: 'inbox', label: 'Inbox', icon: 'inbox' },
@@ -65,7 +67,7 @@ export const LEGACY = {
   explore: ['pages', 'pages'],
 };
 
-const VIEW_KEYS = new Set([...VIEWS.map((v) => v.key), 'live', 'raw', 'setup', 'docs']);
+const VIEW_KEYS = new Set([...VIEWS.map((v) => v.key), 'live', 'raw', 'setup', 'docs', 'feed']);
 
 // The route as { scope, view, tab }. `scope` is a site id or 'all'; `view` is a
 // VIEWS key, 'live', 'raw', 'setup', 'account' or 'health' (the old all-sites page).
@@ -75,6 +77,7 @@ export function resolve(parts, params) {
     return { scope: section === 'site' ? siteId : 'all', view: 'jobs', tab: '' };
   }
   if (section === 'site') {
+    if (rawView === 'home') return { scope: siteId, view: 'story', tab: '' };
     let view = rawView === 'story' ? 'timeline' : rawView || 'timeline';
     let tab = params.get('tab') || '';
     // Pages' old searches view (?view=searches) is Search now.
@@ -105,17 +108,18 @@ export function hrefFor(scope, view, tab = '') {
   const q = tab ? `?tab=${encodeURIComponent(tab)}` : '';
   if (view === 'account') return '#/account';
   if (scope === 'all') return view === 'story' ? '#/' : `#/${view}${q}`;
-  return view === 'story' || (view === 'timeline' && !q) ? `#/site/${scope}` : `#/site/${scope}/${view}${q}`;
+  if (view === 'story') return `#/site/${scope}/home`;
+  return view === 'timeline' && !q ? `#/site/${scope}` : `#/site/${scope}/${view}${q}`;
 }
 
 // Views a site shows: Journeys and Raw data need its BigQuery export.
 export const hasWarehouse = (site) => !site || site.modes?.warehouse !== false;
 export const hasSection = (site, key) => Boolean(site && !site.shared && site.sections?.[key]);
 export function viewsFor(site) {
-  return VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.allOnly && site) && !(v.key === 'jobs' && site?.shared));
+  return VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.own && site?.shared) && !(v.key === 'jobs' && site?.shared));
 }
 
-// Phone: the bar at the bottom, then More for the rest. Home is every site's, so it's there inside a site too.
+// Phone: the bar at the bottom, then More for the rest. 
 export const PHONE_TABS = ['story', 'timeline', 'inbox'];
 export const MORE_VIEWS = [
   { key: 'jobs', icon: 'refresh', label: 'Jobs', fact: 'Fetch data for Trends' },

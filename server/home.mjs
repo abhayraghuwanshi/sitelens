@@ -91,14 +91,8 @@ const HUB_IN = [
   ['What you ship', [['github', 'GitHub'], ['vercel', 'Vercel deploys'], ['netlify', 'Netlify'], ['fly', 'Fly.io'], ['extensions', 'Chrome Web Store'], ['appstore', 'App Store']]],
   ['Where people talk', [['reddit', 'Reddit, with Reddit cycles'], ['hn', 'Hacker News'], ['producthunt', 'Product Hunt'], ['bluesky', 'Bluesky'], ['mastodon', 'Mastodon'], ['devto', 'Dev.to']]],
 ];
-// The app's own marks (shared/brand-marks.js, from BrandIcon.jsx), plus stand-ins for the three the app doesn't draw.
-// Simplified marks in each brand's colour, used only to name the service.
-const MARK = {
-  ...BRAND_MARKS,
-  bluesky: '<path d="M6.3 4.6c2.3 1.7 4.7 5.2 5.7 7 1-1.8 3.4-5.3 5.7-7 1.6-1.2 4.3-2.2 4.3.9 0 .6-.4 5.2-.6 5.9-.7 2.6-3.3 3.2-5.6 2.8 4 .7 5 3 2.8 5.2-4.2 4.3-6-1.1-6.5-2.5l-.1-.3-.1.3c-.5 1.4-2.3 6.8-6.5 2.5-2.2-2.2-1.2-4.5 2.8-5.2-2.3.4-4.9-.2-5.6-2.8C2.4 10.7 2 6.1 2 5.5c0-3.1 2.7-2.1 4.3-.9z" fill="#1185FE"/>',
-  mastodon: '<rect x="3" y="2.5" width="18" height="17" rx="5" fill="#6364FF"/><path d="M7.5 15V9.4c0-1.3.9-2.2 2.1-2.2s2.1.9 2.1 2.2v2.8-2.8c0-1.3.9-2.2 2.1-2.2s2.1.9 2.1 2.2V15" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 19.5c1 1.3 3.5 2 6.5 1.2" fill="none" stroke="#6364FF" stroke-width="1.8" stroke-linecap="round"/>',
-  devto: '<rect x="2" y="5" width="20" height="14" rx="3" fill="currentColor"/><text x="12" y="15.2" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-weight="800" font-size="7.2" fill="var(--surface)">DEV</text>',
-};
+// The services' logos (shared/brand-marks.js, from BrandIcon.jsx), used only to name the service.
+const MARK = BRAND_MARKS;
 // The strip under the product: the best-known of them, one mark each.
 const mark = (key) => (MARK[key] ? `<span class="lg" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18">${MARK[key]}</svg></span>` : '');
 

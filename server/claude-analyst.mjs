@@ -49,7 +49,7 @@ Write for the site's owner:
 
 When you are done, call save_comment once. Don't write the analysis as a normal reply; it is only kept through save_comment.`;
 
-const ASK_SYSTEM = `You answer questions inside Kauzl's phone app, about the owner's own websites. Read the data with the tools, then answer.
+const ASK_SYSTEM = `You answer questions inside Kauzl, about the owner's own websites. Read the data with the tools, then answer.
 
 - Start with daily_metrics, breakdown or events; use schema and query only when they can't answer. Use as few calls as you can: someone is waiting.
 - Answer first, in plain everyday words, under 90 words. Give the numbers that matter. No headings, tables or Markdown.

@@ -846,7 +846,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const [events, alerts, customTypes] = await Promise.all([eventsFor(sc, r.from, r.to), alertsFor(sc, r.from, r.to), annotations.customTypes?.(sc.scopes) || []]);
     return {
       from: r.from, to: r.to, site: sc.key,
-      events: events.map(({ id, date, label, kind, source, url, scope: sc2, page, author, body, eventType, value }) => ({ id, date, label, kind, source, url, scope: sc2, ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, 400) : undefined } : {}) })),
+      events: events.map(({ id, date, at, label, kind, source, url, scope: sc2, page, author, body, eventType, value }) => ({ id, date, label, kind, source, url, scope: sc2, ...(kind === 'deploy' && at ? { at } : {}), ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, 400) : undefined } : {}) })),
       customTypes,
       alerts: alerts.map((a) => ({ ...timelineAlert(a), date: a.day, subject: a.subject, read: Boolean(a.read) })),
     };

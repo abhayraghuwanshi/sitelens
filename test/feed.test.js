@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFeed, createFeed, mainResult, readChange } from '../server/feed.mjs';
+import { buildFeed, createFeed, followed, mainResult, readChange } from '../server/feed.mjs';
+import { aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
 import { setHomeRepo, showsOnHome } from '../server/home-repos.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
 
@@ -111,4 +112,70 @@ test('issues raised are their own entry, beside pull requests', () => {
   const raised = (number) => ({ repo: 'me/app', number, title: `Issue ${number}`, author: 'ana', date: '2026-12-28', state: 'open' });
   const items = buildFeed({ issues: [raised(8), raised(9)], pulls: [raised(7)], ownerOf: () => shop });
   assert.deepEqual(items.map((x) => [x.kind, x.entries.map((e) => [e.repo, e.number, e.by])]), [['issue', [['me/app', 8, 'ana'], ['me/app', 9, 'ana']]], ['pull', [['me/app', 7, 'ana']]]]);
+});
+
+test('every entry says where it came from', () => {
+  const on = (kind, extra = {}) => ({ id: kind, date: '2026-12-28', kind, label: kind, scope: 'site:s1', ...extra });
+  const items = buildFeed({
+    events: [on('deploy'), on('extension'), on('post'), on('ad')],
+    results: [{ date: '2026-12-28', product: shop, label: 'Installs', value: 3, source: 'app' }],
+    alerts: [alert('Installs', { rule: 'goals', direction: 'up', value: 30, baseline: 2 })], sourceOf: (key, what) => (key === 'site:s1' && what === 'Installs' ? 'app' : 'web'),
+    ownerOf,
+  });
+  const sources = Object.fromEntries(items.map((x) => [x.kind, x.entries.map((e) => e.source).sort()]));
+  assert.deepEqual(sources, { change: ['app'], result: ['app'], ship: ['app', 'github'], talk: ['social'], note: ['web'] });
+});
+
+test('a change says what went out that day and the day before, and never more than when', () => {
+  const at = (id, kind, date) => ({ id, date, kind, label: id, scope: 'site:s1' });
+  const items = buildFeed({
+    events: [deploy(1), deploy(2), at('p', 'post', '2026-12-28'), at('r', 'release', '2026-12-27'), at('old', 'post', '2026-12-26'), { ...at('x', 'post', '2026-12-28'), scope: 'site:other' }],
+    alerts: [alert('sessions')], ownerOf: ({ id }) => (id === 's1' ? shop : { key: 'site:other', label: 'Other', site: 'other' }),
+  });
+  const { around } = items.find((x) => x.kind === 'change');
+  assert.deepEqual(around, [{ type: 'post', n: 1 }, { type: 'deploy', n: 2 }, { type: 'release', n: 1, before: true }]);
+  assert.equal(aroundText(around), 'Same day: you posted and 2 deploys. Day before: a release');
+  assert.equal(aroundText(), '');
+});
+
+test('a post says what followed it, only on whole days with a usual to compare with', () => {
+  const days = new Map([['2026-12-26', { value: 60, usual: 12.4 }], ['2026-12-27', { value: 30, usual: 12 }], ['2026-12-20', { value: 5, usual: null }]]);
+  const track = { label: 'visits', last: '2026-12-27', at: (d) => days.get(d) || null };
+  assert.equal(afterText(followed(track, '2026-12-26')), '90 visits that day and the next, usually 24');
+  assert.equal(afterText(followed(track, '2026-12-27')), '30 visits that day, usually 12');
+  assert.equal(followed(track, '2026-12-28'), null); // today isn't over
+  assert.equal(followed(track, '2026-12-20'), null);
+  assert.equal(afterText(null), '');
+});
+
+test('a download, a star and a sign-up each have their own icon', () => {
+  assert.deepEqual([{ label: 'Installs', source: 'app' }, { label: 'Stars', source: 'github' }, { label: 'Downloads', source: 'github' }, { label: 'Sign-ups', source: 'web' }].map((e) => newsLook(lookOf('result', [e])).icon), ['download', 'star', 'download', 'target']);
+  assert.equal(lookOf('ship', [{ type: 'deploy' }, { type: 'release' }]), 'release');
+  assert.equal(lookOf('talk', [{ type: 'mention' }]), 'mention');
+});
+
+test('one product’s feed has only its own news, its four sources and its visits', async () => {
+  const day = (n) => new Date(Date.UTC(2026, 11, 28 - n)).toISOString().slice(0, 10);
+  const asked = [];
+  const feed = createFeed({
+    store: { sites: async () => sites, get: async () => ({}) }, products, extensions: { list: async () => [] },
+    outcomes: { goalDays: async () => ({ goals: [], rows: [] }), productDays: async () => ({ goals: [], rows: [] }), claims: async () => new Map() },
+    calendar: {
+      events: async ({ site }) => { asked.push(site); return { events: [{ id: 'p', date: day(3), kind: 'post', label: 'Your Reddit post: Hi', scope: 'site:a' }, { id: 'q', date: day(3), kind: 'post', label: 'Not mine', scope: 'site:b' }] }; },
+      metrics: async () => ({ days: Array.from({ length: 56 }, (_, i) => ({ date: day(i), sessions: i === 3 ? 40 : 10, users: 5, clicks: null, baseline: 10 })) }),
+    },
+    today: () => day(0),
+  });
+  const one = await feed.get({ of: 'site:a' });
+  assert.deepEqual([asked, one.items.map((x) => x.entries.map((e) => e.text)), one.product.label], [['a'], [['Your Reddit post: Hi']], 'Desk']);
+  assert.deepEqual(one.items[0].after, { label: 'visits', value: 50, usual: 20, days: 2 });
+  assert.deepEqual([one.product.sources.web.label, one.product.sources.app.value, one.product.sources.github, one.product.sources.social.value, one.product.days[day(3)]], ['visits', null, null, 1, 40]);
+  assert.equal((await feed.get({ of: 'product:lab' })).product.sources.web, null);
+  await assert.rejects(feed.get({ of: 'site:gone' }), /removed or never existed/);
+});
+
+test('what you note yourself is its own post, apart from the day’s alerts', () => {
+  const note = { id: 'n', date: '2026-12-28', kind: 'note', label: 'Sent the newsletter', scope: 'site:s1' };
+  const items = buildFeed({ events: [note], alerts: [{ id: 'a', date: '2026-12-28', rule: 'hosting', title: 'Shop: Build failed', subject: { type: 'site', id: 's1', label: 'Shop' } }], ownerOf });
+  assert.deepEqual(items.map((x) => [x.kind, x.entries.map((e) => e.text), lookOf(x.kind, x.entries)]), [['said', ['Sent the newsletter'], 'note'], ['note', ['Build failed'], 'alert']]);
 });

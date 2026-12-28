@@ -49,7 +49,7 @@ test('links on Home: one row each on the phone, three at most, then the rest', (
   assert.deepEqual(rows.map((r) => [r.title, r.more, r.link]), [['b brought its first 12 visits', 'from Reddit', 'b'], ['c brought its first 5 visits', 'from Reddit', 'c'], ['d brought its first 3 visits', 'from Reddit', 'd'], ['2 more links with news', '', '']]);
   assert.equal(new Set(rows.map((r) => r.id)).size, 4);
   const [busy] = newsDays({ today: TO, items: buildFeed({ links: [{ date: TO, name: 'z', value: 40, usual: 0.4, from: 'X', days: [], product: shop }], ownerOf: () => shop }) })[0].rows;
-  assert.deepEqual([busy.title, busy.more, busy.group], ['z brought 40 visits', 'usually less than 1 a day', 'results']);
+  assert.deepEqual([busy.title, busy.more, busy.icon], ['z brought 40 visits', 'usually less than 1 a day', 'link']);
 });
 
 test('a site without Google Analytics has no link news, and an unknown link says so', async () => {

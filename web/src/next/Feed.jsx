@@ -1,31 +1,31 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { tidyDeploy } from '@shared/deploy.js';
-import { BrandIcon as BrandTile } from '../components/BrandIcon.jsx';
+import { SOURCES, aroundText, afterText, brandOf, figuresOf, lookOf, newsLook, fromText, toneOf, whatText } from '@shared/news.js';
+import { BrandIcon as BrandTile, hasBrand } from '../components/BrandIcon.jsx';
+import { NumberCard, PictureCard } from '../components/PostCards.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
+import { hrefFor } from './nav.js';
 import { GitHubState, ghKey } from './GitHubItem.jsx';
 import { linkKey } from './LinkItem.jsx';
+import { remember } from './AskPost.jsx';
 
 // Home's feed (server/feed.mjs): one entry per product, day and kind of news, newest first.
 // Each kind has its own shape: results are figures, a change is two weeks of bars, what
 // shipped is a line, an issue or pull request has its state, and a mention is quoted.
-const KINDS = {
-  result: { icon: 'target', group: 'results', hue: 'lilac' },
-  link: { icon: 'link', group: 'results', hue: 'lilac' },
-  change: { icon: 'trend', group: 'alerts', hue: 'coral' },
-  ship: { icon: 'rocket', group: 'shipped', hue: 'blue' },
-  issue: { icon: 'github', group: 'github', hue: 'ink' },
-  pull: { icon: 'github', group: 'github', hue: 'ink' },
-  talk: { icon: 'chat', group: 'talk', hue: 'mint' },
-  note: { icon: 'star', group: 'other', hue: 'amber' },
-};
-const FILTERS = [['all', 'All'], ['results', 'Results'], ['shipped', 'Shipped'], ['github', 'Issues & pull requests'], ['talk', 'Mentions'], ['alerts', 'Alerts']];
+// The sources meet inside an entry too: a change says what went out around it, and a post or a
+// release what followed it. Icons and colours are the phone's as well (shared/sitelens/news.js).
 // In one column the products come after the feed, so it starts shorter.
-const DAYS_AT_ONCE = matchMedia('(max-width: 980px)').matches ? 4 : 7;
+const oneColumn = () => matchMedia('(max-width: 980px)').matches;
+const DAYS_AT_ONCE = oneColumn() ? 4 : 7;
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const plural = (n, one) => `${num(n)} ${one}${n === 1 ? '' : 's'}`;
-const isAlert = (item) => item.kind === 'change' || item.entries.some((e) => e.alert);
+// One source's part of an entry, or null when it has none.
+function only(item, source) {
+  const entries = item.entries.filter((e) => e.source === source);
+  return !entries.length ? null : entries.length === item.entries.length ? item : { ...item, entries };
+}
 
 function dayName(date, today) {
   const back = Math.round((Date.parse(today) - Date.parse(date)) / 86_400_000);
@@ -33,77 +33,106 @@ function dayName(date, today) {
   return [back <= 0 ? 'Today' : back === 1 ? 'Yesterday' : as({ weekday: 'long' }), as({ day: 'numeric', month: 'short' })];
 }
 
-export function Feed({ feed }) {
+// Reads like a social feed, the same for All sites and for one product (ProductFeed.jsx, `own`):
+// one column of posts, each with what you can do about it under it. `children` go above the posts.
+export function Feed({ feed, own = false, children }) {
   const [filter, setFilter] = useState('all');
   const [shown, setShown] = useState(DAYS_AT_ONCE);
+  useEffect(() => setShown(DAYS_AT_ONCE), [filter]);
   const items = feed.data?.items || [];
-  const inFilter = (item, key) => key === 'all' || (key === 'alerts' ? isAlert(item) : KINDS[item.kind].group === key);
-  const tabs = FILTERS.filter(([k]) => k === 'all' || items.some((x) => inFilter(x, k)));
-  const picked = items.filter((x) => inFilter(x, filter));
+  const tabs = [['all', 'All'], ...SOURCES.filter(([k]) => items.some((x) => only(x, k)))];
+  const picked = filter === 'all' ? items : items.map((x) => only(x, filter)).filter(Boolean);
   const days = [...new Set(picked.map((x) => x.date))];
   return (
-    <section class="nx-home-sec k-feed" aria-label="What’s new">
-      <div class="nx-feed-head">
-        <h2 class="nx-label-sm">What’s new</h2>
-        {tabs.length > 2 && (
-          <div class="nx-feed-tabs" role="group" aria-label="Show">
-            {tabs.map(([k, label]) => <button key={k} type="button" aria-pressed={filter === k} class={filter === k ? 'on' : ''} onClick={() => { setFilter(k); setShown(DAYS_AT_ONCE); }}>{label}</button>)}
-          </div>
-        )}
-      </div>
-      {!feed.data ? <p class="muted small m-0">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
-        : !items.length ? <p class="muted small m-0">Nothing yet. Goals reached, UTM links, deploys, releases, posts, mentions and alerts from all your products show up here.</p>
+    <section class="nx-stream" aria-label="What’s new">
+      {tabs.length > 2 && (
+        <div class="nx-stream-tabs" role="group" aria-label="Show">
+          {tabs.map(([k, label]) => <button key={k} type="button" aria-pressed={filter === k} class={filter === k ? 'on' : ''} onClick={() => { setFilter(k); toTop(); }}><span>{label}</span></button>)}
+        </div>
+      )}
+      {children}
+      {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
+        : !items.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
+        : !days.length ? <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
         : days.slice(0, shown).map((date) => {
           const [name, on] = dayName(date, feed.data.today);
           return (
-            <div key={date} class="nx-feed-day">
-              <h3>{name} <small>{on}</small></h3>
-              <div class="nx-feed-list">{picked.filter((x) => x.date === date).map((x) => <Entry key={x.id} item={x} />)}</div>
+            <div key={date}>
+              {picked.filter((x) => x.date === date).map((x) => <Entry key={x.id} item={x} when={[Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]} />)}
             </div>
           );
         })}
-      {days.length > shown && <button type="button" class="btn nx-feed-more" onClick={() => setShown(shown + DAYS_AT_ONCE)}>Show earlier</button>}
-      {feed.data?.errors?.length > 0 && <p class="muted small m-0">Some of this couldn’t be read just now: {feed.data.errors.join('; ')}</p>}
+      {days.length > shown && <Earlier key={shown} auto={own || !oneColumn()} onMore={() => setShown(shown + DAYS_AT_ONCE)} />}
+      {feed.data?.errors?.length > 0 && <p class="nx-stream-say">Some of this couldn’t be read just now: {feed.data.errors.join('; ')}</p>}
     </section>
   );
 }
 
-function Entry({ item }) {
+// Older days load by themselves as you get near the end (`auto`), except where Home is one column:
+// your products come after the feed there, and would keep moving out of reach.
+function Earlier({ auto, onMore }) {
+  const at = useRef(null);
+  useEffect(() => {
+    if (!auto || typeof IntersectionObserver !== 'function') return undefined;
+    const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) onMore(); }, { rootMargin: '400px' });
+    seen.observe(at.current);
+    return () => seen.disconnect();
+  }, []);
+  return <button ref={at} type="button" class="nx-stream-more" onClick={onMore}>Show earlier</button>;
+}
+// Another filter starts from its newest news, not from halfway down.
+const toTop = () => { if (scrollY > 0) scrollTo({ top: 0 }); };
+
+// The coloured mark that says what kind of news it is.
+export function NewsMark({ name, size = 11 }) {
+  const { icon, bg, ink, flip } = newsLook(name);
+  return <i class={flip ? 'nx-mark down' : 'nx-mark'} style={{ '--w-bg': bg, '--w-ink': ink }}><Icon name={icon} size={size} /></i>;
+}
+
+function Entry({ item, when: [name, on] }) {
   const { product, kind, entries, date } = item;
   const alert = entries.find((e) => e.alert);
-  const posted = kind === 'talk' && entries.some((e) => e.type === 'post');
-  const icon = posted ? 'megaphone' : kind === 'note' && alert ? 'bell' : KINDS[kind].icon;
+  // Where it came from has a logo of its own; the rest has an icon for what it is.
+  const brand = brandOf(entries);
+  const mark = (size) => (hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name={lookOf(kind, entries)} size={size} />);
   const Body = BODY[kind];
   // An issue, pull request or UTM link opens itself; with several, each line is its own link.
   const gh = kind === 'issue' || kind === 'pull';
   const utm = kind === 'link';
-  const Row = (gh || utm) && entries.length > 1 ? 'div' : 'a';
-  const href = Row === 'div' ? undefined : gh ? pushPanel({ kind: 'gh', key: ghKey(entries[0].repo, entries[0].number) })
+  const href = (gh || utm) && entries.length > 1 ? '' : gh ? pushPanel({ kind: 'gh', key: ghKey(entries[0].repo, entries[0].number) })
     : utm ? pushPanel({ kind: 'link', key: linkKey(product.site, entries[0].name) })
     : alert ? `#/inbox?tab=alerts&open=${encodeURIComponent(alert.alert)}` : pushPanel({ kind: 'day', key: date });
+  const tie = aroundText(item.around) || afterText(item.after);
+  const what = whatText(kind, entries);
+  const from = fromText(entries);
+  const figures = figuresOf(kind, entries);
+  const url = out(entries);
   return (
-    <Row class={`nx-fe k-${kind}`} href={href}>
+    <article class={`nx-fe k-${kind}${url ? ' has-out' : ''}`}>
+      {href && <a class="nx-fe-open" href={href} aria-label={`${product.label}: ${what}${from && `, ${from}`}, ${name}`} />}
       <span class="nx-fe-who">
         <SiteIcon site={{ id: product.site, label: product.label, host: product.site ? product.host : '', demo: product.demo }} />
-        <i class={`${kind === 'change' && entries[0].up ? 'mint' : KINDS[kind].hue}${kind === 'change' && !entries[0].up ? ' down' : ''}`}><Icon name={icon} size={11} /></i>
+        {mark(11)}
       </span>
-      <span class="nx-fe-main">
-        <span class="nx-fe-top"><b>{product.label}</b> {kindName(kind, entries, posted)}{entries.some((e) => e.unread) && <em>New</em>}</span>
-        <Body entries={entries} product={product} />
-      </span>
-    </Row>
+      <div class="nx-fe-main">
+        <span class="nx-fe-top"><b>{product.label}</b> {from && `${from} · `}<span title={on}>{name}</span><span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>{entries.some((e) => e.unread) && <em>New</em>}</span>
+        {figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} /> : <Body entries={entries} product={product} />}
+        {item.picture && <PictureCard src={item.picture} host={product.host} />}
+        {tie && <span class="nx-fe-tie"><Icon name="link" size={13} />{tie}</span>}
+      </div>
+      <div class="nx-fe-acts">
+        {url && <a class="nx-fe-act" href={url} target="_blank" rel="noopener noreferrer" aria-label="Open where it lives" title="Open where it lives"><Icon name="external" size={14} /></a>}
+        <a class="nx-fe-act" href={pushPanel({ kind: 'ask', key: item.id })} onClick={() => remember(item)}><Icon name="sparkles" size={14} />Ask AI</a>
+      </div>
+    </article>
   );
 }
 
-function kindName(kind, entries, posted) {
-  if (kind === 'result') return 'Results';
-  if (kind === 'link') return entries.length === 1 ? 'UTM link' : `${entries.length} UTM links`;
-  if (kind === 'change') return entries[0].up ? 'Higher than usual' : 'Lower than usual';
-  if (kind === 'ship') return entries.every((e) => e.type === 'deploy') ? 'Deployed' : 'Released';
-  if (kind === 'issue') return entries.length === 1 ? 'Issue raised' : `${entries.length} issues raised`;
-  if (kind === 'pull') return entries.length === 1 ? 'Pull request' : `${entries.length} pull requests`;
-  if (kind === 'talk') return posted ? 'You posted' : entries.length === 1 ? 'Mentioned' : `${entries.length} mentions`;
-  return entries.some((e) => e.alert) ? 'Alert' : entries.every((e) => e.type === 'ad') ? 'Ad started' : 'Note';
+// A post about one thing links to it where it lives.
+function out([e, more]) {
+  if (more) return '';
+  if (e.number) return `https://github.com/${e.repo}/issues/${e.number}`;
+  return /^https?:\/\//.test(e.url || '') ? e.url : '';
 }
 
 function Raised({ entries }) {
@@ -130,7 +159,6 @@ function Links({ entries, site }) {
           <span class="nx-fe-line">{!e.first ? `${e.name} brought ${plural(e.value, 'visit')}` : e.value === 1 ? `First visit from ${e.name}` : `${e.name} brought its first ${num(e.value)} visits`}</span>
           <small>{e.first ? !/^(\(.*|direct|unknown)$/i.test(e.from) && `From ${e.from}` : usualDay(e.usual)}</small>
         </span>
-        {e.days && entries.length === 1 && <Bars days={e.days} up />}
       </Line>
     ))}
     {!all && entries.length > 3 && <button type="button" class="nx-fe-all" onClick={() => setAll(true)}>{entries.length - 3} more</button>}
@@ -138,20 +166,8 @@ function Links({ entries, site }) {
 }
 
 const BODY = {
-  // What people did, as figures.
-  result: ({ entries }) => <span class="nx-fe-figs">{entries.map((e) => <span key={e.label}><b>{num(e.value)}</b>{e.label}</span>)}</span>,
   // Each link's first visits, or its busy day against the two weeks before it.
   link: ({ entries, product }) => <Links entries={entries} site={product.site} />,
-  // The day against the two weeks before it.
-  change: ({ entries: [first, ...rest] }) => (
-    <span class="nx-fe-change">
-      <span>
-        <span class="nx-fe-line">{first.what} {first.up ? 'rose' : 'fell'} to {num(first.value)}</span>
-        <small>Usually {num(first.usual >= 10 ? Math.round(first.usual) : first.usual)} a day{rest.length > 0 && `. ${rest.map((e) => `“${e.what}”`).join(' and ')} ${rest[0].up ? 'rose' : 'fell'} too`}</small>
-      </span>
-      {first.days && <Bars days={first.days} up={first.up} />}
-    </span>
-  ),
   ship: ({ entries }) => {
     const deploys = entries.filter((e) => e.type === 'deploy').map((e) => tidyDeploy(e.text));
     const other = entries.filter((e) => e.type !== 'deploy');
@@ -167,11 +183,7 @@ const BODY = {
   issue: ({ entries }) => <Raised entries={entries} />,
   pull: ({ entries }) => <Raised entries={entries} />,
   talk: ({ entries }) => <>
-    {entries.slice(0, 2).map((e) => {
-      const [, where, said] = /^(Reddit|Hacker News|Product Hunt|DEV|Lobsters|X|LinkedIn|Bluesky)(?: r\/\S+)?: (.*)$/.exec(e.text) || [, '', e.text];
-      const mark = { Reddit: 'reddit', 'Hacker News': 'hn', 'Product Hunt': 'producthunt' }[where];
-      return <span key={e.text} class="nx-fe-quote">{mark && <BrandTile name={mark} small />}<span>{said}{where && !mark && <small>{where}</small>}</span></span>;
-    })}
+    {entries.slice(0, 2).map((e) => <span key={e.text} class="nx-fe-quote"><span>{e.text.replace(/^Your .+? post: |^(Reddit|Hacker News|Product Hunt|DEV|Lobsters|X|LinkedIn|Bluesky)( r\/\S+)?: /, '')}</span></span>)}
     {entries.length > 2 && <small>and {entries.length - 2} more</small>}
   </>,
   note: ({ entries }) => <>
@@ -180,6 +192,7 @@ const BODY = {
     {entries.length > 2 && <small>and {entries.length - 2} more</small>}
   </>,
 };
+BODY.said = BODY.note;
 const some = (list) => list.slice(0, 2).join(' · ') + (list.length > 2 ? ` and ${list.length - 2} more` : '');
 
 export function Bars({ days, up }) {
@@ -195,20 +208,20 @@ export function Bars({ days, up }) {
 
 // Your products, one line each: visits under the name, the main result at the end. Never
 // added together. `stories`: site id → its 28-day story, for the visits.
-export function Products({ sites, stories, loading, feed }) {
+export function Products({ sites, stories, loading, feed, viewer }) {
   const known = feed.data?.products || [];
   const rows = [
     ...sites.map((s) => {
       const p = known.find((x) => x.site === s.id);
       const story = stories[s.id];
       const visits = story ? { value: story.value, label: story.metric === 'sessions' ? 'visits' : 'search clicks', previous: story.change === null ? null : story.previous } : null;
-      return { key: s.id, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : '', href: `#/site/${s.id}`, visits, result: p?.result, reading: loading && !story };
+      return { key: s.id, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : '', href: hrefFor(s.id, s.shared ? 'timeline' : 'story'), visits, result: p?.result, reading: loading && !story };
     }),
-    ...known.filter((p) => !p.site).map((p) => ({ key: p.key, site: { label: p.label }, label: p.label, note: 'No website', href: p.href || `#/outcomes/${encodeURIComponent(p.key.replace(/^product:/, ''))}`, result: p.result })),
+    ...known.filter((p) => !p.site).map((p) => ({ key: p.key, site: { label: p.label }, label: p.label, note: 'No website', href: `#/feed?of=${encodeURIComponent(p.key)}`, result: p.result })),
   ];
   return (
     <section class="nx-home-sec k-sites" aria-label="Your products">
-      <h2 class="nx-label-sm">Your products <span class="nx-home-note">last 28 days</span></h2>
+      <h2>Your products <span class="nx-home-note">last 28 days</span>{!viewer && <a class="nx-home-add" href="#/account?tab=sites&edit=new"><Icon name="plus" size={13} />Add</a>}</h2>
       <div class="nx-side-list">
         {rows.map((r) => {
           const main = r.result || r.visits;
@@ -217,7 +230,7 @@ export function Products({ sites, stories, loading, feed }) {
             <a key={r.key} class="nx-side-row" href={r.href}>
               <SiteIcon site={r.site} />
               <span class="nx-side-name"><b>{r.label}</b><small>{under}</small></span>
-              {main ? <span class="nx-side-n"><b>{num(main.value)}</b><small>{main.label}{main.previous !== null && main.previous !== undefined && `, was ${num(main.previous)}`}</small></span> : null}
+              {main ? <span class="nx-side-n"><b>{num(main.value)}</b><small>{main.label.replace(/^[A-Z](?=[a-z])(?!pp Store)/, (c) => c.toLowerCase())}{main.previous !== null && main.previous !== undefined && `, was ${num(main.previous)}`}</small></span> : null}
             </a>
           );
         })}
@@ -234,7 +247,7 @@ export function OpenSource({ feed }) {
   const moved = (r) => [r.downloads > 0 && plural(r.downloads, 'download'), r.issuesOpen > 0 && plural(r.issuesOpen, 'open issue'), r.pullsOpen > 0 && plural(r.pullsOpen, 'open pull request')].filter(Boolean).join(' · ') || r.description || r.name.split('/')[0];
   return (
     <section class="nx-home-sec k-open" aria-label="Open source">
-      <h2 class="nx-label-sm">Open source <span class="nx-home-note">last 28 days</span></h2>
+      <h2>Open source <span class="nx-home-note">last 28 days</span></h2>
       <div class="nx-side-list">
         {top.map((r) => (
           <a key={r.name} class="nx-side-row" href={`#/github?repo=${encodeURIComponent(r.name)}`} title={r.name}>

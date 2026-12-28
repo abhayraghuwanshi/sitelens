@@ -36,7 +36,7 @@ export function Ask({ is, topic, site, name, close }) {
     setSaid([...said, { q }]);
     let got;
     try {
-      const { id } = await api.post('/phone/ask', { site, question: q, about: about?.about || '', said: before.map((x) => ({ q: x.q, a: x.a })) });
+      const { id } = await api.post('/phone/ask', { site: about?.site || site, question: q, about: about?.about || '', said: before.map((x) => ({ q: x.q, a: x.a })) });
       for (let miss = 0; ;) {
         await wait(1500);
         if (!open.current) return;
@@ -49,12 +49,12 @@ export function Ask({ is, topic, site, name, close }) {
     setSaid((list) => list.map((x, i) => (i === list.length - 1 ? { q, a: got.answer, error: got.error } : x)));
     setBusy(false);
   };
-  const ideas = (IDEAS[about?.kind] || IDEAS.other).filter((q) => !said.some((x) => x.q === q));
+  const ideas = (about?.ideas || IDEAS[about?.kind] || IDEAS.other).filter((q) => !said.some((x) => x.q === q));
   return (
     <div class={`cover cover-${is}`} role="dialog" aria-modal="true" aria-label="Ask Kauzl" style={height ? { bottom: 'auto', height: `${height}px` } : undefined}>
       <button type="button" class="scrim dark" aria-label="Close" onClick={close} />
       <div class="card chat">
-        <header><span><h2>Ask Kauzl</h2><small>About {name}</small></span><button type="button" class="round" aria-label="Close" onClick={close}><Glyph d={ICON.close} size={18} width={2} /></button></header>
+        <header><span><h2>Ask Kauzl</h2><small>About {about?.name || name}</small></span><button type="button" class="round" aria-label="Close" onClick={close}><Glyph d={ICON.close} size={18} width={2} /></button></header>
         <div class="talk" ref={talk} role="log">
           {status.error && <p class="quiet">Couldn’t check if Ask is set up. <button type="button" class="more" onClick={status.retry}>Try again</button></p>}
           {status.data && !ready && (

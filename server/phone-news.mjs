@@ -1,8 +1,9 @@
 // The phone app's Home: the same feed as the web's Home (feed.mjs), said in short lines.
 //   GET /api/phone/news?site=   → { days: [{ date, name, on, rows }], products, repos, errors }
-import { cleanTitle, placeOf } from './phone.mjs';
+import { cleanTitle } from './phone.mjs';
 import { FEED_DAYS } from './feed.mjs';
 import { tidyDeploy } from '../shared/sitelens/deploy.js';
+import { aroundText, afterText, brandOf, figuresOf, fromText, lookOf, postText, toneOf, whatText } from '../shared/sitelens/news.js';
 
 const HALF = FEED_DAYS / 2;
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
@@ -10,15 +11,15 @@ const some = (n, one) => `${num(n)} ${one}${n === 1 ? '' : 's'}`;
 const lower = (s) => (/^(?!App Store)[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const two = (list) => list.slice(0, 2).join(', ') + (list.length > 2 ? ` and ${list.length - 2} more` : '');
-const GROUP = { result: 'results', link: 'results', change: 'alerts', ship: 'shipped', issue: 'github', pull: 'github', talk: 'talk', note: 'other' };
 const NUMBER = { Visits: 'visits', Visitors: 'visits', 'Search clicks': 'search' };
 
 // One feed entry as a row: { icon, title, more, state, url, metric, link }. `metric` is the number it
-// opens, `link` the UTM link.
-export function newsRow({ id, kind, product, entries }) {
+// opens, `link` the UTM link, `source` where it came from (web, app, github, social), `from` who ("@github"), `figures` its numbers and `picture` what the site looked like (their own cards), `what` kind of news it is (its tag, coloured by `tone`), and `tie` what
+// happened around it. The icons are the web's too (shared/sitelens/news.js).
+export function newsRow({ id, date = '', kind, product, entries, around, after, picture = '' }) {
   const [first] = entries;
-  const row = { id, key: product.key, repos: [...new Set(entries.map((e) => e.repo).filter(Boolean))], product: product.label, site: product.site || '', group: entries.some((e) => e.alert) ? 'alerts' : GROUP[kind], icon: kind, title: '', more: '', state: '', url: '', metric: '' };
-  if (kind === 'result') return { ...row, icon: 'win', title: entries.map((e) => `${num(e.value)} ${lower(e.label)}`).join(', '), metric: `goal:${first.label}` };
+  const row = { id, date, key: product.key, figures: figuresOf(kind, entries), picture, repos: [...new Set(entries.map((e) => e.repo).filter(Boolean))], product: product.label, site: product.site || '', host: (product.site && product.host) || '', demo: Boolean(product.demo), kind, news: postText(kind, entries), what: whatText(kind, entries), tone: toneOf(kind, entries), source: first.source || '', from: fromText(entries), logo: brandOf(entries), icon: lookOf(kind, entries), tie: aroundText(around) || afterText(after), title: '', more: '', state: '', url: '', metric: '' };
+  if (kind === 'result') return { ...row, title: entries.map((e) => `${num(e.value)} ${lower(e.label)}`).join(', '), metric: `goal:${first.label}` };
   if (kind === 'link') {
     const from = first.from && !/^\(|^(direct|unknown)$/i.test(first.from) ? `from ${first.from}` : '';
     const usual = first.usual === null ? 'its busiest day yet' : first.usual < 1 ? 'usually less than 1 a day' : `usually ${num(Math.round(first.usual))} a day`;
@@ -27,42 +28,46 @@ export function newsRow({ id, kind, product, entries }) {
   }
   if (kind === 'change') {
     const usual = num(first.usual >= 10 ? Math.round(first.usual) : first.usual);
-    return { ...row, icon: first.up ? 'up' : 'down', title: `${first.what} ${first.up ? 'rose' : 'fell'} to ${num(first.value)}`, more: `usually ${usual} a day`, metric: NUMBER[first.what] || `goal:${first.what}` };
+    return { ...row, title: `${first.what} ${first.up ? 'rose' : 'fell'} to ${num(first.value)}`, more: `usually ${usual} a day`, metric: NUMBER[first.what] || `goal:${first.what}` };
   }
   if (kind === 'ship') {
     const told = entries.map((e) => (e.type === 'deploy' ? tidyDeploy(e.text) : { version: '', text: cleanTitle(e.text) }));
     const deploys = entries.every((e) => e.type === 'deploy');
-    const icon = deploys ? 'deploy' : 'release';
-    if (entries.length === 1) return { ...row, icon, title: told[0].text || told[0].version, more: deploys ? 'went live' : 'released' };
+    if (entries.length === 1) return { ...row, title: told[0].text || told[0].version, more: '' };
     const said = told.map((x) => x.text).filter(Boolean);
-    return { ...row, icon, title: `${num(entries.length)} ${deploys ? 'updates went live' : 'releases'}`, more: said.length ? two(said) : told.map((x) => x.version).filter(Boolean).slice(0, 1).join('') };
+    return { ...row, title: `${num(entries.length)} ${deploys ? 'updates went live' : 'releases'}`, more: said.length ? two(said) : told.map((x) => x.version).filter(Boolean).slice(0, 1).join('') };
   }
   if (kind === 'issue' || kind === 'pull') {
     const what = kind === 'issue' ? 'issue' : 'pull request';
     const list = kind === 'issue' ? 'issues' : 'pulls';
     if (entries.length > 1) return { ...row, title: `${some(entries.length, what)} raised`, more: two(entries.map((e) => e.text || `#${e.number}`)), url: `https://github.com/${first.repo}/${list}` };
-    return { ...row, title: first.text || `#${first.number}`, more: `${what}${first.by ? ` by ${first.by}` : ''}`, state: first.state || '', url: `https://github.com/${first.repo}/${kind === 'issue' ? 'issues' : 'pull'}/${first.number}` };
+    return { ...row, title: first.text || `#${first.number}`, more: `#${first.number}${first.by ? ` by ${first.by}` : ''}`, state: first.state || '', url: `https://github.com/${first.repo}/${kind === 'issue' ? 'issues' : 'pull'}/${first.number}` };
   }
   if (kind === 'talk') {
-    const posted = entries.some((e) => e.type === 'post');
-    return { ...row, icon: placeOf(first.text), title: cleanTitle(first.text), more: entries.length > 1 ? `and ${entries.length - 1} more` : posted ? 'you posted' : 'mentioned you', url: /^https?:\/\//.test(first.url) ? first.url : '' };
+    return { ...row, title: cleanTitle(first.text).replace(/^(Hacker News|Reddit|Product Hunt): /, ''), more: entries.length > 1 ? `and ${entries.length - 1} more` : '', url: /^https?:\/\//.test(first.url) ? first.url : '' };
   }
-  return { ...row, icon: first.alert ? 'alert' : first.type === 'ad' ? 'ad' : 'note', title: first.text, more: entries.length > 1 ? `and ${entries.length - 1} more` : first.detail || '' };
+  return { ...row, title: first.text, more: entries.length > 1 ? `and ${entries.length - 1} more` : first.detail || '' };
 }
 
 // Each link is its own row, because each opens its own numbers; past a few, one row for the rest.
 const LINKS = 3;
 function rowsOf(item) {
-  if (item.kind !== 'link') return [newsRow(item)];
+  if (item.kind !== 'link') {
+    // Installs and sign-ups on one day are two rows here, so each has its own icon and filter.
+    const from = [...new Set(item.entries.map((e) => e.source))];
+    return from.length < 2 ? [newsRow(item)] : from.map((source, i) => newsRow({ ...item, id: `${item.id}:${source}`, entries: item.entries.filter((e) => e.source === source), ...(i ? { around: undefined, after: undefined } : {}) }));
+  }
   const rows = item.entries.slice(0, LINKS).map((e) => newsRow({ ...item, id: `${item.id}:${e.name}`, entries: [e] }));
   const left = item.entries.length - LINKS;
-  return left > 0 ? [...rows, { ...newsRow(item), link: '', links: true, title: `${some(left, 'more link')} with news`, more: '' }] : rows;
+  return left > 0 ? [...rows, { ...newsRow(item), link: '', links: true, what: 'UTM links', from: fromText(item.entries.slice(LINKS)), logo: brandOf(item.entries.slice(LINKS)), title: `${some(left, 'more link')} with news`, more: '' }] : rows;
 }
 
 function dayName(date, today) {
   const back = Math.round((Date.parse(today) - Date.parse(date)) / 86_400_000);
   const as = (o) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
-  return { name: back <= 0 ? 'Today' : back === 1 ? 'Yesterday' : as({ weekday: 'long' }), on: as({ day: 'numeric', month: 'short' }) };
+  const on = as({ day: 'numeric', month: 'short' });
+  const name = back <= 0 ? 'Today' : back === 1 ? 'Yesterday' : as({ weekday: 'long' });
+  return { name, on, when: back > 6 ? on : name }; // `when`: in a post's own line
 }
 
 export function newsDays({ items, today }, site = 'all') {
@@ -91,7 +96,7 @@ export function createPhoneNews({ feed, calendar, store }) {
   }
 
   async function news({ site = 'all' } = {}) {
-    const [got, sites] = await Promise.all([feed.get(), store.sites()]);
+    const [got, sites] = await Promise.all([feed.get(site === 'all' ? {} : { of: `site:${site}` }), store.sites()]);
     const last = addDays(got.today, -1);
     const sample = !sites.some((s) => !s.demo);
     const own = got.products.filter((p) => site === 'all' || p.site === site);

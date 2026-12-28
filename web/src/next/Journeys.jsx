@@ -227,14 +227,14 @@ function Answer({ steps, goals, outcome }) {
 
 // Home's line for one site: its own funnel over 28 days, in a sentence. Sites with no
 // funnel (or no warehouse) have no line.
-export function JourneyLine({ site }) {
+export function JourneyLine({ site, empty = null }) {
   const config = useAsync(() => api.get(`/sites/${site.id}/config`).catch(() => null), [site.id]);
   const goals = config.data?.config?.goals || [];
   const funnels = config.data?.config?.funnels || [];
   const main = goals.find((g) => g.source === 'event' && g.role === 'outcome');
   const funnel = funnels.find((f) => f.steps.at(-1).value === main?.match) || funnels[0];
   const run = useAsync(() => (funnel ? api.post(`/sites/${site.id}/warehouse/funnel`, { range: '28d', steps: funnel.steps }) : null), [site.id, JSON.stringify(funnel?.steps)]);
-  if (!config.data || !funnel) return null;
+  if (!config.data || !funnel) return config.loading ? null : empty;
   const steps = run.data?.steps || [];
   return (
     <a class="nx-home-site journey" href={`#/site/${site.id}/journeys`}>

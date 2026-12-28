@@ -2362,14 +2362,8 @@ table.data.tl-sched .tl-sched-group th { padding: 10px 16px; background: var(--s
   --brand-g-red: #EA4335;
   --brand-bing: #008373;
   --brand-white: #fff;
-  --brand-fb-amber: #FFA000;
-  --brand-fb-orange: #F57C00;
-  --brand-fb-yellow: #FFCA28;
   --brand-edge-blue: #0C59A4;
-  --brand-edge-green: #4ED18F;
   --brand-ff-orange: #FF7139;
-  --brand-ff-purple: #592ACB;
-  --brand-ff-yellow: #FFBD4F;
   --brand-pg: #336791;
   --brand-supabase: #3ECF8E;
   --brand-neon: #00E599;
@@ -2388,11 +2382,19 @@ table.data.tl-sched .tl-sched-group th { padding: 10px 16px; background: var(--s
   --brand-slack-red: #E01E5A;
   --brand-ink: #111;
   --brand-fly: #7B3BE2;
-  --brand-fly-light: #B892F5;
   --brand-netlify: #00AD9F;
   --brand-plausible: #5850EC;
-  --brand-posthog: #F54E00;
-  --brand-appstore: #1577F2;
+  --brand-appstore: #0D96F6;
+  --brand-firebase: #DD2C00;
+  --brand-mongodb: #47A248;
+  --brand-redis: #FF4438;
+  --brand-bluesky: #1185FE;
+  --brand-lobsters: #AC130D;
+  --brand-mastodon: #6364FF;
+  --brand-youtube: #FF0000;
+  --brand-facebook: #0866FF;
+  --brand-instagram: #E4405F;
+  --brand-linkedin: #0A66C2;
 }
 .tl-sched-id, .tl-jp-id { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .tl-sched-id > div, .tl-jp-id > div { display: grid; gap: 2px; min-width: 0; }
@@ -2745,21 +2747,43 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .tl-tour-btn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: none; color: var(--text-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .tl-tour-btn:hover { background: var(--surface-hover); color: var(--text); }
 
-/* Home (All sites' start page, Sites.jsx): two columns, like an editor's start page. */
-.nx-home { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: var(--space-22) 40px; align-items: start; }
+/* Home (All sites' start page, Sites.jsx), laid out like a social home page: the feed is one column
+   down the middle, from the top. What's left of it stays put while the page scrolls, with a scroll of
+   its own when it's taller than the screen; the right one stays once its end is on screen (useStay). */
+.nx-page.nx-homepage { padding-block: 0; }
+.nx-home { display: grid; grid-template-columns: minmax(270px, 310px) minmax(0, 640px) minmax(270px, 330px); justify-content: center; gap: 0 32px; align-items: start; }
 .nx-home-col { display: grid; gap: var(--space-22); min-width: 0; }
-/* One column that can shrink: a long row of filters scrolls instead of widening the page. */
+.nx-home-col.main { grid-column: 2; grid-row: 1; min-height: calc(100dvh - var(--nx-header-height, 0px)); align-content: start; }
+.nx-home-side { display: contents; }
+.nx-home-col.left { grid-column: 1; grid-row: 1; }
+.nx-home-col.right { grid-column: 3; grid-row: 1; gap: 16px; padding-block: 20px; }
+.nx-home-col.left { gap: 16px; }
+.nx-home-hi h1 { margin: 0; font-size: var(--text-xl); }
+.nx-home-hi .nx-sub { margin: 4px 0 0; }
+.nx-home-side .nx-home-sec { padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+@media (min-width: 1321px) {
+  .nx-home-col.left { position: sticky; top: var(--nx-header-height, 0px); box-sizing: border-box; max-height: calc(100dvh - var(--nx-header-height, 0px)); margin-inline: -8px; padding: 20px 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .nx-home-col.right { position: sticky; top: calc(var(--nx-header-height, 0px) + var(--stay, 0px)); }
+}
+@media (max-width: 1320px) {
+  .nx-home { grid-template-columns: minmax(278px, 340px) minmax(0, 640px); }
+  .nx-home-side { display: grid; gap: 8px; align-content: start; grid-column: 1; grid-row: 1; }
+  .nx-home-side > .nx-home-col { grid-column: 1; grid-row: auto; }
+}
+/* It scrolls without showing a bar. */
+:is(.nx-home-col.left, .nx-home-side)::-webkit-scrollbar { display: none; }
+@media (min-width: 981px) and (max-width: 1320px) {
+  .nx-home-side { position: sticky; top: var(--nx-header-height, 0px); box-sizing: border-box; max-height: calc(100dvh - var(--nx-header-height, 0px)); margin-inline: -8px; padding: 20px 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+}
 .nx-home-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
-.nx-home-sec > h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; }
-.nx-home-note { font-weight: 400; letter-spacing: 0; text-transform: none; }
+.nx-home-sec > h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--text-lg); font-weight: 700; }
+.nx .nx-home-add { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--accent-ink); font-size: var(--text-sm); font-weight: 500; text-decoration: none; }
+.nx-home-add svg { align-self: center; }
+.nx-home-foot { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0 18px; }
+.nx .nx-home-foot a { color: var(--text-2); font-size: var(--text-sm); text-decoration: none; }
+.nx .nx-home-foot a:hover { color: var(--text); text-decoration: underline; }
+.nx-home-note { color: var(--text-2); font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; text-transform: none; }
 .nx-home-n { padding: 0 7px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--text-2); letter-spacing: 0; }
-.nx-home-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.nx-home-links a { display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; margin: 0 -8px; border-radius: var(--radius-md); color: var(--accent-ink); text-decoration: none; }
-.nx-home-links a:hover { background: var(--surface-hover); }
-.nx-home-links a > svg { flex: none; margin-top: 2px; }
-.nx-home-links a > .brand-tile { flex: none; width: 22px; height: 22px; }
-.nx-home-links span { display: grid; gap: 1px; min-width: 0; }
-.nx-home-links small { color: var(--text-2); font-size: var(--text-sm); }
 .nx-home-more { justify-self: start; font-size: var(--text-sm); color: var(--accent-ink); text-decoration: none; }
 .nx-home-more:hover { color: var(--text); }
 /* A row lights up when you point at it; its text never underlines (styles.css underlines every link). */
@@ -2780,44 +2804,95 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .nx-home-wico.bad { background: color-mix(in srgb, var(--critical) 14%, var(--surface)); color: var(--critical-ink); }
 .nx-home-wtext { display: grid; gap: 1px; min-width: 0; }
 .nx-home-wtext b { font-weight: 500; line-height: 1.4; }
-/* Home's feed (Feed.jsx): each day is a sheet of entries with its date beside it. The small
-   mark on an icon says what kind of news it is, in the widgets' colours. */
-.nx-home .k-feed { container: feed / inline-size; gap: 14px; }
-.nx-feed-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.nx-feed-head h2 { margin: 0; }
-.nx-feed-tabs { display: flex; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.nx-feed-tabs button { padding: 5px 10px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-2); font: inherit; font-size: var(--text-md); white-space: nowrap; cursor: pointer; }
-.nx-feed-tabs button:hover { color: var(--text); }
-.nx-feed-tabs button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
-.nx-feed-day { display: grid; gap: 8px; }
-.nx-feed-day > h3 { margin: 6px 0 0; font-size: var(--text-base); font-weight: 600; }
-.nx-feed-day > h3 small { margin-left: 4px; color: var(--text-3); font-size: var(--text-sm); font-weight: 400; }
-.nx-feed-list { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
-.nx-fe { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; padding: 16px 18px; color: var(--text); text-decoration: none; }
-.nx-fe + .nx-fe { border-top: 1px solid var(--border); }
-.nx-fe:hover, .nx-side-row:hover { background: var(--surface-hover); }
-.nx-fe:focus-visible { outline-offset: -2px; }
+/* The feed (Feed.jsx): one column of posts with a line between them, its filters staying at the top.
+   The small mark on an icon says what kind of news it is, in the widgets' colours. */
+.nx-stream { container: feed / inline-size; min-width: 0; min-height: inherit; border: solid var(--border); border-width: 0 1px; background: var(--surface); }
+.nx-stream-tabs { position: sticky; top: var(--nx-header-height, 0px); z-index: 5; display: flex; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); overflow-x: auto; scrollbar-width: none; }
+.nx-stream-tabs button { flex: 1 0 auto; display: grid; justify-items: center; height: 52px; padding: 0 14px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--text-md); white-space: nowrap; cursor: pointer; }
+.nx-stream-tabs button:hover { background: var(--surface-hover); }
+.nx-stream-tabs button:focus-visible { outline-offset: -3px; }
+.nx-stream-tabs button > span { display: grid; place-items: center; height: 100%; border-bottom: 3px solid transparent; box-sizing: border-box; }
+.nx-stream-tabs button.on { color: var(--text); font-weight: 650; }
+.nx-stream-tabs button.on > span { border-color: var(--accent); }
+.nx-stream-say { margin: 0; padding: 20px 18px; color: var(--text-2); }
+.nx-stream-more { display: block; width: 100%; padding: 16px; border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; }
+.nx-stream-more:hover { background: var(--surface-hover); }
+/* The box to add what you did today (Composer.jsx) */
+.nx-compose { display: grid; gap: 8px; padding: 0 18px; border-bottom: 1px solid var(--border); }
+.nx-compose.open { padding-bottom: 12px; box-shadow: inset 0 -2px var(--accent); }
+.nx-compose-line { display: flex; align-items: center; gap: 12px; height: 48px; color: var(--text-2); cursor: text; }
+.nx-compose-line svg { flex: none; }
+.nx .nx-compose input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; color: var(--text); font: inherit; font-size: var(--text-lg); }
+.nx .nx-compose input:focus { outline: 0; box-shadow: none; }
+.nx-compose-row { display: flex; align-items: center; gap: 10px; }
+.nx-compose-row small { flex: 1; min-width: 0; color: var(--text-2); font-size: var(--text-sm); }
+.nx .nx-compose-row select { width: auto; max-width: 170px; }
+.nx-fe { position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; padding: 16px 18px 12px; border-bottom: 1px solid var(--border); color: var(--text); }
+/* The whole post opens what it's about; its own links and buttons sit on top of that. */
+.nx-fe-open { position: absolute; inset: 0; }
+.nx-fe-open:focus-visible { outline-offset: -2px; }
+.nx-fe-main :is(a, button) { position: relative; z-index: 1; }
+.nx-fe:has(> .nx-fe-open):hover, .nx-side-row:hover { background: var(--surface-hover); }
+.nx .nx-fe-act { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-2); font: inherit; font-size: var(--text-sm); text-decoration: none; cursor: pointer; }
+.nx .nx-fe-act:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.nx .nx-fe-act.done { color: var(--good-ink); }
 .nx-fe-who { position: relative; align-self: start; width: 38px; height: 38px; }
 .nx .nx-fe-who > .site-icon { width: 36px; height: 36px; }
-.nx-fe-who > i { --w-bg: #2467e3; --w-ink: #ffffff; position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--surface); border-radius: 50%; background: var(--w-bg); color: var(--w-ink); box-sizing: border-box; }
-.nx-fe:hover .nx-fe-who > i { border-color: var(--surface-hover); }
-.nx-fe-who > i.ink { --w-bg: #0b3140; }
-.nx-fe-who > i.lilac { --w-bg: #d8cbff; --w-ink: #260f63; }
-.nx-fe-who > i.mint { --w-bg: #bdebcb; --w-ink: #07331c; }
-.nx-fe-who > i.amber { --w-bg: #f5a524; --w-ink: #2b1a00; }
-.nx-fe-who > i.coral { --w-bg: #ffb9a5; --w-ink: #5a1503; }
-.nx-fe-who > i.down svg { transform: scaleY(-1); }
+.nx-mark { display: grid; place-items: center; border-radius: 50%; background: var(--w-bg); color: var(--w-ink); }
+.nx-fe-who > i { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--surface); border-radius: 50%; background: var(--w-bg); color: var(--w-ink); box-sizing: border-box; }
+.nx-fe:has(> .nx-fe-open):hover .nx-fe-who > :is(i, .nx-fe-logo) { border-color: var(--surface-hover); }
+.nx-mark.down svg { transform: scaleY(-1); }
+.nx .nx-fe-logo { display: grid; }
+.nx .nx-fe-logo .brand-tile { width: 100%; height: 100%; border: 0; border-radius: inherit; background: none; }
+.nx .nx-fe-who > .nx-fe-logo { position: absolute; right: -6px; bottom: -5px; width: 22px; height: 22px; border: 2px solid var(--surface); border-radius: var(--radius-pill); background: var(--surface); box-sizing: border-box; }
+.nx .nx-fe-logo .brand-tile svg { width: 15px; height: 15px; }
+.nx-ask { display: grid; gap: 14px; }
+.nx-ask p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.nx-ask-post { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.nx-ask-post small { color: var(--text-2); font-size: var(--text-sm); }
+.nx-ask-talk, .nx-ask-talk > div { display: grid; gap: 10px; }
+.nx-ask-talk:empty { display: none; }
+.nx-ask-talk .q { justify-self: end; max-width: 85%; padding: 8px 13px; border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-ink); }
+.nx-ask-talk .a { white-space: pre-line; }
+.nx-ask-ideas { display: flex; flex-wrap: wrap; gap: 8px; }
+.nx-ask-form { display: flex; gap: 8px; }
+.nx-ask-form .input { flex: 1; min-width: 0; }
+/* What you can do about a post, level with its name. */
+.nx-fe-acts { position: absolute; z-index: 1; top: 9px; right: 10px; display: flex; }
+.nx-fe-top { padding-right: 76px; }
+.has-out .nx-fe-top { padding-right: 106px; }
+/* The cards in a post (components/PostCards.jsx): a number, and a deploy's picture. */
+.nx .pc-num { --pc: var(--accent); display: grid; gap: 14px 24px; margin: 5px 0 3px; padding: 13px 16px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--pc) 8%, var(--surface)); }
+.nx .pc-num.up { --pc: var(--good-ink); }
+.nx .pc-num.down { --pc: var(--critical-ink); }
+.pc-fig { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 200px); align-items: end; gap: 16px; }
+.pc-say { display: grid; font-size: var(--text-md); line-height: 1.4; }
+.pc-say b { font-size: var(--text-3xl); font-weight: 650; line-height: 1.15; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.pc-bars { display: flex; align-items: flex-end; gap: 3px; height: 58px; }
+.pc-bars i { flex: 1; min-width: 0; border-radius: var(--radius-bar); background: color-mix(in srgb, var(--pc) 28%, var(--surface)); }
+.pc-bars i:last-child { background: var(--pc); }
+.pc-pic { display: block; margin: 5px 0 3px; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
+.pc-pic img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; background: var(--surface-2); }
+.pc-pic small { display: block; padding: 8px 14px; border-top: 1px solid var(--border); }
+.nx-fe-tie { display: flex; align-items: flex-start; gap: 6px; color: var(--text-2); font-size: var(--text-sm); line-height: 1.4; }
+.nx-fe-tie svg { flex: none; margin-top: 2px; color: var(--accent-ink); }
+.nx-home-sites > .journey:last-child { border-bottom: 0; }
+.nx-home-col.right .nx-home-sites { border-top: 0; }
+.nx .nx-home-col.right .nx-home-site.journey { margin-bottom: 0; padding-block: 6px; }
+/* One product's Home (ProductFeed.jsx): its name on top of the left column, then its numbers and sources. */
+.nx-home-hi.one { display: flex; align-items: center; gap: 12px; }
+.nx-home-hi.one > span:has(> h1) { display: grid; gap: 1px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nx-home-hi.one small, .nx .nx-home-hi.one a { color: var(--text-2); font-size: var(--text-sm); }
+.nx .nx-home-hi.one .nx-home-all { flex: none; color: var(--accent-ink); }
+.nx-side-row > .nx-mark { width: 32px; height: 32px; }
+.k-journeys:has(> .nx-home-sites:empty) { display: none; }
 .nx-fe-main { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .nx-fe-main small { color: var(--text-2); font-size: var(--text-sm); }
 .nx-fe-top { color: var(--text-2); font-size: var(--text-md); }
 .nx-fe-top b { margin-right: 4px; color: var(--text); font-weight: 600; }
-.nx-fe-top em { margin-left: 8px; padding: 1px 7px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--text-xs); font-style: normal; }
+.nx-fe-top > span { margin-right: 8px; }
+.nx-fe-top em { padding: 1px 7px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--text-xs); font-style: normal; }
 .nx-fe-line { display: block; font-size: var(--text-lg); line-height: 1.4; }
-.nx-fe-figs { display: flex; flex-wrap: wrap; gap: 8px 28px; }
-.nx-fe-figs > span { display: grid; color: var(--text-2); font-size: var(--text-sm); }
-.nx-fe-figs b { color: var(--text); font-size: var(--text-2xl); font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.nx-fe-change { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; }
-.nx-fe-change > span:first-child { display: grid; gap: 3px; min-width: 0; }
 .nx-fe-bars { flex: none; display: flex; align-items: flex-end; gap: 3px; height: 44px; margin-top: -14px; }
 .nx-fe-bars i { width: 7px; border-radius: var(--radius-bar); background: var(--border-strong); }
 .nx-fe-bars i:last-child { background: var(--critical); }
@@ -2831,8 +2906,6 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .nx-fe-pull { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 a.nx-fe-pull { color: inherit; text-decoration: none; }
 a.nx-fe-pull:hover .nx-fe-line { text-decoration: underline; }
-div.nx-fe:hover { background: none; }
-div.nx-fe:hover .nx-fe-who > i { border-color: var(--surface); }
 .nx-fe-all { justify-self: start; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 /* One issue or pull request in the side panel */
 .gi { padding-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; overflow-wrap: anywhere; }
@@ -2854,7 +2927,6 @@ div.nx-fe:hover .nx-fe-who > i { border-color: var(--surface); }
 .nx-fe-state.merged { background: color-mix(in srgb, var(--series-7) 16%, var(--surface)); color: var(--series-7); }
 .nx-fe-quote { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); line-height: 1.45; }
 .nx-fe-quote > span:last-child { display: grid; gap: 2px; align-self: center; min-width: 0; }
-.nx-feed-more { justify-self: start; }
 .nx-side-list { display: grid; }
 .nx-side-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 8px; margin: 0 -8px; border-radius: var(--radius-md); color: var(--text); text-decoration: none; }
 .nx-side-row > .brand-tile { width: 32px; height: 32px; }
@@ -2864,27 +2936,21 @@ div.nx-fe:hover .nx-fe-who > i { border-color: var(--surface); }
 .nx-side-row small { color: var(--text-2); font-size: var(--text-sm); }
 .nx-side-n { justify-items: end; max-width: 170px; text-align: right; font-variant-numeric: tabular-nums; }
 .nx-side-n b { font-size: var(--text-lg); }
-@container feed (min-width: 640px) {
-  .nx-feed-day { grid-template-columns: 92px minmax(0, 1fr); gap: 0; }
-  .nx-feed-day > h3 { margin-top: 18px; }
-  .nx-feed-day > h3 small { display: block; margin: 2px 0 0; }
-  .nx-feed-more { margin-left: 92px; }
-}
 @container feed (max-width: 420px) {
-  .nx-fe { padding: 14px; gap: 12px; }
-  .nx-fe-change { flex-direction: column; align-items: flex-start; }
-  .nx-fe-bars { margin-top: 0; }
-}
-@media (max-width: 820px) {
-  /* The filters scroll to the edge of the screen, so a cut-off one reads as "there's more". */
-  .nx-feed-tabs { max-width: none; margin-inline: -14px; padding-inline: 14px; scroll-padding-inline: 14px; }
-  .nx-feed-head > * { min-width: 0; }
+  .nx-fe { padding: 14px 14px 12px; gap: 12px; }
+  .pc-fig { grid-template-columns: minmax(0, 1fr) 104px; }
 }
 @media (max-width: 980px) {
-  /* One column: what's new, your products, what's waiting, then the rest. */
-  .nx-home { grid-template-columns: minmax(0, 1fr); }
-  .nx-home-col { display: contents; }
-  .nx-home .k-feed { order: 0; } .nx-home .k-sites { order: 1; } .nx-home .k-wait { order: 2; } .nx-home .k-open { order: 3; } .nx-home .k-journeys { order: 4; } .nx-home .k-learn { order: 5; } .nx-home .k-start { order: 6; }
+  /* One column: what's new, your products and numbers, journeys, what's waiting, then the rest. */
+  .nx-home { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .nx-page.nx-homepage { padding-block: 20px 40px; }
+  .nx-home-col, .nx-home-side { display: contents; }
+  .nx-home .nx-home-hi { order: -1; } .nx-home .nx-stream { order: 0; margin-inline: -36px; border-width: 1px 0; min-height: 0; } .nx-home .k-sites, .nx-home .nx-nums, .nx-home .k-src { order: 1; } .nx-home .k-journeys { order: 2; } .nx-home .k-wait { order: 3; } .nx-home .k-open { order: 4; } .nx-home .nx-home-foot { order: 5; }
+}
+@media (max-width: 820px) {
+  .nx-home .nx-stream { margin-inline: -14px; }
+  /* The app's own bar is at the top there. */
+  .nx-stream-tabs { position: static; }
 }
 @media (max-width: 640px) {
   .nx-home-site { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
@@ -3102,7 +3168,8 @@ div.nx-fe:hover .nx-fe-who > i { border-color: var(--surface); }
 .tl-daytab { display: grid; gap: 22px; }
 .tl-insp .dl.narrow .dl-plot { height: 96px; }
 .nx-home-go { color: var(--accent-ink); font-size: var(--text-sm); text-align: right; }
-.nx-home-site.journey { grid-template-columns: minmax(140px, 200px) minmax(0, 1fr) auto; }
+.nx-home-site.journey { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+.nx-home-site.journey .nx-home-sline { grid-column: 1 / -1; grid-row: 2; }
 @media (max-width: 640px) { .nx-home-site.journey { grid-template-columns: minmax(0, 1fr) auto; } }
 
 /* Home: the greeting and your days. */
@@ -3168,24 +3235,28 @@ div.nx-fe:hover .nx-fe-who > i { border-color: var(--surface); }
   .nx-home-sline { grid-column: 1 / -1; grid-row: 2; }
 }
 
-/* Home's widgets (Widgets.jsx): the Mac widgets' own colours, the same in light and dark. */
-.nx-wid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; margin-bottom: 24px; }
-.nx .nx-wid-t { --w-bg: #2467e3; --w-ink: #ffffff; --w-dim: #dce8ff; --w-track: #1a4fb5; display: flex; flex-direction: column; min-width: 0; min-height: 158px; max-width: 240px; box-sizing: border-box; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--w-bg); color: var(--w-ink); text-decoration: none; }
-.nx .nx-wid-t.ink { --w-bg: #0b3140; --w-dim: #9cc3d0; }
-.nx .nx-wid-t.lilac { --w-bg: #d8cbff; --w-ink: #260f63; --w-dim: #4a2f96; }
-.nx .nx-wid-t.mint { --w-bg: #bdebcb; --w-ink: #07331c; --w-dim: #1d5a38; }
-.nx .nx-wid-t.coral { --w-bg: #ff7a45; --w-ink: #2a0d02; --w-dim: #4a1804; --w-track: #d95f2d; }
-.nx .nx-wid-t.wait { background: var(--surface-2); }
-.nx .nx-wid-t:hover { text-decoration: none; filter: brightness(1.04); }
-.nx-wid-t b { margin-top: 4px; font-size: var(--text-3xl); line-height: 1.1; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.nx-wid-l { overflow: hidden; color: var(--w-dim); font-size: var(--text-sm); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.nx-wid-t.coral .nx-wid-l { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; white-space: normal; }
-.nx-wid-s { color: var(--w-dim); font-size: var(--text-xs); }
-.nx-wid-line { display: block; width: 100%; height: 28px; margin-top: auto; overflow: visible; }
-.nx-wid-bar { height: 8px; margin-top: auto; border-radius: var(--radius-pill); background: var(--w-track); overflow: hidden; }
-.nx-wid-bar i { display: block; height: 100%; border-radius: inherit; background: var(--w-ink); }
-.nx-wid-f { min-height: 1.4em; margin-top: 7px; font-size: var(--text-xs); font-weight: 600; line-height: 1.4; }
-@media (max-width: 640px) { .nx-wid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .nx .nx-wid-t { max-width: none; } }
+/* Your numbers on Home (Widgets.jsx): the day in the brand's blue, the same in light and dark, then plain rows. */
+.nx-home-col > .nx-nums { gap: 0; padding: 0; overflow: hidden; }
+.nx-nums-wait { height: 320px; background: var(--surface-2); }
+.nx .nx-nums-day { display: grid; gap: 10px; padding: 16px 18px 14px; --w-bg: #2467e3; --w-ink: #ffffff; --w-dim: #dce8ff; background: var(--w-bg); color: var(--w-ink); text-decoration: none; }
+.nx .nx-nums-day:hover { filter: brightness(1.05); }
+.nx-nums-day > span { font-size: var(--text-base); }
+.nx-nums-day b { margin-right: 2px; font-size: var(--text-3xl); font-weight: 700; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.nx-nums-day small { color: var(--w-dim); font-size: var(--text-sm); }
+.nx-num-line { display: block; width: 100%; height: 24px; overflow: visible; color: var(--accent); }
+.nx-nums-day .nx-num-line { height: 44px; color: inherit; }
+.nx-nums-rows { display: grid; padding: 6px 18px; }
+.nx .nx-mynum { display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(40px, auto); gap: 4px 12px; align-items: center; margin: 0 -8px; padding: 10px 8px; border-radius: var(--radius-md); color: var(--text); text-decoration: none; }
+.nx .nx-mynum:hover { background: var(--surface-hover); }
+.nx-num-name { display: grid; gap: 1px; min-width: 0; }
+.nx-num-name b { font-weight: 500; line-height: 1.35; }
+.nx-mynum small { color: var(--text-2); font-size: var(--text-sm); font-weight: 400; }
+.nx-mynum small.good { color: var(--good-ink); }
+.nx-mynum small.bad { color: var(--critical-ink); }
+.nx-num-n { font-size: var(--text-lg); font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.nx .nx-mynum.goal { grid-template-columns: minmax(0, 1fr) auto; }
+.nx-num-bar { grid-column: 1 / -1; height: 6px; margin-top: 4px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.nx-num-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 
 /* Live: the map, with who's here beside it at the map's height. */
 .lv-split { display: grid; gap: inherit; }

@@ -24,6 +24,7 @@ import { Mentions } from '../pages/Mentions.jsx';
 import { Page } from './Page.jsx';
 import { LeaveOut } from './LeaveOut.jsx';
 import { Sites, ADD_SITE } from './Sites.jsx';
+import { ProductFeed } from './ProductFeed.jsx';
 import { useTodos } from '../components/Todos.jsx';
 import { LivePage, LiveAll, useLiveCounts } from './Live.jsx';
 import { Inbox } from './Inbox.jsx';
@@ -142,7 +143,9 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   else if (view === 'jobs') body = <TimelineJobs site={site} sites={sites} />;
   else if (view === 'timeline') body = <Timeline key={site?.id || 'all'} site={site} sites={sites} params={route.params}
     inspectorCollapsed={inspectorCollapsed} setInspectorCollapsed={setInspectorCollapsed} toolbarTarget={timelineToolbar} />;
-  else if (view === 'story') body = <Sites sites={sites} auth={auth} viewer={state.viewer} browser={state.browser} goals={goals} name={state.name} onReload={onReload} />;
+  else if (view === 'story' && site?.shared) body = <ErrorState error={{ message: `Only ${site.shared.by}, who shared ${site.label}, can see this.` }} />;
+  else if ((view === 'story' && site) || (view === 'feed' && route.params.get('of'))) body = <ProductFeed key={site?.id || route.params.get('of')} site={site} of={site ? `site:${site.id}` : route.params.get('of')} auth={auth} browser={state.browser} goals={goals} />;
+  else if (view === 'story' || view === 'feed') body = <Sites sites={sites} auth={auth} viewer={state.viewer} browser={state.browser} goals={goals} name={state.name} onReload={onReload} />;
   else if (view === 'setup' && site?.shared) body = <ErrorState error={{ message: `Settings are for ${site.shared.by}, who shared ${site.label} with you to view.` }} />;
   else if (setupMoved) body = null;
   else if (view === 'setup' && site) body = <Page title="Config file" sub={`${site.label} is sample data, so this is read-only`}><Setup site={site} /></Page>;
@@ -192,10 +195,14 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const scopeHref = (id) => {
     const s = sites.find((x) => x.id === id);
     // All sites has no reports; it goes to the Sites list.
-    const v = (id === 'all' && SECTIONS[keep]) || ((keep === 'journeys' || keep === 'raw') && s && !hasWarehouse(s)) ? 'story' : keep;
+    const kept = (id === 'all' && SECTIONS[keep]) || ((keep === 'journeys' || keep === 'raw') && s && !hasWarehouse(s)) ? 'story' : keep;
+    // Someone else's site has no feed here.
+    const v = s?.shared && kept === 'story' ? 'timeline' : kept;
     return hrefFor(id, v, v === view ? tab : '');
   };
   const views = viewsFor(site);
+  // Home is that of whatever is picked; "All sites" in the menu on top goes back to every product's.
+  const homeHref = site && !site.shared ? hrefFor(site.id, 'story') : '#/';
   const conn = state.demo
     ? (sites.some((s) => s.showcase) ? 'Live demo · view only' : 'Demo · sample data')
     : state.viewer ? 'Viewing shared sites'
@@ -279,7 +286,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
 
   const inMore = MORE_KEYS.has(view) || Boolean(SECTIONS[view]);
   const inboxN = waiting(site?.id);
-  const homeN = waiting();
+  const homeN = homeHref === '#/' ? waiting() : waiting(site.id);
   const showTimelineToolbar = view === 'timeline' && (scope === 'all' || site);
   const showInspector = showTimelineToolbar && route.params.get('z') !== 'day';
   const inspectorLabel = inspectorCollapsed ? 'Expand details' : 'Collapse details';
@@ -317,7 +324,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         <nav class="nx-nav" aria-label="Views">
           {/* Reports open from the Timeline; page checks open from each page's Checks. */}
           {/* The Inbox opens from Home's "Waiting on you", so Home carries its count. */}
-          <NavItem href="#/" icon="grid" active={view === 'story' || view === 'inbox'} label={`Home, every site${homeN ? `, ${homeN} waiting` : ''}`}>
+          <NavItem href={homeHref} icon="grid" active={view === 'story' || view === 'feed' || view === 'inbox'} label={`${homeHref === '#/' ? 'Home, every site' : `${site.label}’s Home`}${homeN ? `, ${homeN} waiting` : ''}`}>
             Home{homeN ? <span class="nx-count">{homeN}</span> : null}
           </NavItem>
           {views.filter((v) => !v.report && !['story', 'inbox'].includes(v.key)).map((v) => (
@@ -354,7 +361,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
           const v = VIEWS.find((x) => x.key === k);
           const on = view === k;
           return (
-            <a key={k} href={k === 'story' ? '#/' : linkFor(k)} class={on ? 'on' : undefined} aria-current={on ? 'page' : undefined}
+            <a key={k} href={k === 'story' ? homeHref : linkFor(k)} class={on ? 'on' : undefined} aria-current={on ? 'page' : undefined}
               aria-label={k === 'inbox' && inboxN ? `${v.label}, ${inboxN} waiting` : undefined} onClick={() => on && scrollTo({ top: 0, behavior: 'smooth' })}>
               <span class="nx-tab-i"><Icon name={v.icon} size={21} />{k === 'inbox' && inboxN ? <span class="nx-badge">{inboxN}</span> : null}</span>
               <span>{v.label}</span>
