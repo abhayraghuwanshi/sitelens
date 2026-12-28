@@ -92,6 +92,12 @@ test('the menu lists the numbers a site has, its own goals included', async () =
   await assert.rejects(world().menu({ site: 'nope' }), /Unknown site/);
 });
 
+test('the site list never waits for numbers', async () => {
+  const slow = new Proxy({}, { get: () => () => new Promise(() => {}) });
+  const store = { async sites() { return [{ id: 'demo', label: 'Demo', demo: true }, { id: 'a', label: 'Site A' }, { id: 'b', host: 'b.com' }]; } };
+  assert.deepEqual(await createPhone({ calendar: slow, engines: slow, store }).sites(), { sites: [{ id: 'a', name: 'Site A' }, { id: 'b', name: 'b.com' }] });
+});
+
 test('today is compared with a usual day up to this hour, and the line stops at now', async () => {
   const n = await world().number({ metric: 'visits', range: 'today' });
   assert.equal(n.value, 50);

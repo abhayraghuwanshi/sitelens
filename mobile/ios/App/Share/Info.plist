@@ -27,12 +27,8 @@
 		<key>NSExtensionAttributes</key>
 		<dict>
 			<key>NSExtensionActivationRule</key>
-			<dict>
-				<key>NSExtensionActivationSupportsText</key>
-				<true/>
-				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
-				<integer>1</integer>
-			</dict>
+			<!-- Anything with a link or words in it, whatever else comes along: many apps add the post's picture. -->
+			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $file, (ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text") AND NOT (ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.file-url")).@count &gt;= 1).@count &gt;= 1</string>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.share-services</string>

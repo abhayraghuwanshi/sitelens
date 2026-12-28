@@ -74,13 +74,15 @@ final class Share: ObservableObject {
         step = .loading
         do {
             struct Menu: Decodable { let sites: [Site] }
-            sites = try JSONDecoder().decode(Menu.self, from: try await ask("api/phone")).sites
+            sites = try JSONDecoder().decode(Menu.self, from: try await ask("api/phone/sites")).sites
             guard let first = sites.first else { step = .failed("Add a site on kauzl.com first."); return }
             let last = UserDefaults.standard.string(forKey: Self.lastSite)
             site = sites.first { $0.id == last }?.id ?? first.id
             step = .ready
         } catch Trouble.signedOut {
             step = .signedOut
+        } catch Trouble.said(let words) {
+            step = .failed(words)
         } catch {
             step = .failed("Couldn’t reach Kauzl. Check your connection.")
         }
@@ -130,7 +132,7 @@ final class Share: ObservableObject {
         if status == 401 { throw Trouble.signedOut }
         guard (200..<300).contains(status) else {
             struct Said: Decodable { let error: String }
-            throw Trouble.said((try? JSONDecoder().decode(Said.self, from: data))?.error ?? "Kauzl couldn’t save that. Try again.")
+            throw Trouble.said((try? JSONDecoder().decode(Said.self, from: data))?.error ?? "Something went wrong in Kauzl. Try again.")
         }
         return data
     }

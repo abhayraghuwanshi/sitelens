@@ -3,6 +3,7 @@
 // the timeline's events, so it adds no new sources of its own.
 //
 //   GET /api/phone            sites, and the numbers this view can show
+//   GET /api/phone/sites      just the sites, at once (the iPhone's share screen)
 //   GET /api/phone/number     one number: value, a sentence, a line, the reasons
 //   GET /api/phone/lens       the same number by page, country… (phone-lens.mjs)
 //   POST /api/phone/ask       a question for Claude; GET ?id= brings the answer
@@ -135,6 +136,8 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     return [one];
   }
 
+  const named = (list) => list.map((s) => ({ id: s.id, name: s.label || s.host }));
+
   // The last whole day Google has sent for every site in view, and when it last answered.
   // Days after that are unknown, not zero.
   async function heard(site) {
@@ -180,8 +183,11 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     if (list.length === 1) for (const b of goals.blocked || []) if (!seen.has(b.key)) numbers.push({ id: `goal:${b.key}`, name: b.key, quiet: true });
     if (metrics.days.some((d) => d.earned !== null)) numbers.push({ id: 'earned', name: 'Ad income' });
     if (metrics.days.some((d) => d.spent !== null)) numbers.push({ id: 'spent', name: 'Ad spend' });
-    return { sites: all.map((s) => ({ id: s.id, name: s.label || s.host })), site, numbers };
+    return { sites: named(all), site, numbers };
   }
+
+  // No numbers looked up, so nothing here waits for Google.
+  const sites = async () => ({ sites: named(await sitesFor('all')) });
 
   // One number per day: [{ date, v }], oldest first. v is null where nothing has been reported yet.
   async function daily(site, metric, from, to) {
@@ -418,13 +424,14 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     };
   }
 
-  return { menu, number, live, timeline };
+  return { menu, sites, number, live, timeline };
 }
 
 export function phoneRoutes({ phone, lens, analyst }) {
   const ask = (query, ...keys) => Object.fromEntries(keys.map((k) => [k, query.get(k)]).filter(([, v]) => v));
   return [
     ['GET', /^\/api\/phone$/, async ({ query }) => phone.menu(ask(query, 'site'))],
+    ['GET', /^\/api\/phone\/sites$/, async () => phone.sites()],
     ['GET', /^\/api\/phone\/number$/, async ({ query }) => phone.number(ask(query, 'site', 'metric', 'range'))],
     ['GET', /^\/api\/phone\/lens$/, async ({ query }) => lens.lens(ask(query, 'site', 'metric', 'by', 'from', 'to', 'back'))],
     ['GET', /^\/api\/phone\/ask$/, async ({ query }) => analyst.answer(query.get('id') || '')],
