@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scaleOf } from '../web/phone-app/scale.js';
+import { curve, scaleOf } from '../shared/sitelens/graph.js';
 
 test('the graph scale starts at 0 and covers the highest value in round steps', () => {
   assert.deepEqual(scaleOf(290), [0, 100, 200, 300]);
@@ -20,4 +20,14 @@ test('any value fits, with one to four steps', () => {
     const s = scaleOf(v);
     assert.ok(s.at(-1) >= v && s.length >= 2 && s.length <= 5 && s.every(Number.isInteger), `${v}: ${s}`);
   }
+});
+
+test('the smooth line passes through every point and never rises above the highest', () => {
+  const pts = [[0, 100], [10, 20], [20, 90], [30, 90], [40, 60]];
+  const d = curve(pts);
+  assert.ok(!/NaN/.test(d));
+  const nums = d.match(/-?[\d.]+/g).map(Number);
+  const ys = nums.filter((_, i) => i % 2);
+  assert.ok(Math.min(...ys) >= 20 && Math.max(...ys) <= 100);
+  for (const [x, y] of pts) assert.ok(nums.some((n, i) => i % 2 === 0 && n === x && nums[i + 1] === y), `${x},${y}`);
 });

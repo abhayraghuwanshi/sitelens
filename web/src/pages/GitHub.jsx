@@ -5,6 +5,8 @@ import { useAsync, usePersistent, navigate } from '../hooks.js';
 import { Card, KpiStrip, Loading, ErrorState, BarList, Segmented } from '../components/ui.jsx';
 import { LineChart, Sparkline } from '../charts/LineChart.jsx';
 import { Icon } from '../components/icons.jsx';
+import { pushPanel } from '../next/Panel.jsx';
+import { GitHubState, ghKey } from '../next/GitHubItem.jsx';
 import { useAnnotations } from '../components/Annotations.jsx';
 
 const METRICS = [
@@ -12,6 +14,7 @@ const METRICS = [
   { key: 'clones', label: 'Clones' },
   { key: 'downloads', label: 'Downloads' },
   { key: 'stars', label: 'Stars' },
+  { key: 'issues', label: 'Issues' },
   { key: 'pulls', label: 'Pull requests' },
 ];
 
@@ -21,6 +24,7 @@ const COLUMNS = [
   { key: 'uniques', label: 'Visitors' },
   { key: 'clones', label: 'Clones' },
   { key: 'downloads', label: 'Downloads' },
+  { key: 'issuesOpen', label: 'Open issues' },
   { key: 'pulls', label: 'Pull requests' },
 ];
 
@@ -83,7 +87,7 @@ function GitHubOverview({ range, site }) {
     const q = filter.trim().toLowerCase();
     return repos
       .filter((r) => !q || r.name.toLowerCase().includes(q))
-      .filter((r) => showQuiet || q || r.views || r.clones || r.downloads || r.starsGained || r.pulls)
+      .filter((r) => showQuiet || q || r.views || r.clones || r.downloads || r.starsGained || r.pulls || r.issuesOpen)
       .sort((a, b) => (sort.desc ? b[sort.key] - a[sort.key] : a[sort.key] - b[sort.key]) || a.name.localeCompare(b.name));
   }, [repos, filter, showQuiet, sort]);
 
@@ -92,7 +96,7 @@ function GitHubOverview({ range, site }) {
 
   const { totals, series } = data.data;
   const labels = data.data.range.dates.map(dayLabel);
-  const quiet = repos.length - repos.filter((r) => r.views || r.clones || r.downloads || r.starsGained || r.pulls).length;
+  const quiet = repos.length - repos.filter((r) => r.views || r.clones || r.downloads || r.starsGained || r.pulls || r.issuesOpen).length;
   const scope = data.data.scope;
   const open = (name) => navigate(`/github${qs({ repo: name, site })}`);
 
@@ -116,6 +120,7 @@ function GitHubOverview({ range, site }) {
           { label: 'Views', value: formatNumber(totals.views), meta: `${formatNumber(totals.uniques)} visitors (sum of daily uniques)` },
           { label: 'Clones', value: formatNumber(totals.clones) },
           { label: 'Release downloads', value: formatNumber(totals.downloads), meta: `${formatNumber(totals.downloadsTotal)} all time` },
+          issuesKpi(totals),
           pullsKpi(totals),
           { label: 'Forks', value: formatNumber(totals.forks) },
         ]}
@@ -132,6 +137,7 @@ function GitHubOverview({ range, site }) {
         )}
         {metric === 'downloads' && <p class="note">Daily downloads are the change between daily snapshots of each repo’s release total; a day without a snapshot rolls into the next one.</p>}
       </Card>
+      <Issues list={data.data.issues} open={totals.issuesOpen} blocked={data.data.issuesBlocked} showRepo />
       <Pulls list={data.data.pulls} showRepo />
       <Card title="Repositories" sub={`${rows.length} shown`} flush
         actions={
@@ -171,6 +177,7 @@ function GitHubOverview({ range, site }) {
                   <td class="num">{formatNumber(r.uniques)}</td>
                   <td class="num">{formatNumber(r.clones)}</td>
                   <td class="num">{r.downloads ? formatNumber(r.downloads) : <span class="muted">—</span>}</td>
+                  <td class="num">{r.issuesOpen ? formatNumber(r.issuesOpen) : <span class="muted">—</span>}</td>
                   <td class="num">{r.pulls ? formatNumber(r.pulls) : <span class="muted">—</span>}</td>
                 </tr>
               ))}
@@ -184,7 +191,38 @@ function GitHubOverview({ range, site }) {
 }
 
 const pullsKpi = (t) => ({ label: 'Pull requests', value: formatNumber(t.pulls), meta: `${formatNumber(t.pullsMerged)} merged · ${formatNumber(t.pullsOpen)} open now` });
-const PULL_STATE = { open: 'Open', merged: 'Merged', closed: 'Closed' };
+const issuesKpi = (t) => ({ label: 'Issues raised', value: formatNumber(t.issues), meta: `${formatNumber(t.issuesClosed)} closed · ${formatNumber(t.issuesOpen)} open now` });
+const openItem = (x) => pushPanel({ kind: 'gh', key: ghKey(x.repo, x.number) });
+
+function Issues({ list, open, blocked = [], showRepo = false }) {
+  const [all, setAll] = useState(false);
+  if (!list?.length && !blocked.length) return null;
+  const shown = all ? list : list.slice(0, 10);
+  return (
+    <Card title="Issues" sub={open ? `${formatNumber(open)} open` : 'None open'} flush>
+      {shown.length > 0 && (
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Issue</th><th>Raised by</th><th>Raised</th><th class="num">Comments</th><th>Status</th></tr></thead>
+            <tbody>
+              {shown.map((x) => (
+                <tr key={`${x.repo}#${x.number}`}>
+                  <td class="cell-path"><a href={openItem(x)}>{x.title || `#${x.number}`}</a>{(showRepo || x.labels.length > 0) && <span class="t">{[showRepo && x.repo.split('/')[1], ...x.labels].filter(Boolean).join(' · ')}</span>}</td>
+                  <td class="small">{x.author || '—'}</td>
+                  <td class="small">{dayLabel(x.created.slice(0, 10))}</td>
+                  <td class="num">{x.comments || <span class="muted">—</span>}</td>
+                  <td><GitHubState item={x} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {list.length > shown.length && <div class="inset"><button type="button" class="btn" onClick={() => setAll(true)}>Show {list.length - shown.length} more</button></div>}
+      {blocked.length > 0 && <p class="muted small inset m-0">Kauzl can’t read issues in {blocked.length === 1 ? blocked[0] : `${blocked.length} repos`}: your GitHub token doesn’t include them. Add “Issues: read” to it.</p>}
+    </Card>
+  );
+}
 
 function Pulls({ list, showRepo = false }) {
   if (!list?.length) return null;
@@ -196,10 +234,10 @@ function Pulls({ list, showRepo = false }) {
           <tbody>
             {list.map((p) => (
               <tr key={`${p.repo}#${p.number}`}>
-                <td class="cell-path"><a href={`https://github.com/${p.repo}/pull/${p.number}`} target="_blank" rel="noreferrer">{p.title || `#${p.number}`}</a>{showRepo && <span class="t">{p.repo.split('/')[1]}</span>}</td>
+                <td class="cell-path"><a href={openItem(p)}>{p.title || `#${p.number}`}</a>{showRepo && <span class="t">{p.repo.split('/')[1]}</span>}</td>
                 <td class="small">{p.author || '—'}</td>
                 <td class="small">{dayLabel(p.created.slice(0, 10))}</td>
-                <td class="small">{PULL_STATE[p.state] || p.state}</td>
+                <td><GitHubState item={p} /></td>
               </tr>
             ))}
           </tbody>
@@ -226,6 +264,7 @@ function RepoDetail({ name, range, site }) {
     clones: [{ label: 'Clones', values: repo.series.clones }, { label: 'Unique cloners', values: repo.series.cloners }],
     downloads: [{ label: 'Downloads', values: repo.series.downloads }],
     stars: [{ label: 'Stars', values: repo.series.stars }],
+    issues: [{ label: 'Issues raised', values: repo.series.issues }],
     pulls: [{ label: 'Pull requests raised', values: repo.series.pulls }],
   }[metric];
 
@@ -242,6 +281,7 @@ function RepoDetail({ name, range, site }) {
           { label: 'Views', value: formatNumber(repo.views), meta: `${formatNumber(repo.uniques)} visitors` },
           { label: 'Clones', value: formatNumber(repo.clones) },
           { label: 'Downloads', value: formatNumber(repo.downloads), meta: `${formatNumber(repo.downloadsTotal)} all time` },
+          issuesKpi(repo),
           pullsKpi(repo),
           { label: 'Forks', value: formatNumber(repo.forks) },
         ]}
@@ -250,6 +290,7 @@ function RepoDetail({ name, range, site }) {
         <LineChart labels={labels} series={series} format={(v, axis) => formatNumber(v, { compact: axis })} height={240} area={metric !== 'stars'}
           annotations={notes.annotations} dates={data.data.range.dates} />
       </Card>
+      <Issues list={data.data.issues} open={repo.issuesOpen} blocked={repo.issuesRead === 'blocked' ? [repo.name] : []} />
       <Pulls list={data.data.pulls} />
       <div class="grid cols-3">
         <Card title="Referrers" sub="Views from each source">

@@ -488,7 +488,7 @@ function GitHubSettings({ state, sources, onChange }) {
           {canConnect
             ? <>Connect asks GitHub which repos Kauzl may see; change them any time with Choose repos. Kauzl reads traffic and stars, and only writes when you open a pull request from the article editor.</>
             : <>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">fine-grained token</a> with
-          repository access to your repos and <b>Administration: read</b> (traffic needs it) plus <b>Metadata: read</b> — or a classic token with <code>repo</code>.
+          repository access to your repos and <b>Administration: read</b> (traffic needs it) plus <b>Metadata</b>, <b>Issues</b> and <b>Pull requests: read</b> — or a classic token with <code>repo</code>.
           It's stored in <code>.data/studio.json</code> (owner-only), or set <code>GITHUB_TOKEN</code> in <code>.env</code>. Kauzl syncs hourly into <code>.data/github.db</code>.</>}
         </p>
         {!state.hosted && <details class="advanced">

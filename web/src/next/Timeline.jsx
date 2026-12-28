@@ -16,15 +16,16 @@ import { DayMap, dayPlaces } from './DayMap.jsx';
 import { DayLine } from './DayLine.jsx';
 import { addHours, goalHours, hourText, timed, whenIn } from './dayline.js';
 import { TimelineTour } from './TimelineTour.jsx';
+import { curve, scaleOf } from '@shared/graph.js';
 import { HEAT, mix, amountFill, peakFill, shareFill, amountLegendStops, changeTone, toneClass } from './heatmap.js';
 
 // Timeline (docs/redesign → Timeline): every day of a site as a map, with an
 // inspector beside it. One bar of controls in the header: the period (a menu,
 // with ‹ › to step), what colours the days (the day's amount, or the
-// pages / sources / searches behind them), which marks show, calendar or line.
+// pages / sources / searches behind them), which marks show, and calendar, line or bars.
 // The tiles above pick the number. The inspector shows the whole period (what's
 // moving, best and worst days, what happened) or the picked day (?day=).
-// Everything lives in the address: ?z=day|7d|28d|month|year &end= &month= &m= &by= &f= &v=line &day=
+// Everything lives in the address: ?z=day|7d|28d|month|year &end= &month= &m= &by= &f= &v=line|bar &day=
 const DAY = 86_400_000;
 const tOf = (d) => Date.parse(`${d}T00:00:00Z`);
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
@@ -120,8 +121,9 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   const metric = METRICS.some(([k]) => k === params.get('m')) ? params.get('m') : 'sessions';
   const lens = ['amount', ...Object.keys(LENSES)].includes(params.get('by')) ? params.get('by') : 'amount';
   const focus = params.get('f') || '';
-  // Seven days are always a line; with a breakdown on, Line draws one per item.
+  // Seven days are a line or bars, never a calendar; with a breakdown on, "Each one" draws a line per item.
   const asLine = params.get('v') === 'line' && zoom !== 'day' && (zoom !== '7d' || lens !== 'amount');
+  const asBars = params.get('v') === 'bar' && zoom !== 'day';
   const picked = params.get('day') || '';
   const [marks, setMarks] = usePersistent('tl-marks', Object.keys(KINDS).join(','));
   // Marks introduced after the preference was saved start visible.
@@ -321,10 +323,13 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
       </button>
     );
   });
+  const ways = zoom !== '7d' ? [['', 'Calendar', 'calendar'], ['line', 'Line', 'chart'], ['bar', 'Bars', 'bars']]
+    : lens === 'amount' ? [['', 'Line', 'chart'], ['bar', 'Bars', 'bars']]
+    : [['', 'Total', 'chart'], ['line', 'Each one', 'trend'], ['bar', 'Bars', 'bars']];
+  const way = asBars ? 'bar' : asLine ? 'line' : '';
   const drawAs = (
     <span class="tl-seg" role="group" aria-label="Draw as">
-      <button type="button" class={!asLine ? 'on' : ''} aria-pressed={!asLine} title="Calendar" aria-label="Calendar" onClick={() => go({ v: '' })}><Icon name="calendar" size={15} />{phone && ' Calendar'}</button>
-      <button type="button" class={asLine ? 'on' : ''} aria-pressed={asLine} title="Line" aria-label="Line" onClick={() => go({ v: 'line' })}><Icon name="chart" size={15} />{phone && ' Line'}</button>
+      {ways.map(([v, name, icon]) => <button key={name} type="button" class={way === v ? 'on' : ''} aria-pressed={way === v} onClick={() => go({ v })}><Icon name={icon} size={15} />{name}</button>)}
     </span>
   );
   const jobsHref = site ? `#/site/${encodeURIComponent(site.id)}/jobs` : '#/jobs';
@@ -421,12 +426,8 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
           <Menu name="by" open={menu} setOpen={setMenu} label={<><span>{byLabel}</span><Icon name="chevron" size={13} class="tl-select-chevron" /></>} cls="nx-chip tl-breakdown" title="What the days show">{lensItems}</Menu>
           {pickerSlot}
         </span></span></span>
-        <span data-tour="marks"><Menu name="view" open={menu} setOpen={setMenu} label={<>View <Icon name="chevron" size={13} class="tl-select-chevron" /></>} cls="nx-chip" title="Draw as, and which marks show">
-          {(zoom !== '7d' || lens !== 'amount') && <>
-            <MenuItem on={!asLine} onClick={() => go({ v: '' })}><Icon name="calendar" size={14} />{zoom === '7d' ? 'Total' : 'Calendar'}</MenuItem>
-            <MenuItem on={asLine} onClick={() => go({ v: 'line' })}><Icon name="chart" size={14} />{zoom === '7d' ? 'Each one' : 'Line'}</MenuItem>
-            <hr />
-          </>}<span class="tl-lab">Marks on the days</span>
+        {drawAs}
+        <span data-tour="marks"><Menu name="view" open={menu} setOpen={setMenu} label={<>Marks <Icon name="chevron" size={13} class="tl-select-chevron" /></>} cls="nx-chip" title="Which marks show on the days">
           {markRows}
           <hr /><button type="button" class="nx-pop-row" onClick={() => { setMenu(''); setTouring(true); }}><Icon name="sparkles" size={14} />Take the tour</button>
         </Menu></span>
@@ -477,11 +478,11 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
             <>
               {reportLink}
               <div class="tl-map card card-plain">
-                {asLine ? <LineView days={days} items={items} ctx={ctx} evList={evList} />
+                {asLine || (asBars && zoom !== '7d') ? <GraphView days={days} items={items} ctx={ctx} evList={evList} bars={asBars} />
                   : zoom === 'year' ? <YearGrid days={days} ctx={ctx} />
-                  : zoom === '7d' ? <WeekView days={weekToday ? [...days, today] : days} ctx={ctx} />
+                  : zoom === '7d' ? <WeekView days={weekToday ? [...days, today] : days} ctx={ctx} bars={asBars} />
                   : <MonthGrid days={days} zoom={zoom} ctx={ctx} />}
-                <ScaleKey ctx={ctx} asLine={asLine} zoom={zoom} />
+                <ScaleKey ctx={ctx} asLine={asLine} asBars={asBars} zoom={zoom} />
               </div>
             </>
           )}
@@ -515,13 +516,13 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
             <div class={`tl-split${zoom === 'day' ? ' one' : inspectorCollapsed && !phone ? ' compact' : picked ? ' picked' : ''}`}>
               <div class="tl-map card card-plain">
                 {zoom === 'day' ? <DayPanel site={site} scope={scope} date={end} ctx={ctx} inline />
-                  : asLine ? <LineView days={days} items={items} ctx={ctx} evList={evList} />
+                  : asLine || (asBars && zoom !== '7d') ? <GraphView days={days} items={items} ctx={ctx} evList={evList} bars={asBars} />
                   : <div class="tl-calendar-scroll" role="region" aria-label="Timeline calendar" tabIndex={0}>
                     {zoom === 'year' ? <YearGrid days={days} ctx={ctx} />
-                      : zoom === '7d' ? <WeekView days={weekToday ? [...days, today] : days} ctx={ctx} />
+                      : zoom === '7d' ? <WeekView days={weekToday ? [...days, today] : days} ctx={ctx} bars={asBars} />
                       : <MonthGrid days={days} zoom={zoom} ctx={ctx} />}
                   </div>}
-                {zoom !== 'day' && <ScaleKey ctx={ctx} asLine={asLine} zoom={zoom} />}
+                {zoom !== 'day' && <ScaleKey ctx={ctx} asLine={asLine} asBars={asBars} zoom={zoom} />}
               </div>
               {zoom !== 'day' && !phone && (
                 <aside id="tl-inspector" class="tl-insp card card-plain" aria-label="Timeline details" hidden={inspectorCollapsed}>
@@ -828,9 +829,9 @@ function MonthGrid({ days, ctx }) {
   );
 }
 
-// Seven days as a line: a point and its number per day, and under each point that day's
-// name, how it compares and what happened. Today joins as a dashed end, since it isn't over.
-function WeekView({ days, ctx }) {
+// Seven days as a line or bars: a point and its number per day, and under each point that day's
+// name, how it compares and what happened. Today joins as a dashed end (or a pale bar), since it isn't over.
+function WeekView({ days, ctx, bars = false }) {
   const valueOf = (d) => { const row = ctx.map.get(d); return ctx.focused ? ctx.focused.byDate.get(d) ?? null : ctx.hasMetricPicker ? null : ctx.L?.of ? row?.[ctx.L.of] ?? null : row?.[ctx.metric] ?? null; };
   const vals = days.map(valueOf);
   const n = days.length;
@@ -846,11 +847,13 @@ function WeekView({ days, ctx }) {
   return (
     <div class="tl-week" style={`--n:${n}`}>
       <div class="tl-wplot">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {!bars && <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <path d={path} vector-effect="non-scaling-stroke" />
           {live && done.at(-1)?.i === live.i - 1 && <path class="live" d={`M${X(done.at(-1).i)},${Y(done.at(-1).v)} L${X(live.i)},${Y(live.v)}`} vector-effect="non-scaling-stroke" />}
-        </svg>
-        {known.map((p) => (
+        </svg>}
+        {bars ? known.map((p) => (
+          <span key={p.i} class={`tl-wbar${p === live ? ' live' : ''}${ctx.picked && ctx.picked !== days[p.i] ? ' off' : ''}`} style={`left:${X(p.i)}%;height:${100 - Y(p.v)}%;width:${54 / n}%;${ctx.focused ? `--c:${ctx.focused.color}` : ''}`} aria-hidden="true"><b>{show(p.v)}</b></span>
+        )) : known.map((p) => (
           <span key={p.i} class={`tl-wpt${p === live ? ' live' : ''}${p.v < (vals[p.i - 1] ?? -1) && p.v < (vals[p.i + 1] ?? -1) ? ' low' : ''}`} style={`left:${X(p.i)}%;top:${Y(p.v)}%`} aria-hidden="true"><b>{show(p.v)}</b></span>
         ))}
       </div>
@@ -909,89 +912,126 @@ function YearGrid({ days, ctx }) {
   );
 }
 
-// The same window as a line: the number and a usual day (or the top items as lines), marks under it.
-function LineView({ days, items, ctx, evList }) {
+// The same window as a line or bars, on one scale: each day has its own column, so the
+// point, the bar, the marks under it and what you click all line up. A long window is
+// drawn by week as a line and by month as bars. With a breakdown on, a line shows the top
+// few items; bars show their total until one is picked.
+function GraphView({ days, items, ctx, evList, bars = false }) {
   const [hi, setHi] = useState(-1);
   const all = days.filter((d) => d <= ctx.last);
-  const weekly = all.length > 120;
-  const groups = weekly ? Array.from({ length: Math.floor(all.length / 7) }, (_, i) => all.slice(all.length - 7 * (i + 1), all.length - 7 * i)).reverse() : all.map((d) => [d]);
+  const long = all.length > 120;
+  const months = long && bars;
+  const groups = months ? [...new Set(all.map((d) => d.slice(0, 7)))].map((ym) => all.filter((d) => d.startsWith(ym)))
+    : long ? Array.from({ length: Math.floor(all.length / 7) }, (_, i) => all.slice(all.length - 7 * (i + 1), all.length - 7 * i)).reverse()
+    : all.map((d) => [d]);
   const n = groups.length;
   if (ctx.hasMetricPicker && !ctx.focused) return <p class="nx-empty">{ctx.lens === 'page' ? 'Choose a landing page to plot its visits.' : ctx.lens === 'source' ? 'Choose a source to plot its visits.' : ctx.lens === 'query' ? 'Choose a search to plot its clicks.' : 'Choose a metric to plot its values.'}</p>;
   if (n < 2) return <p class="nx-empty">Not enough days in this window yet.</p>;
-  const sum = (g, f) => g.reduce((a, d) => a + (f(d) || 0), 0);
-  let series;
-  if (ctx.L) {
-    const top = ctx.hasMetricPicker && ctx.focused ? [ctx.focused] : items.slice(0, 5);
-    series = top.map((it) => ({ label: ctx.lens === 'page' ? pageName(it.key) : it.label, color: it.color, vals: groups.map((g) => ctx.hasMetricPicker ? metricAmount(g.map((d) => it.byDate.get(d)), it.summary) : sum(g, (d) => it.byDate.get(d))), faded: Boolean(ctx.focused) && ctx.focused.key !== it.key }));
-  } else {
-    series = [{ label: METRICS.find(([k]) => k === ctx.metric)[1], color: 'var(--accent)', vals: groups.map((g) => sum(g, (d) => ctx.map.get(d)?.[ctx.metric])), area: true }];
+  const nameOf = (it) => (ctx.lens === 'page' ? pageName(it.key) : it.label);
+  // The same person on two days counts twice, so people get a usual day instead of a sum.
+  const perDay = !ctx.L && ctx.metric === 'users' && long;
+  const ofGroup = (g, f) => metricAmount(g.map(f), perDay ? 'average' : undefined);
+  const itemVals = (it) => groups.map((g) => (ctx.hasMetricPicker ? metricAmount(g.map((d) => it.byDate.get(d)), it.summary) : ofGroup(g, (d) => it.byDate.get(d) || 0)));
+  const total = (name, field) => ({ label: name, color: 'var(--accent)', vals: groups.map((g) => ofGroup(g, (d) => ctx.map.get(d)?.[field])), area: true });
+  const top = ctx.L && !ctx.focused ? items.slice(0, 5) : [];
+  const series = !ctx.L ? [total(`${METRICS.find(([k]) => k === ctx.metric)[1]}${perDay ? ' on a usual day' : ''}`, ctx.metric)]
+    : ctx.focused ? [{ label: nameOf(ctx.focused), color: ctx.focused.color, vals: itemVals(ctx.focused), area: true }]
+    : bars ? [total(ctx.L.of === 'clicks' ? 'All clicks' : 'All visits', ctx.L.of)]
+    : top.map((it) => ({ label: nameOf(it), color: it.color, vals: itemVals(it) }));
+  if (!series.some((s) => s.vals.some(Number.isFinite))) {
+    return <p class="nx-empty">{ctx.focused?.key === 'ai' ? 'No AI answer checks recorded in this period.' : 'Nothing recorded in this period.'}</p>;
   }
-  if (ctx.focused?.key === 'ai' && !series.some((s) => s.vals.some(Number.isFinite))) {
-    return <p class="nx-empty">No AI answer checks recorded in this period.</p>;
-  }
-  const mx = niceTop(Math.max(1, ...series.flatMap((s) => s.vals)));
-  const W = 600;
-  const H = 200;
-  const X = (i) => (i / (n - 1)) * W;
-  const Y = (v) => H - (v / mx) * H;
-  const path = (vals) => vals.map((v, i) => v == null ? '' : `${i && vals[i - 1] != null ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const money = !ctx.L && MONEY.has(ctx.metric);
+  const steps = scaleOf(Math.max(0, ...series.flatMap((s) => s.vals.filter(Number.isFinite))), { money });
+  const mx = steps.at(-1);
+  const X = (i) => ((i + 0.5) / n) * 100;
+  const Y = (v) => 100 - (v / mx) * 100;
+  const say = (v) => (ctx.L ? metricNumber(v) : ctx.vf(v));
+  const short = (v) => (ctx.L ? kfmt(v) : ctx.vk(v)).replace('.0k', 'k');
+  // Months are often close together, so their bars keep a decimal: 13.9k, not 14k.
+  const onBar = (v) => (!money && !ctx.phone && v >= 10_000 && v < 100_000 ? `${(v / 1000).toFixed(1)}k` : short(v));
+  // Days without a number break the line instead of being drawn over.
+  const runs = (vals) => vals.reduce((out, v, i) => {
+    if (!Number.isFinite(v)) return out;
+    if (i && Number.isFinite(vals[i - 1])) out.at(-1).push([X(i) * 6, Y(v) * 2]);
+    else out.push([[X(i) * 6, Y(v) * 2]]);
+    return out;
+  }, []);
   const gi = (d) => groups.findIndex((g) => g.includes(d));
   const marks = evList.map((e) => ({ ...e, i: gi(e.date) })).filter((e) => e.i >= 0);
   // Icons closer than this would pile up, so near ones share one; hovering names them all.
   const spots = [];
   for (const e of [...marks].sort((a, b) => a.i - b.i)) {
-    const at = (e.i / (n - 1)) * 100;
-    if (spots.length && at - spots.at(-1).at < (ctx.phone ? 6 : 3)) spots.at(-1).all.push(e);
-    else spots.push({ at, all: [e] });
+    if (spots.length && X(e.i) - X(spots.at(-1).i) < (ctx.phone ? 7 : 3.4)) spots.at(-1).all.push(e);
+    else spots.push({ i: e.i, all: [e] });
   }
-  const steps = [0.25, 0.5, 0.75, 1];
-  const ticks = [...new Set(Array.from({ length: Math.min(ctx.phone ? 4 : 7, n) }, (_, i, l = Math.min(ctx.phone ? 4 : 7, n)) => Math.round((i / (l - 1)) * (n - 1))))];
-  // One line on its own says its highest point.
-  const solid = series.filter((x) => !x.dashed);
-  const topAt = solid.length === 1 ? solid[0].vals.reduce((a, v, i) => (v != null && (a < 0 || v > solid[0].vals[a]) ? i : a), -1) : -1;
-  const hx = hi >= 0 ? hi / (n - 1) : 0;
+  const most = months ? n : Math.min(ctx.phone ? 4 : 7, n);
+  const ticks = [...new Set(Array.from({ length: most }, (_, i) => Math.round((i / (most - 1)) * (n - 1))))];
+  const one = series.length === 1 ? series[0] : null;
+  const topAt = one ? one.vals.reduce((a, v, i) => (Number.isFinite(v) && (a < 0 || v > one.vals[a]) ? i : a), -1) : -1;
+  const at = ctx.picked && !long ? gi(ctx.picked) : -1;
+  // Every bar says its number where there's room; otherwise the highest and the picked one do.
+  const roomy = bars && !money && n <= (ctx.phone ? 12 : 31);
+  const named = !one || roomy ? [] : [...new Set([at, topAt])].filter((i) => i >= 0 && one.vals[i] > 0 && (i === at || at < 0 || Math.abs(X(i) - X(at)) > (ctx.phone ? 16 : 8)));
+  const spanName = (g) => (months ? monthName(g[0].slice(0, 7)) : long ? `Week of ${fmtD(g[0], { day: 'numeric', month: 'short' })}` : fmtD(g[0], { weekday: 'short', day: 'numeric', month: 'short' }));
+  const open = (g) => (months ? { z: '', month: g[0].slice(0, 7), day: '' } : long ? { z: '', month: g[0].slice(0, 7), day: g[0] } : { day: g[0] });
+  const soFar = (g) => months && g.at(-1) === ctx.last && addD(ctx.last, 1).startsWith(g[0].slice(0, 7));
+  const inTip = one && bars && top.length ? [...top].map((it) => ({ label: nameOf(it), v: itemVals(it)[hi] })) : [];
+  const near = (i) => (X(i) < 8 ? ' l' : X(i) > 92 ? ' r' : '');
   return (
-    <div class="tl-line">
+    <div class={`tl-line${bars ? ' k-bars' : ''}`}>
       <div class="tl-plot" onMouseLeave={() => setHi(-1)}>
-        {steps.map((f) => <span key={f} class="tl-ylab" style={`top:${((Y(mx * f) / H) * 100).toFixed(1)}%`}>{kfmt(mx * f)}</span>)}
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-          {steps.map((f) => <line key={f} x1="0" x2={W} y1={Y(mx * f)} y2={Y(mx * f)} stroke="var(--border)" stroke-width="1" vector-effect="non-scaling-stroke" />)}
-          {series.map((s) => (
-            <g key={s.label}>
-              {s.area && <path d={`${path(s.vals)} L${W},${H} L0,${H} Z`} fill={s.color} opacity=".1" />}
-              <path d={path(s.vals)} fill="none" stroke={s.color} stroke-width={s.dashed || s.faded ? 1.5 : 2} stroke-dasharray={s.dashed ? '4 4' : undefined} opacity={s.faded ? 0.25 : 1} vector-effect="non-scaling-stroke" />
-              {ctx.focused?.key === 'ai' && s.vals.map((v, i) => v == null ? null : (
-                <circle key={i} cx={X(i)} cy={Y(v)} r="2.5" fill={s.color} />
-              ))}
-            </g>
-          ))}
-          {hi >= 0 && <line x1={X(hi)} x2={X(hi)} y1="0" y2={H} stroke="var(--text-3)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" />}
-        </svg>
-        {hi < 0 && topAt >= 0 && solid[0].vals[topAt] > 0 && <span class={`tl-peak${topAt > n * 0.85 ? ' r' : ''}`} style={`left:${(topAt / (n - 1)) * 100}%;top:${(Y(solid[0].vals[topAt]) / H) * 100}%`}>{ctx.L ? metricNumber(solid[0].vals[topAt]) : ctx.vf(solid[0].vals[topAt])}</span>}
-        {hi >= 0 && series.filter((s) => !s.faded && s.vals[hi] != null).map((s) => <i key={s.label} class="tl-sdot" style={`left:${hx * 100}%;top:${(Y(s.vals[hi]) / H) * 100}%;background:${s.color}`} />)}
+        {steps.map((v) => <span key={v} class="tl-ylab" style={`top:${Y(v)}%`}>{short(v)}</span>)}
+        {steps.map((v) => <i key={v} class={`tl-rule${v ? '' : ' zero'}`} style={`top:${Y(v)}%`} />)}
+        {bars ? (
+          <div class={`tl-bars${n > 14 ? ' many' : ''}`} aria-hidden="true">
+            {one.vals.map((v, i) => (
+              <span key={groups[i][0]} class={`${hi === i || at === i ? 'on' : at >= 0 ? 'off' : ''}${i === topAt ? ' top' : ''}${soFar(groups[i]) ? ' live' : ''}`} style={`--c:${one.color}`}>
+                {v > 0 && <i style={`height:${100 - Y(v)}%`}>{roomy && <b>{onBar(v)}</b>}</i>}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <svg viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true">
+            {one && <defs><linearGradient id="tl-fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style={`stop-color:${one.color};stop-opacity:.2`} /><stop offset="1" style={`stop-color:${one.color};stop-opacity:.02`} /></linearGradient></defs>}
+            {series.map((s) => runs(s.vals).map((run) => (
+              <g key={`${s.label}${run[0][0]}`}>
+                {one && run.length > 1 && <path d={`${curve(run)}L${run.at(-1)[0]} 200L${run[0][0]} 200Z`} fill="url(#tl-fade)" />}
+                <path d={curve(run)} fill="none" stroke={s.color} stroke-width={one ? 2.5 : 2} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+              </g>
+            )))}
+          </svg>
+        )}
+        {/* What happened sits on the line, right above its icon. */}
+        {!bars && !long && one && spots.map((x) => Number.isFinite(one.vals[x.i]) && x.i !== hi && x.i !== at && <i key={x.i} class="tl-evdot" style={`left:${X(x.i)}%;top:${Y(one.vals[x.i])}%;--c:${one.color}`} />)}
+        {hi < 0 && named.map((i) => <span key={i} class={`tl-peak${near(i)}`} style={`left:${X(i)}%;top:${Y(one.vals[i])}%`}>{say(one.vals[i])}</span>)}
+        {!bars && at >= 0 && hi < 0 && series.filter((s) => Number.isFinite(s.vals[at])).map((s) => <i key={s.label} class="tl-sdot" style={`left:${X(at)}%;top:${Y(s.vals[at])}%;background:${s.color}`} />)}
+        {hi >= 0 && !bars && <i class="tl-hair" style={`left:${X(hi)}%`} />}
+        {hi >= 0 && !bars && series.filter((s) => Number.isFinite(s.vals[hi])).map((s) => <i key={s.label} class="tl-sdot" style={`left:${X(hi)}%;top:${Y(s.vals[hi])}%;background:${s.color}`} />)}
         {hi >= 0 && (
-          <div class={`tl-ltip${hx > 0.65 ? ' r' : ''}`} style={`left:${hx * 100}%`}>
-            <b>{weekly ? `Week of ${fmtD(groups[hi][0], { day: 'numeric', month: 'short' })}` : fmtD(groups[hi][0], { weekday: 'short', day: 'numeric', month: 'short' })}</b>
-            {[...series].sort((a, b) => (b.dashed ? -1 : 0) || b.vals[hi] - a.vals[hi]).map((s) => <span key={s.label}><i style={`background:${s.color}`} /><em>{s.label}</em><b>{ctx.L ? metricNumber(s.vals[hi]) : ctx.vf(s.vals[hi])}</b></span>)}
+          <div class={`tl-ltip${X(hi) > 60 ? ' r' : ''}`} style={`left:${X(hi)}%`}>
+            <b>{spanName(groups[hi])}{soFar(groups[hi]) ? ', so far' : ''}</b>
+            {[...series].sort((a, b) => (b.vals[hi] ?? -1) - (a.vals[hi] ?? -1)).map((s) => <span key={s.label}><i style={`background:${s.color}`} /><em>{s.label}</em><b>{say(s.vals[hi])}</b></span>)}
+            {inTip.filter((x) => x.v > 0).sort((a, b) => b.v - a.v).map((x) => <span key={x.label}><em>{x.label}</em><b>{say(x.v)}</b></span>)}
             {marks.filter((e) => e.i === hi).slice(0, 4).map((e, k) => <span key={`e${k}`} class="tl-ltip-ev"><Icon name={KINDS[e.kind][0]} size={11} /><em>{e.label}</em></span>)}
           </div>
         )}
         <div class="tl-cols">
           {groups.map((g, i) => (
-            <button key={g[0]} type="button" class={ctx.picked && g.includes(ctx.picked) ? 'on' : ''} onMouseEnter={() => setHi(i)}
-              aria-label={fmtD(g[0], { day: 'numeric', month: 'short' })} onClick={() => ctx.go(weekly ? { z: '', month: g[0].slice(0, 7), day: g[0] } : { day: g[0] })} />
+            <button key={g[0]} type="button" class={at === i ? 'on' : ''} onMouseEnter={() => setHi(i)} onFocus={() => setHi(i)} onBlur={() => setHi(-1)}
+              aria-label={`${spanName(g)}${one ? `, ${say(one.vals[i])}` : ''}`} onClick={() => ctx.go(open(g))} />
           ))}
         </div>
       </div>
       <div class="tl-marks">
-        {spots.map((x) => <span key={x.at} class={x.all.some((e) => e.kind === 'alert') ? 'bad' : ''} style={`left:${x.at}%`} title={x.all.map((e) => `${fmtD(e.date, { day: 'numeric', month: 'short' })}: ${e.label}`).join('\n')}><Icon name={KINDS[x.all[0].kind][0]} size={13} /></span>)}
+        {spots.map((x) => <span key={x.i} class={`${x.all.some((e) => e.kind === 'alert') ? 'bad' : ''}${hi === x.i || at === x.i ? ' on' : ''}`} style={`left:${X(x.i)}%`} title={x.all.map((e) => `${fmtD(e.date, { day: 'numeric', month: 'short' })}: ${e.label}`).join('\n')}><Icon name={KINDS[x.all[0].kind][0]} size={13} /></span>)}
       </div>
-      <div class="tl-xl">{ticks.map((i) => <span key={i} style={`left:${(i / (n - 1)) * 100}%`}>{fmtD(groups[i][0], { day: 'numeric', month: 'short' })}</span>)}</div>
+      <div class="tl-xl">{ticks.map((i) => <span key={i} class={months ? '' : near(i)} style={`left:${X(i)}%`}>{months ? monthName(groups[i][0].slice(0, 7), true).slice(0, ctx.phone ? 1 : 3) : fmtD(groups[i][0], { day: 'numeric', month: 'short' })}</span>)}</div>
       {ctx.L && (
         <div class="tl-legend">
           {items.slice(0, 5).map((it) => (
             <button key={it.key} type="button" class={`tl-lg${ctx.focused?.key === it.key ? ' on' : ctx.focused ? ' off' : ''}`} onClick={() => ctx.go({ f: ctx.focused?.key === it.key ? '' : it.key })}>
-              <i style={`background:${it.color}`} />{ctx.lens === 'page' ? pageName(it.key) : it.label}
+              {(!bars || ctx.focused) && <i style={`background:${it.color}`} />}{nameOf(it)}
             </button>
           ))}
         </div>
@@ -999,12 +1039,11 @@ function LineView({ days, items, ctx, evList }) {
     </div>
   );
 }
-const niceTop = (v) => { const p = 10 ** Math.floor(Math.log10(v)); return (Math.ceil((v / p) * 2) / 2) * p; };
 
-function ScaleKey({ ctx, asLine, zoom }) {
-  if (asLine && ctx.hasMetricPicker && !ctx.focused) return null;
+function ScaleKey({ ctx, asLine, asBars, zoom }) {
+  if ((asLine || asBars) && ctx.hasMetricPicker && !ctx.focused) return null;
   if (zoom === '7d' && !asLine && (!ctx.hasMetricPicker || ctx.focused)) return <p class="tl-scale">{ctx.phone ? 'Tap' : 'Click'} a day to open it.</p>;
-  if (asLine) return <p class="tl-scale">Click a point to open that day.</p>;
+  if (asLine || asBars) return <p class="tl-scale">{ctx.phone ? 'Tap' : 'Click'} {zoom === 'year' ? (asBars ? 'a month to open it' : 'a week to open it') : 'a day to open it'}.{asBars && ctx.L && !ctx.focused && ` These are all ${ctx.L.of === 'clicks' ? 'clicks' : 'visits'}; pick a ${ctx.L.one} for its own.`}</p>;
   if (ctx.hasMetricPicker) return <p class="tl-scale">{ctx.focused ? <><b>{ctx.focused.label}</b> per day. Darker days have higher values.</> : ctx.lens === 'page' ? 'Choose a landing page to see its daily visits.' : ctx.lens === 'source' ? 'Choose a source to see its daily visits.' : ctx.lens === 'query' ? 'Choose a search to see its daily clicks.' : 'Choose a goal or metric to see its daily values.'}</p>;
   if (ctx.focused) return <p class="tl-scale"><b>{ctx.focused.key}</b>: its {ctx.L.unit || (ctx.L.of === 'clicks' ? 'clicks' : 'visits')} each day; darker is a bigger share. <button type="button" class="todo-link" onClick={() => ctx.go({ f: '' })}>Stop</button></p>;
   if (ctx.L) return <p class="tl-scale">{ctx.L.of ? `Darker days had more ${ctx.L.of === 'clicks' ? 'clicks' : 'visits'}, from every ${ctx.L.one}. ` : ''}A day is named when something starts: a new {ctx.L.one}, or one rising to 2× its usual share.</p>;

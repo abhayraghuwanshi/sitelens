@@ -2,15 +2,15 @@ import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
 
 // A short walk through the Timeline: one tip at a time, pointing at the part it
 // explains. Shown once on a first visit (studio:tour-timeline), and again from
-// "Take the tour" in the View menu (View options on a phone). Steps whose part isn't
+// "Take the tour" in the Marks menu (View options on a phone). Steps whose part isn't
 // on screen (no Add button on a shared site, no side panel on a phone) are skipped.
 const STEPS = [
   { at: '.tl-map', title: 'Every square is a day', body: 'The stronger the colour, the more visits. Icons on a day are things that happened: a deploy, a post, an alert.', phone: 'The stronger the colour, the more visits. Dots on a day are things that happened: a deploy, a post, an alert.' },
   { at: '.tl-map .tl-day:not(.fut):not(.blank):not(.nodata)', title: 'Click a day to open it', body: 'The panel beside the calendar then shows that day: its numbers, where people came from, and what changed.', phone: 'The sheet below then shows that day. Drag it up for more, or swipe sideways for the day before or after.' },
   { at: '.tl-period', title: 'Pick the period', body: 'Last 7 days, a month, or the last 12 months. The arrows step back and forward.' },
   { at: '[data-tour="by"]', title: 'Choose what colours the days', body: 'All traffic, or break it down by landing pages, sources, searches or goals.' },
-  { at: '[data-tour="opts"]', title: 'View options', body: 'Choose what colours the days, draw it as a line, and pick which marks show.' },
-  { at: '[data-tour="marks"]', title: 'View', body: 'Draw the days as a calendar or a line, and turn kinds of marks on or off: deploys, releases, posts, ads, mentions, notes, alerts.' },
+  { at: '[data-tour="opts"]', title: 'View options', body: 'Choose what colours the days, draw it as a line or bars, and pick which marks show.' },
+  { at: '[data-tour="marks"]', title: 'Marks', body: 'Turn kinds of marks on or off: deploys, releases, posts, ads, mentions, notes, alerts.' },
   { at: '.tl-insp', title: 'The whole period at a glance', body: 'With no day picked, this side shows the total, the days that stood out and why, and what else happened.' },
   { at: '[data-tour="add"]', title: 'Add your own', body: 'Note something you did, log a custom event, or set a goal. It shows on its day.' },
 ];

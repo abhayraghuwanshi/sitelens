@@ -65,6 +65,7 @@ import { createFeed, feedRoutes } from './feed.mjs';
 import { setHomeRepo, showsOnHome } from './home-repos.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
 import { createPhoneLens } from './phone-lens.mjs';
+import { createPhoneNews, phoneNewsRoutes } from './phone-news.mjs';
 import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.mjs';
 import { createAnalyst, analystRoutes } from './claude-analyst.mjs';
 import { createCustomMetrics, customMetricRoutes } from './custom-metrics.mjs';
@@ -224,6 +225,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   // Calendar days are local, so the story's "today" is too.
   const phone = createPhone({ calendar, history, engines, store });
   const feed = createFeed({ store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const phoneNews = createPhoneNews({ feed, calendar, store });
   const phoneLens = createPhoneLens({ calendar, store, auth });
   const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
   const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
@@ -302,6 +304,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...calendarRoutes({ calendar, history }),
     ...feedRoutes({ feed }),
     ...phoneRoutes({ phone, lens: phoneLens, analyst }),
+    ...phoneNewsRoutes({ phoneNews }),
     ...storyRoutes({ story, siteOr404 }),
     ...todoRoutes({ todos }),
     ...nextStepRoutes({ story, engines, outcomes, posts, store, siteOr404 }),
@@ -504,6 +507,13 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       }
       const scope = await siteRepoScope(site);
       return { ...githubOverview(githubDb(), range, new Set(scope.repos)), scope };
+    }],
+    // One issue or pull request with its text and comments: ?repo=me/app&number=12
+    ['GET', /^\/api\/github\/item$/, async ({ query }) => {
+      const repo = query.get('repo') || '';
+      const number = Number(query.get('number'));
+      if (!Number.isInteger(number) || number < 1 || !githubOverview(githubDb(), '7d').repos.some((r) => r.name === repo)) throw new ValidationError('That isn’t an issue or pull request in your synced repos.');
+      return github.item(repo, number);
     }],
     // Show a repo on Home as open source, or not.
     ['POST', /^\/api\/github\/home$/, async ({ body }) => setHomeRepo(store, { name: String(body?.name || ''), on: body?.on }, githubOverview(githubDb(), '7d').repos.map((r) => r.name))],

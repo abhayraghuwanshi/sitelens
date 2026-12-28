@@ -4,10 +4,12 @@ import { api } from '../src/api.js';
 import { Ask, AskButton } from './Ask.jsx';
 import { useData, warm } from './data.js';
 import { Goals } from './Goals.jsx';
-import { Badge, Glyph, HUE, ICON, kindOf, Owl, skyOf } from './looks.jsx';
+import { Badge, Glyph, ICON, kindOf, Owl, skyOf } from './looks.jsx';
 import { Line, liveLine } from './Line.jsx';
 import { looksFor, Looked, Posts, Tabs } from './Look.jsx';
 import { Roll, Rows, Slide, useLeaving } from './motion.jsx';
+import { News } from './News.jsx';
+import { Thing } from './Thing.jsx';
 import { usePager } from './pager.js';
 import { ago, gap, say } from './words.js';
 
@@ -33,6 +35,8 @@ export function Phone() {
   const [adding, setAdding] = useState(false);
   const [goaling, setGoaling] = useState(false);
   const [asking, setAsking] = useState(null);
+  const [thing, setThing] = useState(null);
+  const [shown, setShown] = useState(null); // stays while the sheet slides away
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
   const menu = useData(`/phone?${q({ site: view.site })}`);
@@ -46,18 +50,23 @@ export function Phone() {
   // Opens on what matters: your first goal, else visits.
   const metric = numbers.some((n) => n.id === view.metric) ? view.metric
     : (numbers.find((n) => n.id.startsWith('goal:') && !n.quiet) || numbers.find((n) => n.id === 'visits') || numbers[0])?.id || '';
-  const [top, low, ink] = skyOf(metric);
-  const lens = metric === 'live' ? (numbers.find((n) => n.id === 'visits')?.id || metric) : metric;
+  const [top, low, ink] = skyOf(view.tab === 'timeline' ? metric : 'visits');
   useEffect(() => {
-    if (!lens || view.tab !== 'home') return undefined;
-    const id = setTimeout(() => warm(`/phone/timeline?${q({ site: view.site, metric: lens })}`), 900);
+    // The other tab loads early, so changing to it is instant.
+    if (!metric || view.tab === 'settings') return undefined;
+    const next = view.tab === 'timeline' ? `/phone/news?${q({ site: view.site })}`
+      : metric === 'live' ? `/phone/live?${q({ site: view.site })}` : `/phone/number?${q({ site: view.site, metric, range: view.range })}`;
+    const id = setTimeout(() => warm(next), 900);
     return () => clearTimeout(id);
-  }, [lens, view.site, view.tab]);
+  }, [metric, view.range, view.site, view.tab]);
   const panelIs = useLeaving(panel, 180);
   const addIs = useLeaving(adding, 260);
   const goalsIs = useLeaving(goaling, 260);
+  const thingIs = useLeaving(Boolean(thing), 260);
   const askIs = useLeaving(Boolean(asking), 260);
-  const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab }); setPanel(false); };
+  // A row on Home opens its own site's number; going back to Home shows the sites you had there.
+  const open = (to) => { scrollTo(0, 0); set({ tab: 'timeline', ...to, from: view.site }); };
+  const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
   useEffect(() => { document.querySelector('meta[name=theme-color]')?.setAttribute('content', top); }, [top]);
   const site = sites.find((s) => s.id === view.site);
 
@@ -66,17 +75,17 @@ export function Phone() {
       <div class="sky" />
       {view.tab === 'settings' ? <Settings />
         : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
-        : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
-          : view.tab === 'home' ? <Home site={view.site} metric={metric} range={view.range} numbers={numbers} pick={(id) => set({ metric: id })} ask={setAsking} />
-            : <Timeline site={view.site} metric={lens} name={numbers.find((n) => n.id === lens)?.name} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />}
+        : view.tab === 'home' && sites.length ? <News site={view.site} sites={sites} open={open} show={(t) => { setShown(t); setThing(t); }} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
+          : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
+            : <Timeline site={view.site} metric={metric} range={view.range} numbers={numbers} pick={(id) => set({ metric: id })} ask={setAsking} />}
       {panel && <button type="button" class="scrim" aria-label="Close" onClick={() => setPanel(false)} />}
       {panelIs && (
         <div class={`panel panel-${panelIs}`} role="group" aria-label="Sites, dates and settings">
           <div class="strip">
             <Slide on={`${view.site}${sites.length}`} />
-            {[{ id: 'all', name: 'All sites' }, ...sites].map((s) => <button type="button" key={s.id} class="site" aria-pressed={view.site === s.id} onClick={() => set({ site: s.id })}>{s.name}</button>)}
+            {[{ id: 'all', name: 'All sites' }, ...sites].map((s) => <button type="button" key={s.id} class="site" aria-pressed={view.site === s.id} onClick={() => set({ site: s.id, from: '' })}>{s.name}</button>)}
           </div>
-          {view.tab === 'home' && metric !== 'live' && (
+          {view.tab === 'timeline' && metric !== 'live' && (
             <div class="ranges"><Slide on={view.range} />{RANGES.map(([id, label]) => <button type="button" key={id} aria-pressed={view.range === id} onClick={() => set({ range: id })}>{label}</button>)}</div>
           )}
           <div class="panel-end">
@@ -94,28 +103,31 @@ export function Phone() {
         {view.tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates, or open settings`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>}
       </nav>
       {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
-      {goalsIs && <Goals is={goalsIs} sites={sites} site={site} close={() => setGoaling(false)} saved={menu.retry} />}
+      {thingIs && <Thing is={thingIs} thing={shown} graph={(to) => { setThing(null); open(to); }} close={() => setThing(null)}
+        goals={CAN_SET && shown.it.site ? () => { setThing(null); setGoaling({ id: shown.it.site, name: shown.it.name }); } : null} />}
+      {goalsIs && <Goals is={goalsIs} sites={sites} site={goaling?.id ? goaling : site} close={() => setGoaling(false)} saved={menu.retry} />}
       {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
     </div>
   );
 }
 
-function Names({ numbers, metric, pick }) {
+export function Names({ numbers, metric, pick, label = 'Numbers' }) {
   const row = useRef(null);
   useEffect(() => {
     const b = row.current?.querySelector('[aria-pressed=true]');
     if (b) row.current.scrollTo({ left: b.offsetLeft - 90, behavior: 'smooth' });
   }, [metric, numbers.length]);
   return (
-    <div class="names" ref={row} role="group" aria-label="Numbers">
+    <div class="names" ref={row} role="group" aria-label={label}>
       <Slide on={`${metric}${numbers.length}`} />
       {numbers.map((n) => <button type="button" key={n.id} aria-pressed={n.id === metric} onClick={() => pick(n.id)}>{n.id === 'live' && <i class="pulse" />}{n.name}</button>)}
     </div>
   );
 }
 
-// Home is one number and its line. Whatever you pick, they change in place.
-function Home({ site, metric, range, numbers, pick, ask }) {
+// The Timeline is one number and its line, why it changed, and what you did around it.
+// Whatever you pick, they change in place.
+function Timeline({ site, metric, range, numbers, pick, ask }) {
   const pathOf = (id) => (id === 'live' ? `/phone/live?${q({ site })}` : `/phone/number?${q({ site, metric: id, range })}`);
   const path = pathOf(metric);
   const got = useData(path, { every: metric === 'live' ? LIVE_EVERY : 0 });
@@ -158,7 +170,7 @@ function Home({ site, metric, range, numbers, pick, ask }) {
             <AskButton onClick={() => ask({ kind: data.metric || 'live', about: `${name || 'Live'}: ${say(data.value, data)} ${unit}. ${live ? '' : data.sentence.text}${data.days ? ` (${data.days.from} to ${data.days.to})` : ''}` })} />
           </div>
           <div class="fill">
-            {live ? <LiveMore data={data} /> : on === 'why' ? <Reasons data={data} /> : on === 'posts' ? <><Behind {...data} /><Posts data={data} /></>
+            {live ? <LiveMore data={data} /> : on === 'why' ? <><Reasons data={data} /><Did site={data.site} metric={data.metric} name={name} />{data.errors.length > 0 && <p class="note">{[...new Set(data.errors)].join(', ')} didn’t answer, so this may be low.</p>}</> : on === 'posts' ? <><Behind {...data} /><Posts data={data} /></>
               : <><Behind {...data} /><Looked site={data.site} metric={data.metric} by={on} days={data.days} /></>}
           </div>
         </section>
@@ -196,21 +208,14 @@ function Reasons({ data }) {
   return (
     <>
       <Behind {...data} />
-      {data.changes.length > 0 ? (
+      {data.changes.length > 0 && (
         <>
-          <h2>{'What changed'}</h2>
+          <h2>What changed</h2>
           <Rows items={data.changes} id={(c) => c.name} row={(c) => (
             <><Badge kind={c.place} /><span class="grow"><span class="one">{c.query ? `“${c.name}”` : c.name}</span>{c.hint && <small class="one">You posted there: {c.hint}</small>}</span><b class={c.place === 'rest' ? 'plain' : c.by > 0 ? 'good' : 'bad'}>{gap(c.by)}</b></>
           )} />
         </>
-      ) : data.around.length > 0 ? (
-        <>
-          <h2>What you did around then</h2>
-          <p class="note">We can’t tell which of these made a difference.</p>
-          <Rows items={data.around} id={(e, i) => `${e.title}${e.date}${i}`} row={(e) => <><Badge kind={kindOf(e)} /><span class="grow one">{e.title}</span><small>{e.when}</small></>} />
-        </>
-      ) : <p class="quiet">Nothing stood out.</p>}
-      {data.errors.length > 0 && <p class="note">{[...new Set(data.errors)].join(', ')} didn’t answer, so this may be low.</p>}
+      )}
     </>
   );
 }
@@ -236,38 +241,29 @@ function LiveMore({ data }) {
   );
 }
 
-function Timeline({ site, metric, name, add, ask, fresh }) {
-  const { data, error, waiting, retry } = useData(`/phone/timeline?${q({ site, metric })}`);
-  const [day, setDay] = useState(null);
-  useEffect(() => { if (fresh) retry(); }, [fresh]);
-  if (error) return <Trouble error={error} retry={retry} />;
-  if (!data) return <main class="home time"><div class="wait wait-short" role="status" aria-label="Loading" /><section class="sheet" /></main>;
-  const top = Math.max(1, ...data.days.map((d) => d.v));
-  const on = day === null ? null : data.days[day];
-  const unit = data.unit[1] || lower(name);
-  const pickDay = (e) => { const r = e.currentTarget.getBoundingClientRect(); setDay(Math.max(0, Math.min(data.days.length - 1, Math.floor(((e.clientX - r.left) / r.width) * data.days.length)))); };
+// What you put out in the last 3 months, and what this number did after each.
+const FIRST = 6;
+function Did({ site, metric, name }) {
+  const { data, error, waiting } = useData(`/phone/timeline?${q({ site, metric })}`);
+  const [all, setAll] = useState(false);
+  const items = data && !waiting ? data.items : [];
   const groups = [];
-  for (const i of data.items) { if (groups.at(-1)?.month !== i.month) groups.push({ month: i.month, items: [] }); groups.at(-1).items.push(i); }
+  for (const i of all ? items : items.slice(0, FIRST)) { if (groups.at(-1)?.month !== i.month) groups.push({ month: i.month, items: [] }); groups.at(-1).items.push(i); }
   return (
-    <main class={`home time${waiting ? ' now-wait' : ''}`}>
-      <Hero value={on ? on.v : data.value} show={say(on ? on.v : data.value, data)} touched={day !== null} unit={unit} text={on ? on.say : 'In the last 4 weeks'} tone="plain" />
-      <div class="days" onPointerDown={pickDay} onPointerMove={(e) => e.buttons && pickDay(e)} onPointerUp={() => setDay(null)} onPointerLeave={() => setDay(null)} onPointerCancel={() => setDay(null)}>
-        {data.days.map((d, i) => <span key={d.date} class={day === i ? 'on' : ''}><i style={{ height: `${Math.max(3, (d.v / top) * 60)}px` }} /><em>{d.dots.map((k) => <b key={k} style={{ background: HUE[k] || HUE.other }} />)}</em></span>)}
-      </div>
-      <div class="ends"><span>{data.days[0].say}</span><span>Today</span></div>
-      <section class="sheet"><div class="fill">
-        <Behind {...data} />
-        <header><h2>What you did lately</h2><span class="acts"><AskButton onClick={() => ask({ kind: 'timeline', about: `The Timeline: what they posted and released in the last 3 months, next to ${name}.` })} /><button type="button" class="round" aria-label="Add something you did" onClick={add}><Glyph d={ICON.plus} size={20} /></button></span></header>
-        <p class="note">{name} over 2 days, against usual</p>
-        {!data.items.length && <p class="quiet">Nothing yet. Add a post with the plus, or connect GitHub on your computer to see releases here.</p>}
-        {groups.map((g, i) => (
-          <div key={g.month}>
-            {i > 0 && <h3>{g.month}</h3>}
-            <Rows className="two" items={g.items} id={(e) => e.id} row={(e) => <><Badge kind={kindOf(e)} /><span class="grow"><span class="one">{e.title}</span><small class="one">{e.when}{e.url ? `, ${new URL(e.url).hostname.replace(/^www\./, '')}` : ''}</small></span><b class={e.effect.tone}>{e.effect.text}</b></>} />
-          </div>
-        ))}
-      </div></section>
-    </main>
+    <div class="did">
+      <h2>What you did lately</h2>
+      {error ? <p class="quiet">Couldn’t load what you did.</p>
+        : !data || waiting ? <p class="quiet" role="status">Loading</p>
+        : !items.length ? <p class="quiet">Nothing yet. Add a post with the plus on Home, or connect GitHub on your computer to see releases here.</p>
+        : <p class="note">{name} over 2 days, against usual</p>}
+      {groups.map((g, i) => (
+        <div key={g.month}>
+          {i > 0 && <h3>{g.month}</h3>}
+          <Rows className="two" items={g.items} id={(e) => e.id} row={(e) => <><Badge kind={kindOf(e)} /><span class="grow"><span class="one">{e.title}</span><small class="one">{e.when}{e.url ? `, ${new URL(e.url).hostname.replace(/^www\./, '')}` : ''}</small></span><b class={e.effect.tone}>{e.effect.text}</b></>} />
+        </div>
+      ))}
+      {items.length > FIRST && !all && <button type="button" class="more" onClick={() => setAll(true)}>Show {items.length - FIRST} more</button>}
+    </div>
   );
 }
 

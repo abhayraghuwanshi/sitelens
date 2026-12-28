@@ -114,13 +114,12 @@ export function viewsFor(site) {
   return VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.allOnly && site) && !(v.key === 'jobs' && site?.shared));
 }
 
-// Phone: Timeline and Inbox are the primary tabs.
-export const PHONE_TABS = ['timeline', 'inbox'];
+// Phone: the bar at the bottom, then More for the rest. Home is every site's, so it's there inside a site too.
+export const PHONE_TABS = ['story', 'timeline', 'inbox'];
 export const MORE_VIEWS = [
-  { key: 'story', icon: 'grid', label: 'Home', fact: 'Every site, and what’s waiting', allOnly: true },
   { key: 'jobs', icon: 'database', label: 'Jobs', fact: 'Fetch data for Timeline' },
   { key: 'journeys', icon: 'route', label: 'Journeys', fact: 'What people do once here', warehouse: true },
-  { key: 'github', icon: 'github', label: 'GitHub', fact: 'Stars, traffic and pull requests', section: true },
+  { key: 'github', icon: 'github', label: 'GitHub', fact: 'Stars, traffic, issues and pull requests', section: true },
   { key: 'extensions', icon: 'puzzle', label: 'Extension', fact: 'Installs, users and rating', section: true },
   { key: 'hosting', icon: 'cloud', label: 'Hosting', fact: 'Deploys and what your host counted', section: true },
 ];

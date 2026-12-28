@@ -126,7 +126,17 @@ function loadPulls(db) {
 const latestPulls = (pulls, names) => pulls.filter((p) => !names || names.has(p.repo)).slice(0, 10)
   .map((p) => ({ repo: p.repo, number: p.number, title: p.title, author: p.author, state: p.state, created: p.created_at }));
 
-function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls = loadPulls(db)) {
+// Issues, open ones first, then newest. A database from before they were synced has none.
+function loadIssues(db) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'issues'").get()) return [];
+  return db.prepare(`SELECT i.*, r.name AS repo FROM issues i JOIN repos r ON r.id = i.repo_id
+    WHERE r.hidden = 0 ORDER BY i.state = 'open' DESC, i.created_at DESC`).all();
+}
+const listIssues = (issues, names) => issues.filter((x) => !names || names.has(x.repo)).slice(0, 30)
+  .map((x) => ({ repo: x.repo, number: x.number, title: x.title, author: x.author, state: x.state, reason: x.reason, labels: JSON.parse(x.labels), comments: x.comments, created: x.created_at }));
+
+function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls = loadPulls(db), allIssues = loadIssues(db)) {
+  const meta = readMeta(db);
   const known = db.prepare('PRAGMA table_info(repos)').all().some((c) => c.name === 'private');
   const repos = db
     .prepare(`SELECT id, name, description, archived, fork, ${known ? 'private' : 'NULL AS private'} FROM repos WHERE hidden = 0 ORDER BY name`)
@@ -161,6 +171,7 @@ function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls 
     const stars = carry(rows, 'stars', range);
     const forks = carry(rows, 'forks', range);
     const own = allPulls.filter((p) => p.repo_id === repo.id);
+    const ownIssues = allIssues.filter((x) => x.repo_id === repo.id);
     const within = (at) => Boolean(at) && day(at) >= range.start && day(at) <= range.end;
     const downloadHistory = downloadDeltas(releases.get(repo.id) || [], range);
     const downloads = downloadHistory.map((value) => value ?? 0);
@@ -172,6 +183,7 @@ function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls 
       downloads,
       stars: stars.series,
       pulls: range.dates.map((d) => own.filter((p) => day(p.created_at) === d).length),
+      issues: range.dates.map((d) => ownIssues.filter((x) => day(x.created_at) === d).length),
     };
     const sum = (list) => list.reduce((a, b) => a + b, 0);
     return {
@@ -190,6 +202,11 @@ function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls 
       pulls: sum(series.pulls),
       pullsMerged: own.filter((p) => within(p.merged_at)).length,
       pullsOpen: own.filter((p) => p.state === 'open').length,
+      issues: sum(series.issues),
+      issuesClosed: ownIssues.filter((x) => within(x.closed_at)).length,
+      issuesOpen: ownIssues.filter((x) => x.state === 'open').length,
+      // '' until the first sync that asks for issues.
+      issuesRead: { '': '', blocked: 'blocked' }[meta[`issues:${repo.id}`] || ''] ?? 'yes',
       downloads: sum(downloads),
       ...(includeHistory ? { downloadHistory, firstStarSnapshot: rows.find((row) => row.stars > 0)?.date.slice(0, 10) || null } : {}),
       downloadsTotal: totalDownloads.get(repo.id) || 0,
@@ -204,9 +221,10 @@ export function githubOverview(path, rangeKey, names = null) {
   const range = historyRange(rangeKey);
   return withDb(path, (db) => {
     const pulls = loadPulls(db);
-    const repos = loadAll(db, range, names, false, pulls);
-    const totals = { views: 0, uniques: 0, clones: 0, downloads: 0, downloadsTotal: 0, stars: 0, starsGained: 0, forks: 0, pulls: 0, pullsMerged: 0, pullsOpen: 0 };
-    const series = { views: range.dates.map(() => 0), clones: range.dates.map(() => 0), downloads: range.dates.map(() => 0), stars: range.dates.map(() => 0), pulls: range.dates.map(() => 0) };
+    const issues = loadIssues(db);
+    const repos = loadAll(db, range, names, false, pulls, issues);
+    const totals = { views: 0, uniques: 0, clones: 0, downloads: 0, downloadsTotal: 0, stars: 0, starsGained: 0, forks: 0, pulls: 0, pullsMerged: 0, pullsOpen: 0, issues: 0, issuesClosed: 0, issuesOpen: 0 };
+    const series = { views: range.dates.map(() => 0), clones: range.dates.map(() => 0), downloads: range.dates.map(() => 0), stars: range.dates.map(() => 0), pulls: range.dates.map(() => 0), issues: range.dates.map(() => 0) };
     for (const r of repos) {
       for (const key of Object.keys(totals)) totals[key] += r[key];
       for (const key of Object.keys(series)) r.series[key].forEach((v, i) => (series[key][i] += v));
@@ -219,6 +237,8 @@ export function githubOverview(path, rangeKey, names = null) {
       totals,
       series,
       pulls: latestPulls(pulls, names),
+      issues: listIssues(issues, names),
+      issuesBlocked: repos.filter((r) => r.issuesRead === 'blocked' && !r.archived).map((r) => r.name),
       lastSync: lastSync ? day(lastSync) : '',
       historyStart: coverage || range.start,
       repos: repos.map(({ series: s, ...rest }) => ({ ...rest, spark: s.views })),
@@ -230,7 +250,8 @@ export function githubRepo(path, name, rangeKey) {
   const range = historyRange(rangeKey);
   return withDb(path, (db) => {
     const pulls = loadPulls(db);
-    const [repo] = loadAll(db, range, name, false, pulls);
+    const issues = loadIssues(db);
+    const [repo] = loadAll(db, range, name, false, pulls, issues);
     if (!repo) throw new SourceError(`ghstats has no visible repo named ${name}.`, { kind: 'notfound' });
     const popular = (table, col, extra = '') =>
       db
@@ -262,6 +283,7 @@ export function githubRepo(path, name, rangeKey) {
       range,
       repo,
       pulls: latestPulls(pulls, new Set([name])),
+      issues: listIssues(issues, new Set([name])),
       referrers: popular('repo_referrers', 't.referrer'),
       paths: popular('repo_popular_paths', 't.path', ', MAX(t.title) AS title'),
       releases,
@@ -297,4 +319,11 @@ export function githubPulls(path, from, to) {
   return withDb(path, (db) => loadPulls(db)
     .filter((p) => day(p.created_at) >= from && day(p.created_at) <= to)
     .map((p) => ({ repo: p.repo, number: p.number, title: p.title, author: p.author || '', state: p.merged_at ? 'merged' : p.state, date: day(p.created_at) })));
+}
+
+// Issues raised between two days, with who raised them.
+export function githubIssues(path, from, to) {
+  return withDb(path, (db) => loadIssues(db)
+    .filter((x) => day(x.created_at) >= from && day(x.created_at) <= to)
+    .map((x) => ({ repo: x.repo, number: x.number, title: x.title, author: x.author, state: x.state, date: day(x.created_at) })));
 }

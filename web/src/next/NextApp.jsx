@@ -167,7 +167,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
           <View {...props} range={range} params={params} />
         </Page>
       );
-    } else body = <Page title={view[0].toUpperCase() + view.slice(1)} back={route.params.get('repo') ? null : backFrom({ href: '#/', label: 'Home' })}><View {...props} range={route.params.get('range') || '28d'} /></Page>;
+    } else body = <Page title={view === 'github' ? 'GitHub' : view[0].toUpperCase() + view.slice(1)} back={route.params.get('repo') ? null : backFrom({ href: '#/', label: 'Home' })}><View {...props} range={route.params.get('range') || '28d'} /></Page>;
   } else body = <ErrorState error={{ message: 'There’s nothing at this address.' }} />;
 
   // Inside an existing site's settings: its config file (goals, funnels, search, alerts).
@@ -199,7 +199,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const scopeBtn = (phone) => (
     <button type="button" class="nx-scope" onClick={() => toggle('scopes')} aria-expanded={pop === 'scopes'} aria-haspopup="true">
       {phone && <Logo size={24} title="" />}
-      <span class="nx-who"><b>{site ? site.label : 'All sites'}</b>{phone && <small>{site ? (site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host || site.id) : `${sites.length} site${sites.length === 1 ? '' : 's'}`}</small>}</span>
+      <span class="nx-who"><b>{site ? site.label : 'All sites'}</b>{phone && (site || view !== 'story') && <small>{site ? (site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host || site.id) : `${sites.length} site${sites.length === 1 ? '' : 's'}`}</small>}</span>
       <Icon name={phone ? 'updown' : 'chevron'} size={phone ? 15 : 13} />
     </button>
   );
@@ -258,7 +258,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         <span class="nx-mlive-go">See who →</span>
       </a>
       <div class="nx-mtiles">
-        {MORE_VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.allOnly && site) && !(v.key === 'jobs' && site?.shared)).map((v) => (
+        {MORE_VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.key === 'jobs' && site?.shared)).map((v) => (
           <a key={v.key} class={`nx-mtile${view === v.key ? ' on' : ''}`} href={linkFor(v.key)}>
             <span class="nx-mti"><Icon name={v.icon} size={18} /></span><b>{v.label}</b><small>{v.fact}</small>
           </a>
@@ -272,7 +272,6 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   );
 
   const inMore = MORE_KEYS.has(view) || Boolean(SECTIONS[view]);
-  const moreView = MORE_VIEWS.find((v) => v.key === view) || (view === 'live' ? { icon: 'pulse', label: 'Live' } : view === 'raw' ? { icon: 'layers', label: 'Raw data' } : view === 'account' ? { icon: 'settings', label: 'Account' } : null);
   const inboxN = waiting(site?.id);
   const homeN = waiting();
   const showTimelineToolbar = view === 'timeline' && (scope === 'all' || site);
@@ -346,18 +345,19 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
 
       <nav class="nx-tabbar" aria-label="Views">
         {PHONE_TABS.map((k) => {
-          const v = views.find((x) => x.key === k);
+          const v = VIEWS.find((x) => x.key === k);
+          const on = view === k;
           return (
-            <a key={k} href={linkFor(k)} class={view === k ? 'on' : undefined} aria-current={view === k ? 'page' : undefined}>
-              <Icon name={v.icon} size={21} />
-              {k === 'inbox' && inboxN ? <span class="nx-badge">{inboxN}</span> : null}
+            <a key={k} href={k === 'story' ? '#/' : linkFor(k)} class={on ? 'on' : undefined} aria-current={on ? 'page' : undefined}
+              aria-label={k === 'inbox' && inboxN ? `${v.label}, ${inboxN} waiting` : undefined} onClick={() => on && scrollTo({ top: 0, behavior: 'smooth' })}>
+              <span class="nx-tab-i"><Icon name={v.icon} size={21} />{k === 'inbox' && inboxN ? <span class="nx-badge">{inboxN}</span> : null}</span>
               <span>{v.label}</span>
             </a>
           );
         })}
         <button type="button" class={inMore || pop === 'more' ? 'on' : undefined} onClick={() => toggle('more')} aria-expanded={pop === 'more'}>
-          <Icon name={inMore && moreView && pop !== 'more' ? moreView.icon : 'more'} size={21} />
-          <span>{inMore && moreView && pop !== 'more' ? moreView.label : 'More'}</span>
+          <span class="nx-tab-i"><Icon name="more" size={21} /></span>
+          <span>More</span>
         </button>
       </nav>
 

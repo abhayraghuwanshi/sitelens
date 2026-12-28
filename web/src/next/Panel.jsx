@@ -7,6 +7,7 @@ import { Icon } from '../components/icons.jsx';
 import { useTodos } from '../components/Todos.jsx';
 import { PageTimeline } from './PageTimeline.jsx';
 import { TodoBody } from './Inbox.jsx';
+import { GitHubItem, ghOf } from './GitHubItem.jsx';
 import { DocBody, docOf } from '../docs/docs.jsx';
 
 // One side panel for the whole app (docs/redesign/prototype.html → places and one panel).
@@ -16,8 +17,8 @@ import { DocBody, docOf } from '../docs/docs.jsx';
 // "Open ↗" is the only deliberate jump to the item's full place. On phones it's a sheet.
 // The trail lives in the address (?panel=day:2026-11-15,page:%2Fblog%2Fx,todo:todo-ab12),
 // so it can be linked and Back walks it; a sidebar link has no ?panel, so it clears it.
-const KINDS = new Set(['day', 'page', 'todo', 'doc']);
-const KIND_LABEL = { day: 'Day', page: 'Page', todo: 'To-do', doc: 'Guide' };
+const KINDS = new Set(['day', 'page', 'todo', 'doc', 'gh']);
+const KIND_LABEL = { day: 'Day', page: 'Page', todo: 'To-do', doc: 'Guide', gh: 'GitHub' };
 const fmtD = (d, o = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
 const fmt = (v) => Math.round(v || 0).toLocaleString('en-US');
 
@@ -74,13 +75,14 @@ export function SidePanel({ site, sites, params }) {
 
   const scope = site?.id || 'all';
   const todoOf = (id) => (todos.data?.todos || []).find((t) => t.id === id);
-  const label = (x) => (x.kind === 'doc' ? docOf(x.key)?.title || 'Guide' : x.kind === 'day' ? fmtD(x.key) : x.kind === 'page' ? x.key : todoOf(x.key)?.title || 'To-do');
-  const full = top.kind === 'doc' ? `#/docs?d=${top.key}` : top.kind === 'day' ? (site ? `#/site/${site.id}/timeline?day=${top.key}&month=${top.key.slice(0, 7)}` : `#/timeline?day=${top.key}&month=${top.key.slice(0, 7)}`)
+  const label = (x) => (x.kind === 'gh' ? ghOf(x.key)?.name || 'GitHub' : x.kind === 'doc' ? docOf(x.key)?.title || 'Guide' : x.kind === 'day' ? fmtD(x.key) : x.kind === 'page' ? x.key : todoOf(x.key)?.title || 'To-do');
+  const full = top.kind === 'gh' ? '' : top.kind === 'doc' ? `#/docs?d=${top.key}` : top.kind === 'day' ? (site ? `#/site/${site.id}/timeline?day=${top.key}&month=${top.key.slice(0, 7)}` : `#/timeline?day=${top.key}&month=${top.key.slice(0, 7)}`)
     : top.kind === 'page' ? (site ? `#/site/${site.id}/pages?article=${encodeURIComponent(top.key)}` : '')
     : `#/${todoOf(top.key)?.site ? `site/${todoOf(top.key).site}/` : ''}inbox?tab=todos&open=${top.key}`;
 
   let body;
   if (top.kind === 'doc') body = docOf(top.key) ? <DocBody doc={docOf(top.key)} /> : <p class="muted">That guide isn’t there any more.</p>;
+  else if (top.kind === 'gh') body = <GitHubItem key={top.key} id={top.key} />;
   else if (top.kind === 'day') body = <DayBody scope={scope} site={site} date={top.key} />;
   else if (top.kind === 'page') body = site ? <PageTimeline key={top.key} site={site} path={top.key} /> : <p class="muted">Pick a site to open its pages.</p>;
   else {

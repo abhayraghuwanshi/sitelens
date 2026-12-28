@@ -8,7 +8,7 @@
 //   note     your notes, ads you started, other alerts
 // Beside it: each product with its main result, and the open-source repos you show on Home.
 // A repo that is neither a product's nor shown on Home stays out of the feed.
-import { githubPulls, githubRepoSeries, githubStatus } from './github.mjs';
+import { githubIssues, githubPulls, githubRepoSeries, githubStatus } from './github.mjs';
 import { showsOnHome } from './home-repos.mjs';
 
 const DAY = 86_400_000;
@@ -19,7 +19,7 @@ const sum = (list) => list.reduce((a, b) => a + b, 0);
 const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const shortRepo = (name) => name.split('/').pop();
 
-const ORDER = ['change', 'result', 'ship', 'pull', 'talk', 'note'];
+const ORDER = ['change', 'result', 'issue', 'ship', 'pull', 'talk', 'note'];
 const EVENT_KIND = { deploy: 'ship', release: 'ship', extension: 'ship', post: 'talk', mention: 'talk' };
 const CHANGE_RULES = new Set(['traffic', 'search', 'installs', 'goals']);
 const WORK = new Set(['deploys', 'pulls']);
@@ -48,7 +48,7 @@ export function readChange(alert, series = null) {
 //   events, alerts: calendar.events; results: [{ date, product, label, value }]
 //   seriesOf(product key, 'Visits') → Map(date → value) as recorded now, or null
 //   ownerOf({ type, id }) → { key, label, … } the product something belongs to, or null
-export function buildFeed({ events = [], alerts = [], pulls = [], results = [], seriesOf = () => null, ownerOf }) {
+export function buildFeed({ events = [], alerts = [], pulls = [], issues = [], results = [], seriesOf = () => null, ownerOf }) {
   const groups = new Map();
   const put = (date, kind, product, entry) => {
     if (!product) return; // a repo you don't follow here
@@ -61,7 +61,8 @@ export function buildFeed({ events = [], alerts = [], pulls = [], results = [], 
     const [type, ...rest] = String(e.scope || '').split(':');
     put(e.date, EVENT_KIND[e.kind] || 'note', ownerOf({ type, id: rest.join(':') }), { type: e.kind, text: e.label, url: e.url || '' });
   }
-  for (const p of pulls) put(p.date, 'pull', ownerOf({ type: 'repo', id: p.repo }), { text: p.title, number: p.number, by: p.author, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}` });
+  for (const p of pulls) put(p.date, 'pull', ownerOf({ type: 'repo', id: p.repo }), { text: p.title, repo: p.repo, number: p.number, by: p.author, state: p.state });
+  for (const x of issues) put(x.date, 'issue', ownerOf({ type: 'repo', id: x.repo }), { text: x.title, repo: x.repo, number: x.number, by: x.author, state: x.state });
   for (const a of alerts) {
     if (a.rule === 'mentions' || a.rule === 'stars') continue; // already here as a mention, or as new stars
     const product = ownerOf(a.subject || {});
@@ -138,9 +139,10 @@ export function createFeed({ store, products, extensions, calendar, outcomes, gi
       return ext ? { key: `ext:${id}`, label: ext.title || ext.label || id, site: '', host: '' } : { key: 'all', label: 'All products', site: '', host: '' };
     };
 
-    const [happened, pulls, perSite, perProduct, perRepo] = await Promise.all([
+    const [happened, pulls, issues, perSite, perProduct, perRepo] = await Promise.all([
       calendar.events({ from, to, site: 'all' }).catch(failed('Events')),
       path ? Promise.resolve().then(() => githubPulls(path, from, to)).catch(failed('GitHub')) : [],
+      path ? Promise.resolve().then(() => githubIssues(path, from, to)).catch(failed('GitHub')) : [],
       // Each product's own full numbers; for the feed, what two of them share is told once.
       Promise.all(sites.map(async (s) => {
         const none = { goals: [], rows: [] };
@@ -175,14 +177,17 @@ export function createFeed({ store, products, extensions, calendar, outcomes, gi
         if (known.length) series.set(`site:${s.id}:${what}`, new Map(known.map((d) => [d.date, d[field]])));
       }
     }));
+    // "2 new open issues" says less than the issues themselves, once those can be read.
+    const read = new Set(repos.filter((r) => r.issuesRead === 'yes').map((r) => r.name));
+    const alerts = (happened?.alerts || []).filter((a) => a.rule !== 'issues' || !read.has(a.subject?.id));
     return {
       today: to,
-      items: buildFeed({ seriesOf: (key, what) => series.get(`${key}:${what}`) || null, events: happened?.events, alerts: happened?.alerts, pulls: pulls || [], results, ownerOf }),
+      items: buildFeed({ seriesOf: (key, what) => series.get(`${key}:${what}`) || null, events: happened?.events, alerts, pulls: pulls || [], issues: issues || [], results, ownerOf }),
       products: all.map(({ card, own }) => ({ ...card, result: mainResult({ goals: own.goals, rows: own.rows.filter((r) => r.date <= last) }, split) })),
       github: repos.length > 0,
       openSource: openSource
         .sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name))
-        .map((r) => ({ name: r.name, short: shortRepo(r.name), description: r.description, stars: r.stars, starsGained: r.starsGained, downloads: r.downloads, pullsOpen: r.pullsOpen })),
+        .map((r) => ({ name: r.name, short: shortRepo(r.name), description: r.description, stars: r.stars, starsGained: r.starsGained, downloads: r.downloads, pullsOpen: r.pullsOpen, issuesOpen: r.issuesOpen })),
       errors,
     };
   }

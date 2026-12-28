@@ -56,6 +56,12 @@ CREATE TABLE IF NOT EXISTS pulls (
   state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT, merged_at TEXT,
   PRIMARY KEY (repo_id, number)
 );
+CREATE TABLE IF NOT EXISTS issues (
+  repo_id INTEGER NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', labels TEXT NOT NULL DEFAULT '[]', comments INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT,
+  PRIMARY KEY (repo_id, number)
+);
 CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT);
 `;
 
@@ -69,6 +75,19 @@ export function openWritable(path) {
   // Databases from before Home listed open-source repos: unknown until the next sync.
   if (!db.prepare('PRAGMA table_info(repos)').all().some((c) => c.name === 'private')) db.exec('ALTER TABLE repos ADD COLUMN private BOOLEAN DEFAULT NULL');
   return db;
+}
+
+const labelNames = (labels) => (labels || []).map((l) => (typeof l === 'string' ? l : l.name)).filter(Boolean);
+
+// GitHub text for the app's own Markdown view: no HTML comments, and images as links,
+// so opening an issue a stranger wrote loads nothing from their server.
+export function readable(body) {
+  return String(body || '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<img\b[^>]*?\bsrc=["']([^"']+)["'][^>]*>/gi, '[Image]($1)')
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt, url) => `[${alt && !/^image$/i.test(alt) ? `Image: ${alt}` : 'Image'}](${url})`)
+    .replace(/<\/?(?:details|summary|br|p|div|sub|sup|kbd)\b[^>]*>/gi, ' ')
+    .trim();
 }
 
 const todayKey = (now = Date.now()) => `${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`;
@@ -145,15 +164,57 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
     return out;
   }
 
+  // Issues changed since the last sync, oldest change first. GitHub lists pull requests here
+  // too; they have their own table. `sync_meta` keeps how far each repo got, or 'blocked'
+  // when the token isn't allowed to read its issues.
+  async function changedIssues(db, repo, token) {
+    if (repo.has_issues === false) return { rows: [], at: '' };
+    const seen = db.prepare('SELECT value FROM sync_meta WHERE key = ?').get(`issues:${repo.id}`)?.value || '';
+    const since = /^\d/.test(seen) ? `&since=${encodeURIComponent(seen)}` : '';
+    const rows = [];
+    let next = `/repos/${repo.full_name}/issues?state=all&sort=updated&direction=asc&per_page=100${since}`;
+    for (let page = 0; next && page < 30; page += 1) {
+      const res = await gh(next, token, { optional: true });
+      if (!res) return { rows: [], at: 'blocked' };
+      rows.push(...res.data);
+      next = res.next;
+    }
+    return { rows: rows.filter((r) => !r.pull_request), at: rows.at(-1)?.updated_at || (since ? seen : 'none') };
+  }
+
+  // One issue or pull request with its text and comments, read from GitHub when it's opened.
+  async function item(repo, number) {
+    const token = await getToken();
+    if (!token) throw new SourceError('Connect GitHub in Account to read this.', { kind: 'needs-github' });
+    const path = `/repos/${repo}/issues/${number}`;
+    const [found, said] = await Promise.all([
+      gh(path, token, { optional: true }),
+      gh(`${path}/comments?per_page=100`, token, { optional: true }),
+    ]);
+    if (!found) throw new SourceError('GitHub won’t show this one. It may be deleted, or your GitHub token may not include issues for this repo.', { kind: 'notfound' });
+    const it = found.data;
+    const pull = it.pull_request ? (await gh(`/repos/${repo}/pulls/${number}`, token, { optional: true }))?.data || null : null;
+    const comments = (said?.data || []).map((c) => ({ id: c.id, by: c.user?.login || '', at: c.created_at, text: readable(c.body) }));
+    return {
+      repo, number: it.number, type: it.pull_request ? 'pull' : 'issue', title: it.title || '', by: it.user?.login || '',
+      state: it.pull_request?.merged_at ? 'merged' : it.state, reason: it.state_reason || '',
+      labels: labelNames(it.labels), created: it.created_at, closed: it.pull_request?.merged_at || it.closed_at || '',
+      text: readable(it.body), comments, moreComments: Math.max(0, (it.comments || 0) - comments.length),
+      ...(pull ? { files: pull.changed_files, added: pull.additions, removed: pull.deletions, branch: pull.head?.ref || '' } : {}),
+      url: `https://github.com/${repo}/${it.pull_request ? 'pull' : 'issues'}/${it.number}`,
+    };
+  }
+
   async function syncRepo(db, repo, token, date) {
     const name = repo.full_name;
-    const [views, clones, refs, paths, releases, pulls] = await Promise.all([
+    const [views, clones, refs, paths, releases, pulls, issues] = await Promise.all([
       gh(`/repos/${name}/traffic/views`, token, { optional: true }),
       gh(`/repos/${name}/traffic/clones`, token, { optional: true }),
       gh(`/repos/${name}/traffic/popular/referrers`, token, { optional: true }),
       gh(`/repos/${name}/traffic/popular/paths`, token, { optional: true }),
       paginate(`/repos/${name}/releases`, token).catch(() => []),
       changedPulls(db, repo, token).catch(() => []),
+      changedIssues(db, repo, token).catch(() => ({ rows: [], at: '' })), // tried again next time
     ]);
 
     // Running totals for today; traffic rows are daily counts keyed by GitHub's own dates.
@@ -187,6 +248,12 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
         updated_at = excluded.updated_at, closed_at = excluded.closed_at, merged_at = excluded.merged_at`);
     // Oldest change first: cut short, the next sync still picks up from the right place.
     for (const p of pulls.reverse()) pullStmt.run(repo.id, p.number, p.title || '', p.user?.login || '', p.merged_at ? 'merged' : p.state, p.created_at, p.updated_at, p.closed_at || null, p.merged_at || null);
+
+    const issueStmt = db.prepare(`INSERT INTO issues (repo_id, number, title, author, state, reason, labels, comments, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title, state = excluded.state, reason = excluded.reason, labels = excluded.labels,
+        comments = excluded.comments, updated_at = excluded.updated_at, closed_at = excluded.closed_at`);
+    for (const x of issues.rows) issueStmt.run(repo.id, x.number, x.title || '', x.user?.login || '', x.state, x.state_reason || '', JSON.stringify(labelNames(x.labels)), x.comments || 0, x.created_at, x.updated_at, x.closed_at || null);
+    if (issues.at) db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(`issues:${repo.id}`, issues.at);
 
     const relStmt = db.prepare(`INSERT INTO releases (repo_id, id, tag_name, name, published_at, prerelease, draft) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(repo_id, id) DO UPDATE SET tag_name = excluded.tag_name, name = excluded.name,
@@ -274,7 +341,7 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
   }
 
   return {
-    dbPath, timelineMetric,
+    dbPath, timelineMetric, item,
     status: () => ({ ...state, running: Boolean(running) }),
     // A new token: the last error was about the old one (or none at all).
     reset() {

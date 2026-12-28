@@ -4,8 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createGitHubSync, openWritable } from '../server/github-sync.mjs';
-import { githubOverview, githubRepo, githubRepoSeries } from '../server/github.mjs';
+import { createGitHubSync, openWritable, readable } from '../server/github-sync.mjs';
+import { githubIssues, githubOverview, githubRepo, githubRepoSeries } from '../server/github.mjs';
 
 const today = new Date().toISOString().slice(0, 10);
 const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -169,4 +169,67 @@ test('stars a repo already had when it was first read are not new stars', async 
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('issues are synced without pull requests, and only what changed after that', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghsync-'));
+  try {
+    const base = fakeGitHub().fetchImpl;
+    const at = (n) => `${daysAgo(n)}T10:00:00Z`;
+    let rows = [
+      { number: 4, title: 'Crash on start', user: { login: 'ana' }, state: 'closed', state_reason: 'completed', labels: [{ name: 'bug' }], comments: 2, created_at: at(40), updated_at: at(3), closed_at: at(3) },
+      { number: 5, title: 'A pull request', state: 'open', pull_request: {}, created_at: at(2), updated_at: at(2) },
+      { number: 6, title: 'Dark mode?', user: null, state: 'open', labels: [], comments: 0, created_at: at(1), updated_at: at(1) },
+    ];
+    let status = 200;
+    const asked = [];
+    const fetchImpl = async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname !== '/repos/me/app/issues') return base(url, init);
+      asked.push(u.searchParams.get('since'));
+      return new Response(JSON.stringify(status === 200 ? rows : { message: 'no' }), { status });
+    };
+    const sync = createGitHubSync({ dbPath: join(dir, 'github.db'), getToken: async () => 'tok', fetchImpl, log: {} });
+    await sync.sync();
+    const o = githubOverview(sync.dbPath, '7d');
+    assert.deepEqual(o.issues.map((x) => [x.number, x.state, x.author, x.labels, x.comments]), [[6, 'open', '', [], 0], [4, 'closed', 'ana', ['bug'], 2]], 'open ones first');
+    assert.deepEqual([o.totals.issues, o.totals.issuesClosed, o.totals.issuesOpen], [1, 1, 1]);
+    assert.deepEqual(githubIssues(sync.dbPath, daysAgo(7), today).map((x) => x.number), [6]);
+    assert.equal(o.repos[0].issuesRead, 'yes');
+    assert.deepEqual(githubOverview(sync.dbPath, '7d', new Set(['me/other'])).issues, []);
+
+    rows = [{ ...rows[2], state: 'closed', state_reason: 'not_planned', updated_at: at(0), closed_at: at(0) }];
+    await sync.sync();
+    assert.deepEqual(asked, [null, at(1)]);
+    assert.deepEqual(githubOverview(sync.dbPath, '7d').issues.map((x) => [x.number, x.reason]), [[6, 'not_planned'], [4, 'completed']]);
+
+    status = 403;
+    await sync.sync();
+    assert.deepEqual(githubOverview(sync.dbPath, '7d').issuesBlocked, ['me/app']);
+    status = 500;
+    await sync.sync();
+    assert.equal(sync.status().lastError, '', 'a failed read of issues doesn’t stop the rest');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('an opened issue comes with its text and comments, and loads no images', async () => {
+  const replies = {
+    '/repos/me/app/issues/4': { number: 4, title: 'Crash', user: { login: 'ana' }, state: 'open', labels: ['bug'], comments: 120, created_at: today, body: '<!-- template -->It ![shot](https://x.test/a.png) crashes' },
+    '/repos/me/app/issues/4/comments': [{ id: 1, user: { login: 'bo' }, created_at: today, body: 'Same here' }],
+    '/repos/me/app/issues/5': { number: 5, title: 'Fix', state: 'closed', pull_request: { merged_at: today }, created_at: today, body: null },
+    '/repos/me/app/issues/5/comments': [],
+    '/repos/me/app/pulls/5': { changed_files: 2, additions: 10, deletions: 1, head: { ref: 'fix' } },
+  };
+  const sync = createGitHubSync({ getToken: async () => 'tok', fetchImpl: async (url) => {
+    const body = replies[new URL(url).pathname];
+    return new Response(JSON.stringify(body || {}), { status: body ? 200 : 404 });
+  } });
+  const issue = await sync.item('me/app', 4);
+  assert.deepEqual([issue.type, issue.text, issue.comments[0].by, issue.moreComments, issue.labels], ['issue', 'It [Image: shot](https://x.test/a.png) crashes', 'bo', 119, ['bug']]);
+  const pull = await sync.item('me/app', 5);
+  assert.deepEqual([pull.type, pull.state, pull.files, pull.text, pull.url], ['pull', 'merged', 2, '', 'https://github.com/me/app/pull/5']);
+  await assert.rejects(sync.item('me/app', 9), /won’t show/);
+  assert.equal(readable('<img width="9" src="https://x.test/b.png">'), '[Image](https://x.test/b.png)');
 });

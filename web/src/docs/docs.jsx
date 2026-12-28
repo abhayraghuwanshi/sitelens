@@ -140,7 +140,7 @@ export const DOCS = [
     intro: 'Releases on the calendar, plus repo traffic and stars.',
     steps: [
       { title: 'Use Connect GitHub if you see it', body: 'GitHub asks which repos Kauzl may see, and you’re done. Otherwise, make a token.' },
-      { title: 'Create a fine-grained token', body: 'Pick your repos. Under permissions, set Administration to read and Metadata to read. Repo traffic needs the first one.', href: 'https://github.com/settings/personal-access-tokens/new', cta: 'New GitHub token' },
+      { title: 'Create a fine-grained token', body: 'Pick your repos. Under permissions, set Administration, Metadata, Issues and Pull requests to read. Repo traffic needs the first one.', href: 'https://github.com/settings/personal-access-tokens/new', cta: 'New GitHub token' },
       { title: 'Paste it in Kauzl', body: 'Kauzl updates every hour.' },
     ],
     notes: [{ title: 'Does Kauzl change my code?', text: 'Only by opening a pull request when you ask for one from the article editor. You decide whether to merge it.' }],

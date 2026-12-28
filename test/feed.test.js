@@ -104,3 +104,9 @@ test('news from a repo you don’t follow stays out of the feed', () => {
   });
   assert.deepEqual(items.map((x) => [x.kind, x.entries[0].text]), [['pull', 'me/app']]);
 });
+
+test('issues raised are their own entry, beside pull requests', () => {
+  const raised = (number) => ({ repo: 'me/app', number, title: `Issue ${number}`, author: 'ana', date: '2026-12-28', state: 'open' });
+  const items = buildFeed({ issues: [raised(8), raised(9)], pulls: [raised(7)], ownerOf: () => shop });
+  assert.deepEqual(items.map((x) => [x.kind, x.entries.map((e) => [e.repo, e.number, e.by])]), [['issue', [['me/app', 8, 'ana'], ['me/app', 9, 'ana']]], ['pull', [['me/app', 7, 'ana']]]]);
+});

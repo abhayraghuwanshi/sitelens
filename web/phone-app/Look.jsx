@@ -68,7 +68,7 @@ function Moved({ row: { spot, spotWas } }) {
 export function Posts({ data }) {
   const { posts } = data;
   const when = data.range === 'today' ? 'in the last 4 weeks' : 'for these days';
-  if (!posts.length) return <p class="quiet">Nothing on your Timeline {when}. Add a post there and it shows up here.</p>;
+  if (!posts.length) return <p class="quiet">Nothing posted {when}. Add a post with the plus on Home and it shows up here.</p>;
   return (
     <>
       <p class="note">{data.range === 'today' ? 'From the last 4 weeks. ' : ''}{data.metric === 'search' ? 'Search reacts slowly, so check the days after too.' : 'We can’t tell which of these made a difference.'}</p>
