@@ -295,7 +295,7 @@ export const TOOLS = [
   },
   {
     name: 'report_todo',
-    description: 'Post your write-up on a to-do, shown with it in Kauzl so the user can see what was done: what you found (summary), what you changed or propose to change, with files, PRs or new titles (changes), and what should happen and when to check (expected, e.g. "CTR on “raycast windows” from 1% toward 3% within two weeks of Google recrawling"). Set status "done" only once the change is live (merged and deployed): that puts a "Done:" note on the Timeline that day, so the charts show whether it worked.',
+    description: 'Post your write-up on a to-do, shown with it in Kauzl so the user can see what was done: what you found (summary), what you changed or propose to change, with files, PRs or new titles (changes), and what should happen and when to check (expected, e.g. "CTR on “raycast windows” from 1% toward 3% within two weeks of Google recrawling"). Set status "done" only once the change is live (merged and deployed): that puts a "Done:" note in Trends that day, so the charts show whether it worked.',
     write: true,
     inputSchema: {
       type: 'object',

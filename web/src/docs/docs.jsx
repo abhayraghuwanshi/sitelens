@@ -41,7 +41,7 @@ export const DOCS = [
     ],
   },
   {
-    key: 'timeline', group: 'Start here', icon: 'calendar', title: 'Reading the Timeline',
+    key: 'timeline', group: 'Start here', icon: 'calendar', title: 'Reading Trends',
     intro: 'Every day of your site on one calendar. Darker days had more visits.',
     steps: [
       { title: 'Look for the days that stand out', body: 'A small icon marks a day when something happened: a deploy, a release, a post or an alert.' },

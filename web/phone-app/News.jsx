@@ -39,7 +39,7 @@ export function News({ site, sites, open, show, add, ask, fresh }) {
         {days.slice(0, shown).map((d) => (
           <div key={d.date} class="news-day">
             <h2>{d.name} <small>{d.on}</small></h2>
-            <Rows className="two" items={d.rows} id={(r) => r.id} row={(r) => <Row r={r} lead={site === 'all' && r.product} open={open} />} />
+            <Rows className="two" items={d.rows} id={(r) => r.id} row={(r) => <Row r={r} lead={site === 'all' && r.product} open={open} show={show} />} />
           </div>
         ))}
         {days.length > shown && <button type="button" class="more" onClick={() => setShown(shown + DAYS_AT_ONCE)}>Show earlier</button>}
@@ -60,11 +60,13 @@ export function News({ site, sites, open, show, add, ask, fresh }) {
 }
 
 // `lead` comes before the rest of the second line: the product, or the day.
-export function Row({ r, lead, open }) {
+export function Row({ r, lead, open, show }) {
   const said = [lead, r.more].filter(Boolean).join(', ');
   const more = said.charAt(0).toUpperCase() + said.slice(1);
   const inside = <><Badge kind={r.icon} /><span class="grow"><span class="lines">{r.title}</span><small class="one">{more}</small></span>{r.state && <span class={`state state-${r.state}`}>{STATE[r.state] || r.state}</span>}</>;
   if (r.metric && r.site) return <button type="button" class="tap" onClick={() => open({ site: r.site, metric: r.metric })}>{inside}</button>;
+  if (r.link) return <button type="button" class="tap" onClick={() => show({ kind: 'link', it: { name: r.link, site: r.site, product: r.product } })}>{inside}</button>;
+  if (r.links && open) return <button type="button" class="tap" onClick={() => open({ site: r.site, metric: 'visits', look: 'link' })}>{inside}</button>;
   // Outside pages leave the iPhone app for the browser.
   if (r.url) return <a class="tap" draggable={false} href={r.url} target="_blank" rel="noopener">{inside}</a>;
   return inside;

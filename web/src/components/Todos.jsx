@@ -137,7 +137,7 @@ function TodoItem({ todo, sites, showSite }) {
         <span class="todo-meta">
           {showSite && site && <span>{site.label}</span>}
           {done
-            ? <a href={`#/site/${todo.site}/timeline?month=${isoDay(todo.doneAt).slice(0, 7)}&day=${isoDay(todo.doneAt)}`}>Done {short(todo.doneAt)}, marked on the Timeline</a>
+            ? <a href={`#/site/${todo.site}/timeline?month=${isoDay(todo.doneAt).slice(0, 7)}&day=${isoDay(todo.doneAt)}`}>Done {short(todo.doneAt)}, marked in Trends</a>
             : <span>Added {short(todo.createdAt)}</span>}
           {todo.link && <a href={todo.link} {...(todo.link.startsWith('https:') ? { target: '_blank', rel: 'noreferrer' } : {})}>Open <Icon name="chevron" size={11} /></a>}
           <button type="button" class="todo-link" aria-expanded={open} onClick={() => setOpen(!open)}>

@@ -22,7 +22,7 @@ export function FlySettings() {
     <>
       <Section title="What you get">
         <Gets items={[
-          'Every release as a moment on the site’s Timeline, so a deploy sits next to the traffic change after it',
+          'Every release as a moment in the site’s Trends, so a deploy sits next to the traffic change after it',
           'Edge requests, 5xx errors and response time per app, from Fly’s own metrics',
           'Machines per region and their state, at a glance',
         ]} />
@@ -62,7 +62,7 @@ function FlyApps() {
 
   return (
     <>
-      <Section title="Your sites on Fly" sub="Matched by domain. Pick the app if it guessed wrong; its releases then show on that site’s Timeline.">
+      <Section title="Your sites on Fly" sub="Matched by domain. Pick the app if it guessed wrong; its releases then show in that site’s Trends.">
         <div class="cx-list">
           {sites.map((x) => (
             <div key={x.id} class="cx-list-row">

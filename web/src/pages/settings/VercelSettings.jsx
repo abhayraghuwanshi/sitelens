@@ -34,7 +34,7 @@ export function VercelSettings() {
     <>
       <Section title="What you get">
         <Gets items={[
-          'Production deploys as moments on each site’s Timeline',
+          'Production deploys as moments in each site’s Trends',
           'Web Analytics for projects hosted on Vercel',
           'A deploy lined up with the traffic change that followed it',
         ]} />

@@ -19,7 +19,7 @@ export function TimelineJobs({ site, sites }) {
   const [creating, setCreating] = useState(false);
   return (
     <Page title="Jobs" sub={own ? 'What Kauzl collects for this site, and when.' : writable.length ? 'What Kauzl collects for each site, and when. Pick a site:' : 'What Kauzl collects for each site, and when.'}
-      back={{ href: base, label: 'Timeline' }}
+      back={{ href: base, label: 'Trends' }}
       actions={own && <button type="button" class="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={14} /> New job</button>}>
       {own ? <JobManager key={site.id} site={site} base={base} creating={creating} setCreating={setCreating} />
         : writable.length ? (
@@ -63,7 +63,7 @@ const shortDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefin
 const fullTime = (at) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function every(ms) {
-  if (!ms) return 'When Timeline opens';
+  if (!ms) return 'When you open Trends';
   if (ms >= DAY) return ms === DAY ? 'Daily' : `Every ${span(ms)}`;
   return ms % (60 * MIN) === 0 ? (ms === 60 * MIN ? 'Hourly' : `Every ${ms / (60 * MIN)} h`) : `Every ${ms / MIN} min`;
 }
@@ -102,7 +102,7 @@ function JobManager({ site, base, creating, setCreating }) {
   const [error, setError] = useState(null);
 
   async function act(job, remove = false) {
-    if (remove && !confirm(`Remove “${job.label}” and its saved Timeline values?`)) return;
+    if (remove && !confirm(`Remove “${job.label}” and its saved values?`)) return;
     setError(null);
     setRunning((current) => ({ ...current, [job.id]: true }));
     try {
@@ -130,7 +130,7 @@ function JobManager({ site, base, creating, setCreating }) {
   return (
     <div class="stack tl-jobs">
       {error && <ErrorState error={error} />}
-      {creating && <TimelineDialog title="New Timeline job" onClose={() => setCreating(false)}>
+      {creating && <TimelineDialog title="New job" onClose={() => setCreating(false)}>
         <JobForm site={site} url={url} metrics={data.data.metrics} onClose={() => setCreating(false)} onSaved={() => {
           setCreating(false);
           data.reload();
@@ -151,7 +151,7 @@ function JobManager({ site, base, creating, setCreating }) {
               : <tr><td colSpan={5} class="muted">Connect a data source and its sync shows up here.</td></tr>}
             <tr class="tl-sched-group"><th colSpan={5} scope="colgroup"><span>Your jobs</span></th></tr>
             {own.length ? own.map((row) => <SchedRow key={row.key} row={row} href={href(row.key)} onOpen={() => go(row.key)} selected={row.key === openKey} now={now} />)
-              : <tr><td colSpan={5} class="muted">None yet. A job can sync GitHub, or collect one number a day from an API or a SQL query, and show it on the Timeline.</td></tr>}
+              : <tr><td colSpan={5} class="muted">None yet. A job can sync GitHub, or collect one number a day from an API or a SQL query, and show it in Trends.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -265,7 +265,7 @@ function AutoJobPanel({ job, base }) {
   return (
     <>
       <div class="row gap-8">
-        {timeline && <a class="btn primary" href={timeline}>See on Timeline</a>}
+        {timeline && <a class="btn primary" href={timeline}>See in Trends</a>}
         <a class="btn" href={job.settings}>{bad ? 'Fix the connection' : 'Connection settings'}</a>
       </div>
       <p class="note m-0">Kauzl runs this sync for you on the schedule above. What it collects is set in the connection’s settings.</p>
@@ -280,7 +280,7 @@ function OwnJobPanel({ job, row, site, url, base, metrics, busy, onRun, onRemove
     <>
       <div class="row gap-8">
         <button type="button" class="btn primary" disabled={busy} onClick={onRun}>{busy ? 'Running…' : 'Run now'}</button>
-        {job.lastSuccess && <a class="btn" href={releases ? base : `${base}?by=job&f=${encodeURIComponent(job.id)}`}>See on Timeline</a>}
+        {job.lastSuccess && <a class="btn" href={releases ? base : `${base}?by=job&f=${encodeURIComponent(job.id)}`}>See in Trends</a>}
       </div>
       <section class="tl-jp-config" aria-labelledby="tl-jp-config">
         <h3 id="tl-jp-config" class="nx-label-sm">Configure</h3>
@@ -290,7 +290,7 @@ function OwnJobPanel({ job, row, site, url, base, metrics, busy, onRun, onRemove
       </section>
       <section class="tl-jp-danger">
         <button type="button" class="btn ghost danger" disabled={busy} onClick={onRemove}>Remove job</button>
-        <span class="muted small">Its values leave the Timeline too.</span>
+        <span class="muted small">Its values leave Trends too.</span>
       </section>
     </>
   );
@@ -375,7 +375,7 @@ function JobForm({ site, url, metrics, job = null, onClose, onSaved, onChange })
         <button type="submit" class={`btn${job ? '' : ' primary'}`} disabled={busy || (form.type === 'sql' && !form.metricId)}>{busy ? 'Saving…' : job ? 'Save changes' : 'Create job'}</button>
         {onClose && <button type="button" class="btn ghost" onClick={onClose} disabled={busy}>Cancel</button>}
       </div>
-      {job && <p class="muted small m-0">Changing where the number comes from starts its Timeline values over.</p>}
+      {job && <p class="muted small m-0">Changing where the number comes from starts its values over.</p>}
     </form>
   );
 }

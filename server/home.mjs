@@ -425,7 +425,7 @@ export function homePage({ signedIn = false, tools = false, ga = '', v = '' } = 
           <p><b>Sample site</b><span>The sign-up button moved on Nov 10. Select <strong>Nov 11</strong> to see what happened.</span></p>
           <a class="tour-link" href="/tour/">Full tour <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
         </div>
-        <iframe src="/tour/?embed=1&amp;only=timeline&amp;theme=dark" title="Kauzl’s Timeline, with sample data"></iframe>
+        <iframe src="/tour/?embed=1&amp;only=timeline&amp;theme=dark" title="Kauzl’s Trends, with sample data"></iframe>
       </div>
     </div></div>
     <div class="wrap">
@@ -485,7 +485,7 @@ curl -X POST https://kauzl.com/m/&lt;metric-key&gt; \\
           <div class="st-row"><span class="k">Google Analytics 4</span><span class="v">acme.com · web</span><span class="st-ok">✓ Read-only</span></div>
           <div class="st-row"><span class="k">Search Console</span><span class="v">sc-domain:acme.com</span><span class="st-ok">✓ Read-only</span></div>
         </div></div></li>
-      <li><div><h3>Add what you ship</h3><p>Link the GitHub repo, store listing and accounts you post from, so releases and posts land on the Timeline.</p>
+      <li><div><h3>Add what you ship</h3><p>Link the GitHub repo, store listing and accounts you post from, so releases and posts land in Trends.</p>
         <div class="st-vis" aria-hidden="true">
           <div class="st-row"><span class="k">GitHub</span><span class="v">acme/web</span><span class="st-ok">✓ Releases</span></div>
           <div class="st-row"><span class="k">Reddit</span><span class="v">u/acme_team</span><span class="st-ok">✓ Posts</span></div>

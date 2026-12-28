@@ -159,7 +159,7 @@ struct ShareView: View {
     @ViewBuilder private var content: some View {
         switch share.step {
         case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .saved: message("checkmark.circle.fill", "Added to your Timeline")
+        case .saved: message("checkmark.circle.fill", "Added to Kauzl")
         case .signedOut: message("person.crop.circle", "Open Kauzl and sign in, then share this again.")
         case .failed(let words):
             VStack(spacing: 20) {

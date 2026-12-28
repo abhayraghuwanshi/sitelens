@@ -5,12 +5,14 @@ import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
 import { GitHubState, ghKey } from './GitHubItem.jsx';
+import { linkKey } from './LinkItem.jsx';
 
 // Home's feed (server/feed.mjs): one entry per product, day and kind of news, newest first.
 // Each kind has its own shape: results are figures, a change is two weeks of bars, what
 // shipped is a line, an issue or pull request has its state, and a mention is quoted.
 const KINDS = {
   result: { icon: 'target', group: 'results', hue: 'lilac' },
+  link: { icon: 'link', group: 'results', hue: 'lilac' },
   change: { icon: 'trend', group: 'alerts', hue: 'coral' },
   ship: { icon: 'rocket', group: 'shipped', hue: 'blue' },
   issue: { icon: 'github', group: 'github', hue: 'ink' },
@@ -50,7 +52,7 @@ export function Feed({ feed }) {
         )}
       </div>
       {!feed.data ? <p class="muted small m-0">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
-        : !items.length ? <p class="muted small m-0">Nothing yet. Goals reached, deploys, releases, posts, mentions and alerts from all your products show up here.</p>
+        : !items.length ? <p class="muted small m-0">Nothing yet. Goals reached, UTM links, deploys, releases, posts, mentions and alerts from all your products show up here.</p>
         : days.slice(0, shown).map((date) => {
           const [name, on] = dayName(date, feed.data.today);
           return (
@@ -72,10 +74,12 @@ function Entry({ item }) {
   const posted = kind === 'talk' && entries.some((e) => e.type === 'post');
   const icon = posted ? 'megaphone' : kind === 'note' && alert ? 'bell' : KINDS[kind].icon;
   const Body = BODY[kind];
-  // An issue or pull request opens itself; with several, each line is its own link.
+  // An issue, pull request or UTM link opens itself; with several, each line is its own link.
   const gh = kind === 'issue' || kind === 'pull';
-  const Row = gh && entries.length > 1 ? 'div' : 'a';
+  const utm = kind === 'link';
+  const Row = (gh || utm) && entries.length > 1 ? 'div' : 'a';
   const href = Row === 'div' ? undefined : gh ? pushPanel({ kind: 'gh', key: ghKey(entries[0].repo, entries[0].number) })
+    : utm ? pushPanel({ kind: 'link', key: linkKey(product.site, entries[0].name) })
     : alert ? `#/inbox?tab=alerts&open=${encodeURIComponent(alert.alert)}` : pushPanel({ kind: 'day', key: date });
   return (
     <Row class={`nx-fe k-${kind}`} href={href}>
@@ -85,7 +89,7 @@ function Entry({ item }) {
       </span>
       <span class="nx-fe-main">
         <span class="nx-fe-top"><b>{product.label}</b> {kindName(kind, entries, posted)}{entries.some((e) => e.unread) && <em>New</em>}</span>
-        <Body entries={entries} />
+        <Body entries={entries} product={product} />
       </span>
     </Row>
   );
@@ -93,6 +97,7 @@ function Entry({ item }) {
 
 function kindName(kind, entries, posted) {
   if (kind === 'result') return 'Results';
+  if (kind === 'link') return entries.length === 1 ? 'UTM link' : `${entries.length} UTM links`;
   if (kind === 'change') return entries[0].up ? 'Higher than usual' : 'Lower than usual';
   if (kind === 'ship') return entries.every((e) => e.type === 'deploy') ? 'Deployed' : 'Released';
   if (kind === 'issue') return entries.length === 1 ? 'Issue raised' : `${entries.length} issues raised`;
@@ -114,9 +119,29 @@ function Raised({ entries }) {
   </>;
 }
 
+const usualDay = (n) => (n === null ? 'Its busiest day yet' : n < 1 ? 'Usually less than 1 a day' : `Usually ${num(Math.round(n))} a day`);
+function Links({ entries, site }) {
+  const [all, setAll] = useState(false);
+  const Line = entries.length > 1 ? 'a' : 'span';
+  return <>
+    {entries.slice(0, all ? undefined : 3).map((e) => (
+      <Line key={e.name} class="nx-fe-pull" href={Line === 'a' ? pushPanel({ kind: 'link', key: linkKey(site, e.name) }) : undefined}>
+        <span>
+          <span class="nx-fe-line">{!e.first ? `${e.name} brought ${plural(e.value, 'visit')}` : e.value === 1 ? `First visit from ${e.name}` : `${e.name} brought its first ${num(e.value)} visits`}</span>
+          <small>{e.first ? !/^(\(.*|direct|unknown)$/i.test(e.from) && `From ${e.from}` : usualDay(e.usual)}</small>
+        </span>
+        {e.days && entries.length === 1 && <Bars days={e.days} up />}
+      </Line>
+    ))}
+    {!all && entries.length > 3 && <button type="button" class="nx-fe-all" onClick={() => setAll(true)}>{entries.length - 3} more</button>}
+  </>;
+}
+
 const BODY = {
   // What people did, as figures.
   result: ({ entries }) => <span class="nx-fe-figs">{entries.map((e) => <span key={e.label}><b>{num(e.value)}</b>{e.label}</span>)}</span>,
+  // Each link's first visits, or its busy day against the two weeks before it.
+  link: ({ entries, product }) => <Links entries={entries} site={product.site} />,
   // The day against the two weeks before it.
   change: ({ entries: [first, ...rest] }) => (
     <span class="nx-fe-change">
@@ -157,11 +182,11 @@ const BODY = {
 };
 const some = (list) => list.slice(0, 2).join(' · ') + (list.length > 2 ? ` and ${list.length - 2} more` : '');
 
-function Bars({ days, up }) {
+export function Bars({ days, up }) {
   const top = Math.max(1, ...days);
   return (
     <span class={`nx-fe-bars${up ? ' up' : ''}`} role="img" aria-label={`The last ${days.length} days: ${days.map(num).join(', ')}`}>
-      {days.map((v, i) => <i key={i} style={{ height: `${Math.max(6, Math.round((v / top) * 100))}%` }} />)}
+      {days.map((v, i) => <i key={i} class={v ? '' : 'none'} style={{ height: `${Math.max(6, Math.round((v / top) * 100))}%` }} />)}
     </span>
   );
 }

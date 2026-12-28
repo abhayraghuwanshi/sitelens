@@ -161,7 +161,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
       const range = ranges.some((r) => r.key === siteRange) ? siteRange : '28d';
       body = (
         <Page title={VIEWS.find((v) => v.key === view)?.label || view} sub={site.label}
-          back={route.params.get('repo') ? null : backFrom({ href: hrefFor(site.id, 'timeline'), label: 'Timeline' })}
+          back={route.params.get('repo') ? null : backFrom({ href: hrefFor(site.id, 'timeline'), label: 'Trends' })}
           time={<Segmented label="Date range" value={range} options={ranges} onChange={setSiteRange} />}>
           {!site.demo && !route.params.get('repo') && <SectionGoals key={`${site.id}:${view}`} site={site} view={view} />}
           <View {...props} range={range} params={params} />
@@ -276,7 +276,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const homeN = waiting();
   const showTimelineToolbar = view === 'timeline' && (scope === 'all' || site);
   const showInspector = showTimelineToolbar && route.params.get('z') !== 'day';
-  const inspectorLabel = inspectorCollapsed ? 'Expand Timeline details' : 'Collapse Timeline details';
+  const inspectorLabel = inspectorCollapsed ? 'Expand details' : 'Collapse details';
 
   return (
     <div class="nx">

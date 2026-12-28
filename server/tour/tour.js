@@ -66,7 +66,7 @@ const REPORTS = [
 ];
 const ALL_REPORTS = REPORTS.flatMap((g) => g.items.map(([k, l, d]) => ({ k, l, d, g: g.g })));
 // Like the app's sidebar: Timeline, Jobs, Inbox. Reports (pages, search, traffic…) open from the Timeline.
-const VIEWS = [['timeline', 'Timeline', 'calendar'], ['jobs', 'Jobs', 'database'], ['inbox', 'Inbox', 'inbox']];
+const VIEWS = [['timeline', 'Trends', 'calendar'], ['jobs', 'Jobs', 'database'], ['inbox', 'Inbox', 'inbox']];
 const RANGES = [['today', 'Today'], ['7d', '7d'], ['28d', '28d'], ['90d', '90d']];
 const OLD_TABS = ['Pages', 'Campaigns', 'AI answers', 'Sessions', 'Funnels', 'Retention', 'Events', 'SQL', 'Overview'];
 
@@ -839,7 +839,7 @@ function calendarBody(scope, phone, lim) {
   ctx.max = Math.max(1, ...days.filter((d) => d <= LAST).map((d) => day(scope, d).v[ctx.metric]));
   if (lim) {
     const right = `<div class="mini-seg">${[['visits', 'Sessions'], ['clicks', 'Search clicks']].map(([k, l]) => `<button type="button" class="${ctx.metric === k ? 'on' : ''}" data-act="cal-m:${k}">${l}</button>`).join('')}</div>`;
-    return head('Timeline', 'Every day, and what shipped on it', { phone, right }) + monthGrid(scope, ctx, phone, true);
+    return head('Trends', 'Every day, and what shipped on it', { phone, right }) + monthGrid(scope, ctx, phone, true);
   }
   if (C.day && !days.includes(C.day)) C.day = null;
   // One bar, four controls: the period (a menu, with ‹ › to step), what colors the days (a menu), marks (a menu), calendar or line.
@@ -870,7 +870,7 @@ function calendarBody(scope, phone, lim) {
   const map = `<div class="map">${grid}<div class="mapkey">${asLine ? '<span class="scale">Hover to read a day · click to open it · drag across days to sum them up</span>' : scaleKey(ctx)}</div></div>`;
   const sub = `Every day: how it went, where people landed, what shipped${scope === 'all' ? ' · all sites' : ''}`;
   // The embed already has a guide above the calendar. Keep room for the dates.
-  const html = S.solo && phone ? ctl : head('Timeline', S.solo ? '' : sub, { phone, right: phone ? '' : ctl }) + (phone ? ctl : '');
+  const html = S.solo && phone ? ctl : head('Trends', S.solo ? '' : sub, { phone, right: phone ? '' : ctl }) + (phone ? ctl : '');
   if (phone) return html + map + `<div class="insp">${zoom === 'day' ? dayPanel(scope, days[0], true) : windowPanel(scope, days, ctx, zoom, true)}</div>`;
   const panel = S.srange ? rangePanel(scope, S.srange[0], S.srange[1]) : null;
   const dd = zoom === 'day' ? days[0] : C.day;
@@ -987,13 +987,13 @@ function rangePanel(scope, a, b) {
     <div class="ib"><h5>Against the ${n} days before</h5>${nums}</div>
     ${diff('sources', 'Sources that changed most', (p) => p)}${diff('pages', 'Pages that changed most', nameOf)}
     ${evs.length ? `<div class="ib"><h5>What happened</h5>${evs.map((e) => `<button type="button" class="erow" data-act="cal-d:${e[1]}"><span class="muted">${fmtD(e[1], { day: 'numeric', month: 'short' })}</span><span class="${e[2] === 'alert' ? 'down' : ''}" style="display:grid">${ic(KINDS[e[2]][0], 13)}</span><span class="et">${e[3]}</span><span></span></button>`).join('')}</div>` : ''}
-    <span class="chips">${S.view === 'timeline' ? '' : `<button type="button" class="chip" data-act="view:timeline|cal-z:28d|cal-end:${b}">Open in Timeline →</button>`}<button type="button" class="chip" data-act="pop:cmd">${ic('chat', 12)} Ask about these days</button></span></div>`;
+    <span class="chips">${S.view === 'timeline' ? '' : `<button type="button" class="chip" data-act="view:timeline|cal-z:28d|cal-end:${b}">Open in Trends →</button>`}<button type="button" class="chip" data-act="pop:cmd">${ic('chat', 12)} Ask about these days</button></span></div>`;
 }
 /* ---------- One panel for everything you click: a day, a page, a to-do. It opens over where you are,
    keeps a back trail, and never moves you. Only the sidebar changes the place; "Open as a full page"
    is the one deliberate jump. Phones show the same panel as a sheet. ---------- */
 const PANEL_KINDS = {
-  day: { label: (v) => fmtD(v, { weekday: 'short', day: 'numeric', month: 'short' }), full: 'Open in the Timeline' },
+  day: { label: (v) => fmtD(v, { weekday: 'short', day: 'numeric', month: 'short' }), full: 'Open in Trends' },
   page: { label: (v) => nameOf(v), full: 'Open the page' },
   todo: { label: (v) => { const m = INBOX.find((x) => x.id === v); return m ? 'To-do' : 'To-do'; }, full: 'Open in the Inbox' },
 };
@@ -1310,7 +1310,7 @@ function goalsBody(scope, phone) {
   };
   const pageGoals = [['Pricing', 'Turn visitors into users', '4.1% of 6%', 68, '/pricing'], ['GA4 BigQuery guide', 'Help people who arrive', '62% of 70%', 88, '/guides/ga4-bigquery-export'], ['GA4 MCP guide', 'Bring visitors from search', '120 of 250 clicks', 48, '/guides/google-analytics-mcp-server'], ['Kauzl vs Plausible', 'Bring visitors from search', '#16, aiming for top 5', 30, '/kauzl-vs-plausible']];
   return head('Goals', `The numbers you’re trying to move · ${site(scope).label}`, { phone, right: phone ? '' : `<button type="button" class="jbtn primary" data-act="madd:1">+ Add a metric</button>` }) +
-    `<section class="tsec"><div class="tsh"><h3>Your numbers</h3><p>From GA4, GitHub, the Chrome Web Store, your database, any URL, or typed in. Each one can have a target and show on the Story and Timeline.</p></div><div class="mgrid2">${ms.map(card).join('')}<button type="button" class="mcard madd" data-act="madd:1">${ic('plus', 18)}<b>Add a metric</b><small>GitHub, a store, your database, any URL…</small></button></div></section>
+    `<section class="tsec"><div class="tsh"><h3>Your numbers</h3><p>From GA4, GitHub, the Chrome Web Store, your database, any URL, or typed in. Each one can have a target and show in Story and Trends.</p></div><div class="mgrid2">${ms.map(card).join('')}<button type="button" class="mcard madd" data-act="madd:1">${ic('plus', 18)}<b>Add a metric</b><small>GitHub, a store, your database, any URL…</small></button></div></section>
     <section class="tsec"><div class="tsh"><h3>Page goals</h3><p>What each page is for, set on the page itself</p></div><div class="card">${pageGoals.map(([n, g, now, w, p]) => `<button type="button" class="pgrow2" data-act="view:pages|pg:${p}"><span class="lbl"><b>${n}</b><small>${g} · ${now}</small></span><span class="prog"><i style="width:${w}%"></i></span></button>`).join('')}</div></section>
     <section class="tsec"><div class="tsh"><h3>Where people drop off</h3><p>The steps to sign-up live in Journeys</p></div><button type="button" class="linkish" data-act="view:journeys" style="align-self:start">Open Journeys →</button></section>`;
 }
@@ -1339,7 +1339,7 @@ function metricEditor(phone) {
       <div class="mprev"><span class="muted small2">Kauzl reads now:</span><b>${preview[0]}</b><small class="muted">${preview[1]}</small></div></div>
     <div class="card mform"><h5>2 · What it is</h5>${field('mf-name', 'Name', name)}${sel('mf-good', 'Good when it', ['Goes up', 'Goes down'])}
       <div class="mrow3">${field('mf-target', 'Target (optional)', src === 'github' ? '1,500' : '')}${field('mf-by', 'By', '31 Dec')}</div></div>
-    <div class="card mform"><h5>3 · Where it shows</h5>${[['timeline', 'A tile on the Timeline, to color days by it'], ['alert', 'An alert in the Inbox when it drops for 3 days']].map(([k, l]) => `<label class="mchk"><input type="checkbox" ${k !== 'alert' ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+    <div class="card mform"><h5>3 · Where it shows</h5>${[['timeline', 'A tile in Trends, to color days by it'], ['alert', 'An alert in the Inbox when it drops for 3 days']].map(([k, l]) => `<label class="mchk"><input type="checkbox" ${k !== 'alert' ? 'checked' : ''}> ${l}</label>`).join('')}</div>
     <span class="chips"><button type="button" class="jbtn primary" data-act="msave:${src}">Save metric</button><button type="button" class="chip" data-act="madd:0">Cancel</button></span>
     <details class="myml"><summary>Saved in the site’s .sitelens.yml as</summary><pre>${yml}</pre></details>`;
 }
@@ -1591,7 +1591,7 @@ function botPanel(path) {
       : sel === 1 ? [['−', 'p', 'BigQuery is Google’s data warehouse, and GA4 can…'], ['+', 'p', 'Google Analytics 4 can send every event to BigQuery for free.']]
       : sel === 2 ? [['−', 'title', 'GA4 to BigQuery: a guide'], ['+', 'title', 'GA4 BigQuery Export: get your raw event data']] : [['+', 'p', 'The first version Kauzl saw']];
     return `<div class="insp-in"><div class="insp-h"><b>What changed in the page</b>${close}</div>
-      <p class="dstory">Each night Kauzl keeps the text, headings and tags it read. A new version is saved only when something changed, and lands on the <b>Timeline</b> as a mark.</p>
+      <p class="dstory">Each night Kauzl keeps the text, headings and tags it read. A new version is saved only when something changed, and shows in <b>Trends</b> as a mark.</p>
       <ol class="bver">${BOT_VERSIONS.map(([d, t, n], i) => `<li><button type="button" class="${i === sel ? 'on' : ''}" data-act="botv:${i}"><span class="muted">${d}</span><span><b>${t}</b><small>${n}</small></span></button></li>`).join('')}</ol>
       <div class="ib"><h5>${v[0]}${prev ? ` vs ${prev[0]}` : ''}</h5><div class="bdiff">${lines.map(([op, tag, t]) => `<div class="bdl ${op === '+' ? 'add' : op === '−' ? 'del' : 'same'}"><span class="bop">${op === '=' ? '' : op}</span><span class="btag">${tag}</span><span>${t}</span></div>`).join('')}</div></div>
       <span class="chips"><button type="button" class="chip" data-act="noop">Open the commit</button><button type="button" class="chip" data-act="pop:cmd">${ic('chat', 12)} Did it work?</button></span></div>`;
@@ -1867,13 +1867,13 @@ function trackerHead(path) {
 }
 // Build one entry: { readings: [[label, value, against, tone]], findings: [[sev, text, note]], actions: [[label, act, primary]] }.
 function entryFor(path, ev, dd) {
-  if (ev.startsWith('x:')) { const e = EVX[ev.slice(2)]; return { readings: e[10], findings: e[11], actions: e[7] === 'down' || e[7] === 'warn' ? [['+ To-do', 'noop', true], ['Hand to Claude Code', 'noop']] : [['See this day on the Timeline', `pday:${dd}`]] }; }
+  if (ev.startsWith('x:')) { const e = EVX[ev.slice(2)]; return { readings: e[10], findings: e[11], actions: e[7] === 'down' || e[7] === 'warn' ? [['+ To-do', 'noop', true], ['Hand to Claude Code', 'noop']] : [['See this day in Trends', `pday:${dd}`]] }; }
   const x = pageSummary(path), d = x.d, sp = SPEED.find((s) => s[0] === path), ix = ixFor(path), r = READS[path];
   const toTodo = [['+ To-do', 'noop', true], ['Hand to Claude Code', 'noop']];
   const runAgain = (t) => ['Run again', `view:tools|tpage:${path}|trun:${t}`];
   if (ev === 'changes') {
     const c = (PAGE_HIST[path] ? PAGE_HIST[path].changes : []).find((cc) => cc[0] === dd);
-    return { readings: c && /→/.test(c[4]) ? [['After the change', c[4].split('.')[0], 'in search', c[5] === 'down' ? 'down' : c[5] === 'up' ? 'up' : '']] : [], findings: c ? [['', c[3], c[1] === 'commit' ? 'from the commit' : 'title change'], ...(c[4] ? [[c[5] === 'down' ? 'high' : c[5] === 'up' ? 'ok' : '', c[4].replace(/ Judge it on [^.]+\./, ''), 'what happened after']] : [])] : [], actions: [['Open the commit', 'noop'], ['See this day on the Timeline', `pday:${dd}`]] };
+    return { readings: c && /→/.test(c[4]) ? [['After the change', c[4].split('.')[0], 'in search', c[5] === 'down' ? 'down' : c[5] === 'up' ? 'up' : '']] : [], findings: c ? [['', c[3], c[1] === 'commit' ? 'from the commit' : 'title change'], ...(c[4] ? [[c[5] === 'down' ? 'high' : c[5] === 'up' ? 'ok' : '', c[4].replace(/ Judge it on [^.]+\./, ''), 'what happened after']] : [])] : [], actions: [['Open the commit', 'noop'], ['See this day in Trends', `pday:${dd}`]] };
   }
   if (ev === 'searches') {
     const rows = [...x.rows].sort((a, b) => b.r[1] - a.r[1]).slice(0, 4);
@@ -1898,14 +1898,14 @@ function entryFor(path, ev, dd) {
   if (ev.startsWith('spike:')) {
     const [sd, n, u, why, src] = SPIKES[path].find((q) => q[0] === ev.slice(6));
     return { readings: [['Visits that day', `${n}`, '', 'up'], ['Usually', `${u}`, `on a ${wdName(sd)}`, ''], ['Change', `+${Math.round((n / u - 1) * 100)}%`, '', 'up']],
-      findings: [['ok', why, 'why'], ...src.map(([sname, c]) => ['', `${sname} · ${c} visits`, `${Math.round((c / n) * 100)}% of the day`])], actions: [['See this day on the Timeline', `pday:${sd}`]] };
+      findings: [['ok', why, 'why'], ...src.map(([sname, c]) => ['', `${sname} · ${c} visits`, `${Math.round((c / n) * 100)}% of the day`])], actions: [['See this day in Trends', `pday:${sd}`]] };
   }
   if (ev.startsWith('visits:')) {
     const v = (VISITS[path] || []).find((q) => q[0] === ev.slice(7));
     const num = (re, fb) => { const m = v[2].match(re); return m ? Number(m[1]) : fb; };
     const signed = /^none/.test(v[2]) ? 0 : num(/(\d+) signed up/, v[3].filter((s) => /Signed up/.test(s[4])).length), ai = num(/(\d+) from (?:ChatGPT|AI)/, v[3].filter((s) => /ChatGPT|Perplexity/.test(s[1])).length);
     return { readings: [['Visitors', `${v[1]}`, '', ''], ['Signed up', `${signed}`, '', signed ? 'up' : 'muted'], ['From AI answers', `${ai}`, '', '']],
-      findings: v[3].map(([t, src, how, did, out, tone]) => [tone === 'up' ? 'ok' : tone === 'down' ? 'mid' : '', `${t} · ${src}${how ? ` (${how})` : ''} · ${did}`, out]), actions: [['See this day on the Timeline', `pday:${v[0]}`]] };
+      findings: v[3].map(([t, src, how, did, out, tone]) => [tone === 'up' ? 'ok' : tone === 'down' ? 'mid' : '', `${t} · ${src}${how ? ` (${how})` : ''} · ${did}`, out]), actions: [['See this day in Trends', `pday:${v[0]}`]] };
   }
   if (ev.startsWith('todo:')) {
     const id = ev.slice(5), T = TODOS[id], rep = [...T.entries].reverse().find((e) => e.changed);
@@ -2517,7 +2517,7 @@ function tabBody(view, tab) {
     return `<div class="chips"><button type="button" class="chip on">Google + Bing</button><button type="button" class="chip">Google</button><button type="button" class="chip">Bing</button></div><div class="card"><div class="rows">${row([['Search', 'muted'], ['Google', 'muted'], ['Bing', 'muted'], ['Pos.', 'muted']], 'r4')}${row(['ga4 bigquery export', '212', '31', '2.1'], 'r4')}${row(['kauzl', '140', '22', '1.0'], 'r4')}${row(['ga4 mcp server', '38', '9', '7.4'], 'r4')}${row(['analytics for small sites', '12', '6', '11.8'], 'r4')}</div>${note('Closest wins first: searches where a small move up brings the most clicks.')}</div>`;
   }
   if (view === 'pages' && tab === 'health') return speedBody(S.device === 'phone');
-  if (view === 'traffic' && tab === 'posts') return `<div class="card"><div class="rows">${row([['Post or mention', 'muted'], ['Visits', 'muted'], ['Signups', 'muted']])}${row(['r/analytics: “I built…”', '1,140', '9'])}${row(['Hacker News comment', '220', '2'])}${row(['Launch thread on X', '180', '1'])}</div>${note('Each one is also a mark on the Timeline.')}</div>`;
+  if (view === 'traffic' && tab === 'posts') return `<div class="card"><div class="rows">${row([['Post or mention', 'muted'], ['Visits', 'muted'], ['Signups', 'muted']])}${row(['r/analytics: “I built…”', '1,140', '9'])}${row(['Hacker News comment', '220', '2'])}${row(['Launch thread on X', '180', '1'])}</div>${note('Each one is also a mark in Trends.')}</div>`;
   if (view === 'goals') {
     if (tab === 'pagegoals') return `<div class="card"><div class="pg">${[['/pricing', 'Turn visitors into users', '4.1% sign up', '6%', 68], ['/guides/ga4-bigquery-export', 'Help people who arrive', '62% read to the end', '70%', 88], ['/guides/google-analytics-mcp-server', 'Bring visitors from search', '120 clicks a month', '250', 48], ['/kauzl-vs-plausible', 'Bring visitors from search', 'position 11', 'top 5', 30]].map(([pg, g, now, tgt, w]) => `<div class="pgrow"><span class="lbl"><b>${pg}</b><small>${g} · now ${now}, aiming for ${tgt}</small></span><span class="prog"><i style="width:${w}%"></i></span></div>`).join('')}</div>${note('Each goal is set on the page’s own view (Pages → a page). This lists them all, closest to done first.')}</div>`;
     if (tab === 'product') return `<div class="card"><div class="rows">${row(['GitHub stars', '+34', ['↑ 2×', 'up']])}${row(['Chrome extension installs', '58', ['↑ 12%', 'up']])}${row(['App users (Firebase)', '410', ['↓ 3%', 'down']])}${row(['MRR (custom metric)', '$1,240', ['↑ 8%', 'up']])}</div>${note('From the integrations connected to this site’s product.')}</div>`;
@@ -2672,7 +2672,7 @@ function afterDesktop() {
     ${S.pop === 'cmd' ? cmdBox() : ''}
   </div>`;
 }
-const PHONE_TABS = [['timeline', 'Timeline', 'calendar'], ['jobs', 'Jobs', 'database'], ['inbox', 'Inbox', 'inbox'], ['more', 'More', 'more']];
+const PHONE_TABS = [['timeline', 'Trends', 'calendar'], ['jobs', 'Jobs', 'database'], ['inbox', 'Inbox', 'inbox'], ['more', 'More', 'more']];
 function afterPhone() {
   const n = inboxCount(S.scope);
   const inMore = !['timeline', 'jobs', 'inbox'].includes(S.view) || S.pop === 'more';
@@ -2685,7 +2685,7 @@ function afterPhone() {
       <button type="button" class="avatar" style="border:0;cursor:pointer" data-act="view:account" aria-label="Account">A</button>
     </header>
     <div class="main">${afterBody(true)}</div>
-    <nav class="tabbar" aria-label="Views">${PHONE_TABS.map(([k, l, i]) => `<button type="button" class="${S.view === k || (k === 'more' && inMore) ? 'on' : ''}" data-act="${k === 'more' ? 'pop:more' : `view:${k}`}" ${k === 'more' ? `aria-expanded="${S.pop === 'more'}"` : ''}>${k === 'more' && inMore && S.pop !== 'more' ? ic(({ timeline: 'calendar', traffic: 'arrows', journeys: 'route', goals: 'target', live: 'pulse', raw: 'layers', account: 'gear', setup: 'gear' })[S.view]) : ic(i)}${k === 'inbox' && n ? `<span class="badge">${n}</span>` : ''}<span>${k === 'story' && S.scope === 'all' ? 'Sites' : k === 'more' && inMore && S.pop !== 'more' ? ({ timeline: 'Timeline', traffic: 'Traffic', journeys: 'Journeys', goals: 'Goals', live: 'Live', raw: 'Raw data', account: 'Account', setup: 'Setup' })[S.view] : l}</span></button>`).join('')}</nav>
+    <nav class="tabbar" aria-label="Views">${PHONE_TABS.map(([k, l, i]) => `<button type="button" class="${S.view === k || (k === 'more' && inMore) ? 'on' : ''}" data-act="${k === 'more' ? 'pop:more' : `view:${k}`}" ${k === 'more' ? `aria-expanded="${S.pop === 'more'}"` : ''}>${k === 'more' && inMore && S.pop !== 'more' ? ic(({ timeline: 'calendar', traffic: 'arrows', journeys: 'route', goals: 'target', live: 'pulse', raw: 'layers', account: 'gear', setup: 'gear' })[S.view]) : ic(i)}${k === 'inbox' && n ? `<span class="badge">${n}</span>` : ''}<span>${k === 'story' && S.scope === 'all' ? 'Sites' : k === 'more' && inMore && S.pop !== 'more' ? ({ timeline: 'Trends', traffic: 'Traffic', journeys: 'Journeys', goals: 'Goals', live: 'Live', raw: 'Raw data', account: 'Account', setup: 'Setup' })[S.view] : l}</span></button>`).join('')}</nav>
     ${S.pop === 'scopes' ? sheet(scopeRows()) : ''}
     ${S.pop === 'more' ? sheet(morePop()) : ''}
     ${S.pop === 'day' ? sheet(dayPanel(S.scope, S.cal.day)) : ''}
@@ -2703,7 +2703,7 @@ function afterPhone() {
 
 /* ---------- Today ---------- */
 const B_ITEMS_GLOBAL = [['sites', 'Sites', 'grid'], ['todosAll', 'All to-dos', 'check'], ['alertsAll', 'All alerts', 'bell'], ['liveAll', 'Live now', 'pulse'], ['add', 'Add a site', 'plus']];
-const B_ITEMS_SITE = [['story', 'Story', 'sparkles'], ['live', 'Live', 'pulse'], ['todos', 'To-dos', 'check'], ['alerts', 'Alerts', 'bell'], ['timeline', 'Timeline', 'calendar'], ['explore', 'Explore', 'layers']];
+const B_ITEMS_SITE = [['story', 'Story', 'sparkles'], ['live', 'Live', 'pulse'], ['todos', 'To-dos', 'check'], ['alerts', 'Alerts', 'bell'], ['timeline', 'Trends', 'calendar'], ['explore', 'Explore', 'layers']];
 function beforeCount(k) {
   const sc = S.bSite;
   const c = { sites: SITES.length, todosAll: INBOX.filter((m) => m.k === 'todo').length, alertsAll: INBOX.filter((m) => m.k === 'alert').length, liveAll: liveFor('all'), live: site(sc).live, todos: inboxFor(sc).filter((m) => m.k === 'todo').length, alerts: inboxFor(sc).filter((m) => m.k === 'alert').length }[k];
@@ -2842,7 +2842,7 @@ function run(acts) {
       else if (it.k === 'day') { S.view = 'timeline'; S.tab = null; S.page = null; S.cal.month = it.v.slice(0, 7); S.cal.day = it.v; S.cal.zoom = 'month'; S.stack = []; }
       else if (it.k === 'todo') { S.view = 'inbox'; S.tab = null; S.page = null; S.stack = [it]; }
     }
-    else if (k === 'view' && S.solo && v !== 'timeline') { /* Timeline only: other views stay out of this frame */ }
+    else if (k === 'view' && S.solo && v !== 'timeline') { /* Trends only: other views stay out of this frame */ }
     else if (k === 'view') { S.stack = []; S.view = v; S.tab = null; S.ask = null; S.inboxF = 'all'; S.srange = null; S.cal.day = null; S.jleak = null; S.jedit = false; S.page = null; S.src = null; S.q = null; S.madd = false; S.msrc = null; S.todo = null; S.yf = null; }
     else if (k === 'tab') S.tab = v;
     else if (k === 'raw') { S.view = 'raw'; S.raw = v; }

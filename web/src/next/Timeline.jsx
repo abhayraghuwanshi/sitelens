@@ -333,14 +333,14 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
     </span>
   );
   const jobsHref = site ? `#/site/${encodeURIComponent(site.id)}/jobs` : '#/jobs';
-  const addBtn = !site?.shared && <button type="button" class="nx-icon-btn" data-tour="add" title="Add to Timeline" aria-label="Add to Timeline" onClick={() => setAdding(true)}><Icon name="plus" size={15} /></button>;
+  const addBtn = !site?.shared && <button type="button" class="nx-icon-btn" data-tour="add" title="Add to Trends" aria-label="Add to Trends" onClick={() => setAdding(true)}><Icon name="plus" size={15} /></button>;
   const pickerLabel = { page: 'landing page', source: 'traffic source', query: 'search', goal: 'goal' }[lens];
   const pickerNames = { page: 'landing pages', source: 'traffic sources', query: 'searches' }[lens] || 'goals';
   const pickerPrompt = { page: 'All landing pages', source: 'All sources', query: 'All searches' }[lens] || 'Choose a goal';
   const groups = [...new Set(items.map((it) => it.group || ''))];
   const allTotal = canAll ? days.filter((d) => d <= last).reduce((a, d) => a + (map.get(d)?.[L.of] || 0), 0) : 0;
   const metricPicker = hasMetricPicker && (
-    <select class="tl-pbtn tl-goal-metric" aria-label={`Timeline ${pickerLabel}`} value={focused?.key || ''}
+    <select class="tl-pbtn tl-goal-metric" aria-label={`Trends ${pickerLabel}`} value={focused?.key || ''}
       disabled={!items.length} onChange={(e) => go({ f: e.currentTarget.value })}>
       <option value="">{lead.loading ? `Loading ${pickerNames}…` : items.length ? (canAll ? `${pickerPrompt} · ${metricNumber(allTotal)} ${L.of === 'clicks' ? 'clicks' : 'visits'}` : pickerPrompt) : `No ${pickerNames} available`}</option>
       {groups.map((g) => {
@@ -356,12 +356,12 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   const totalsMetrics = METRICS.filter(([key]) => !MONEY.has(key) || key === metric || days.some((date) => map.get(date)?.[key] != null));
   const selectMetric = (key) => go({ m: key === 'sessions' ? '' : key });
   const timelinePicker = L ? metricPicker : phone ? (
-    <select class="tl-pbtn tl-goal-metric" aria-label="Timeline metric" value={metric}
+    <select class="tl-pbtn tl-goal-metric" aria-label="Trends metric" value={metric}
       onChange={(e) => selectMetric(e.currentTarget.value)}>
       {totalsMetrics.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select>
   ) : (
-    <Menu name="metric" open={menu} setOpen={setMenu} cls="nx-chip tl-metric-trigger" title="Timeline metric"
+    <Menu name="metric" open={menu} setOpen={setMenu} cls="nx-chip tl-metric-trigger" title="What the days show"
       label={<><span>{totalsMetrics.find(([key]) => key === metric)?.[1]}</span><Icon name="chevron" size={13} class="tl-select-chevron" /></>}>
       {totalsMetrics.map(([key, label]) => <MenuItem key={key} on={key === metric} onClick={() => selectMetric(key)}>{label}</MenuItem>)}
     </Menu>
@@ -404,12 +404,12 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
         </div>
   );
   const controls = phone ? (
-    <div class="tl-ctl" role="group" aria-label="Timeline controls">
+    <div class="tl-ctl" role="group" aria-label="Trends controls">
       <div class="tl-toolbar">
         {periodCtl}
           <span class="tl-bar">
-            <span data-tour="opts"><OptionsSheet title="Timeline view" label="View options">
-              <section class="nx-opts-sec"><h3 class="nx-label-sm">Timeline view</h3><div class="nx-pop-list">{lensItems}</div></section>
+            <span data-tour="opts"><OptionsSheet title="View" label="View options">
+              <section class="nx-opts-sec"><h3 class="nx-label-sm">On the days</h3><div class="nx-pop-list">{lensItems}</div></section>
               {zoom !== 'day' && <section class="nx-opts-sec"><h3 class="nx-label-sm">Draw as</h3>{drawAs}</section>}
               <section class="nx-opts-sec"><h3 class="nx-label-sm">Marks on the days</h3><div class="nx-pop-list">{markRows}</div></section>
               <section class="nx-opts-sec"><button type="button" class="nx-pop-row" onClick={() => setTimeout(() => setTouring(true), 300)}><Icon name="sparkles" size={14} />Take the tour</button></section>
@@ -420,7 +420,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
       {pickerSlot}
     </div>
   ) : (
-    <div class="tl-acts" role="group" aria-label="Timeline view">
+    <div class="tl-acts" role="group" aria-label="Trends view">
       {zoom === 'day' ? <button type="button" class="nx-chip" onClick={() => go({ z: '', month: end.slice(0, 7), day: end, end: '' })}><Icon name="calendar" size={14} /> Back to calendar</button> : <>
         <span class="tl-ctl"><span class="tl-toolbar"><span class="tl-filter-group" data-tour="by">
           <Menu name="by" open={menu} setOpen={setMenu} label={<><span>{byLabel}</span><Icon name="chevron" size={13} class="tl-select-chevron" /></>} cls="nx-chip tl-breakdown" title="What the days show">{lensItems}</Menu>
@@ -502,7 +502,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   }[home ? '' : lens] || 'Every day: how it went, where people landed, what shipped';
   const sub = !home && focused ? `${LENSES[lens].name}: ${focused.label}, day by day` : about;
   return (
-    <Page title="Timeline"
+    <Page title="Trends"
       sub={`${sub}${site ? '' : ' · all sites'}`} actions={phone ? controls : periodInHeader ? null : periodCtl}
       corner={phone ? null : controls}>
       {periodInHeader && createPortal(<div class="tl-ctl"><div class="tl-toolbar">{periodCtl}</div></div>, toolbarTarget)}
@@ -517,7 +517,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
               <div class="tl-map card card-plain">
                 {zoom === 'day' ? <DayPanel site={site} scope={scope} date={end} ctx={ctx} inline />
                   : asLine || (asBars && zoom !== '7d') ? <GraphView days={days} items={items} ctx={ctx} evList={evList} bars={asBars} />
-                  : <div class="tl-calendar-scroll" role="region" aria-label="Timeline calendar" tabIndex={0}>
+                  : <div class="tl-calendar-scroll" role="region" aria-label="Trends calendar" tabIndex={0}>
                     {zoom === 'year' ? <YearGrid days={days} ctx={ctx} />
                       : zoom === '7d' ? <WeekView days={weekToday ? [...days, today] : days} ctx={ctx} bars={asBars} />
                       : <MonthGrid days={days} zoom={zoom} ctx={ctx} />}
@@ -525,7 +525,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
                 {zoom !== 'day' && <ScaleKey ctx={ctx} asLine={asLine} asBars={asBars} zoom={zoom} />}
               </div>
               {zoom !== 'day' && !phone && (
-                <aside id="tl-inspector" class="tl-insp card card-plain" aria-label="Timeline details" hidden={inspectorCollapsed}>
+                <aside id="tl-inspector" class="tl-insp card card-plain" aria-label="Trends details" hidden={inspectorCollapsed}>
                   {!inspectorCollapsed && (picked ? <DayPanel site={site} scope={scope} date={picked} ctx={ctx} onClose={() => go({ day: '' })} />
                     : <WindowPanel days={days} zoom={zoom} label={periodLabel} items={items} ctx={ctx} evList={evList} />)}
                 </aside>
@@ -1661,7 +1661,7 @@ function DayGoals({ title, scope, activity, link = true }) {
           <span>{goal.label || goal.match}</span><b>{fmt(counts.get(goal.key)?.completions || 0)}</b><small class="muted">{fmt(counts.get(goal.key)?.people || 0)} people</small>
         </div>
       ))}
-      {goals.length > tracked.length && <p class="muted small m-0">Store and GitHub goals aren’t counted per day here. <a href={`#/site/${scope}/timeline?by=goal`}>See them on the Timeline →</a></p>}
+      {goals.length > tracked.length && <p class="muted small m-0">Store and GitHub goals aren’t counted per day here. <a href={`#/site/${scope}/timeline?by=goal`}>See them in Trends →</a></p>}
       <div class="tl-tfrow goal">
         <span>Came back</span><b>{fmt(summary.returning)}</b><small class="muted">{back}% of visits</small>
       </div>

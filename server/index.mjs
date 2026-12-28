@@ -62,6 +62,7 @@ import { createRedditCycles, redditCycleRoutes } from './reddit-cycles.mjs';
 import { createPageJourney, pageJourneyRoutes } from './page-journey.mjs';
 import { createCalendarStore } from './calendar-store.mjs';
 import { createFeed, feedRoutes } from './feed.mjs';
+import { createLinks, linkRoutes } from './links.mjs';
 import { setHomeRepo, showsOnHome } from './home-repos.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
 import { createPhoneLens } from './phone-lens.mjs';
@@ -224,9 +225,10 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
   const phone = createPhone({ calendar, history, engines, store });
-  const feed = createFeed({ store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const links = createLinks({ store, auth, cache: createCache({ db: cacheDb, name: 'links', staleFor: cacheDb ? STALE_FOR : 0 }) });
+  const feed = createFeed({ links, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
-  const phoneLens = createPhoneLens({ calendar, store, auth });
+  const phoneLens = createPhoneLens({ calendar, store, auth, links });
   const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
   const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
   // Diagnose: run a check on one page; each run lands on that page's timeline.
@@ -303,6 +305,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...articleEditorRoutes({ editor, siteOr404 }),
     ...calendarRoutes({ calendar, history }),
     ...feedRoutes({ feed }),
+    ...linkRoutes({ links }),
     ...phoneRoutes({ phone, lens: phoneLens, analyst }),
     ...phoneNewsRoutes({ phoneNews }),
     ...storyRoutes({ story, siteOr404 }),

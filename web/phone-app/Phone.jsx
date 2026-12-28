@@ -9,7 +9,7 @@ import { Line, liveLine } from './Line.jsx';
 import { looksFor, Looked, Posts, Tabs } from './Look.jsx';
 import { Roll, Rows, Slide, useLeaving } from './motion.jsx';
 import { News } from './News.jsx';
-import { Thing } from './Thing.jsx';
+import { LinkSheet, Thing } from './Thing.jsx';
 import { usePager } from './pager.js';
 import { ago, gap, say } from './words.js';
 
@@ -65,8 +65,9 @@ export function Phone() {
   const thingIs = useLeaving(Boolean(thing), 260);
   const askIs = useLeaving(Boolean(asking), 260);
   // A row on Home opens its own site's number; going back to Home shows the sites you had there.
-  const open = (to) => { scrollTo(0, 0); set({ tab: 'timeline', ...to, from: view.site }); };
-  const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
+  const open = (to) => { scrollTo(0, 0); set({ tab: 'timeline', look: '', ...to, from: view.site }); };
+  const show = (t) => { setShown(t); setThing(t); };
+  const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, look: '', ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
   useEffect(() => { document.querySelector('meta[name=theme-color]')?.setAttribute('content', top); }, [top]);
   const site = sites.find((s) => s.id === view.site);
 
@@ -75,9 +76,9 @@ export function Phone() {
       <div class="sky" />
       {view.tab === 'settings' ? <Settings />
         : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
-        : view.tab === 'home' && sites.length ? <News site={view.site} sites={sites} open={open} show={(t) => { setShown(t); setThing(t); }} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
+        : view.tab === 'home' && sites.length ? <News site={view.site} sites={sites} open={open} show={show} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
           : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
-            : <Timeline site={view.site} metric={metric} range={view.range} numbers={numbers} pick={(id) => set({ metric: id })} ask={setAsking} />}
+            : <Timeline site={view.site} metric={metric} range={view.range} numbers={numbers} first={view.look} pick={(id) => set({ metric: id })} ask={setAsking} />}
       {panel && <button type="button" class="scrim" aria-label="Close" onClick={() => setPanel(false)} />}
       {panelIs && (
         <div class={`panel panel-${panelIs}`} role="group" aria-label="Sites, dates and settings">
@@ -98,12 +99,13 @@ export function Phone() {
         <div class="tabs-pill">
           <Slide on={view.tab} />
           <button type="button" aria-current={view.tab === 'home' ? 'page' : undefined} onClick={() => go('home')}><Glyph d={ICON.home} size={24} width={2} /><span>Home</span></button>
-          <button type="button" aria-current={view.tab === 'timeline' ? 'page' : undefined} onClick={() => go('timeline')}><Glyph d={ICON.time} size={24} width={1.6} /><span>Timeline</span></button>
+          <button type="button" aria-current={view.tab === 'timeline' ? 'page' : undefined} onClick={() => go('timeline')}><Glyph d={ICON.time} size={24} width={1.6} /><span>Trends</span></button>
         </div>
         {view.tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates, or open settings`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>}
       </nav>
       {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
-      {thingIs && <Thing is={thingIs} thing={shown} graph={(to) => { setThing(null); open(to); }} close={() => setThing(null)}
+      {thingIs && shown.kind === 'link' && <LinkSheet is={thingIs} link={shown.it} graph={(to) => { setThing(null); open(to); }} close={() => setThing(null)} />}
+      {thingIs && shown.kind !== 'link' && <Thing is={thingIs} thing={shown} show={show} graph={(to) => { setThing(null); open(to); }} close={() => setThing(null)}
         goals={CAN_SET && shown.it.site ? () => { setThing(null); setGoaling({ id: shown.it.site, name: shown.it.name }); } : null} />}
       {goalsIs && <Goals is={goalsIs} sites={sites} site={goaling?.id ? goaling : site} close={() => setGoaling(false)} saved={menu.retry} />}
       {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
@@ -127,12 +129,12 @@ export function Names({ numbers, metric, pick, label = 'Numbers' }) {
 
 // The Timeline is one number and its line, why it changed, and what you did around it.
 // Whatever you pick, they change in place.
-function Timeline({ site, metric, range, numbers, pick, ask }) {
+function Timeline({ site, metric, range, numbers, first, pick, ask }) {
   const pathOf = (id) => (id === 'live' ? `/phone/live?${q({ site })}` : `/phone/number?${q({ site, metric: id, range })}`);
   const path = pathOf(metric);
   const got = useData(path, { every: metric === 'live' ? LIVE_EVERY : 0 });
   const [tip, setTip] = useState(null);
-  const [look, setLook] = useState('why');
+  const [look, setLook] = useState(first || 'why');
   useEffect(() => setTip(null), [path]);
   const { data, error, waiting, retry } = got;
   const live = got.of.startsWith('/phone/live');

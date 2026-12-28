@@ -129,6 +129,10 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .state-merged { background: #ece7fd; color: #4d33ab; }
 /* One product or repo, in a sheet. */
 .thing .facts { flex-wrap: wrap; gap: 12px 32px; margin: 10px 0 4px; }
+.link-days { display: flex; align-items: flex-end; gap: 3px; height: 96px; margin-top: 10px; }
+.link-days i { flex: 1; min-width: 0; border-radius: 3px; background: #6b4bd8; }
+.link-days i.none { background: #dfe1e6; }
+.link-ends { display: flex; justify-content: space-between; margin: 6px 0 0; font-size: 14px; line-height: 19px; color: var(--soft); }
 .thing-to { flex: none; display: flex; flex-wrap: wrap; gap: 10px; }
 .thing-to .wide { flex: 1 1 40%; width: auto; margin: 0; }
 .thing-to .main { flex-basis: 100%; background: var(--ink); color: #fff; }

@@ -25,7 +25,7 @@ export function Tabs({ looks, on, pick }) {
 }
 
 // "3 Nov", with the year only when it isn't this one.
-const lastOn = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: 'numeric' }) });
+export const lastOn = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: 'numeric' }) });
 
 const FIRST = 10;
 export function Looked({ site, metric, by, days }) {

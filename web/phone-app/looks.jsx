@@ -17,7 +17,7 @@ export function skyOf(id) {
 export const HUE = {
   community: '#e8592f', search: '#2075e5', ai: '#9a78e6', email: '#077a85', social: '#e0479c',
   direct: '#4b5563', other: '#4b5563', rest: '#a3a8b3', release: '#4b5563', deploy: '#8a91a0', ad: '#2075e5', note: '#4b5563', win: '#17864a',
-  up: '#17864a', down: '#c2412f', pull: '#2f3a52', issue: '#a94e2a', alert: '#b45309',
+  up: '#17864a', down: '#c2412f', pull: '#2f3a52', issue: '#a94e2a', alert: '#b45309', link: '#6b4bd8',
 };
 
 const PATH = {
@@ -28,6 +28,7 @@ const PATH = {
   email: 'M4 6.500h16v11H4zM4.500 7l7.500 6 7.500-6',
   direct: 'M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16',
   other: 'M10 14l4-4M8.500 11.500l-2 2a3 3 0 0 0 4 4l2-2M15.500 12.500l2-2a3 3 0 0 0-4-4l-2 2',
+  link: 'M10 14l4-4M8.500 11.500l-2 2a3 3 0 0 0 4 4l2-2M15.500 12.500l2-2a3 3 0 0 0-4-4l-2 2',
   rest: 'M7 12h.01M12 12h.01M17 12h.01',
   release: 'M12 4l7 4v8l-7 4-7-4V8zM5 8l7 4 7-4M12 12v8',
   deploy: 'M12 19V6M7 11l5-5 5 5',

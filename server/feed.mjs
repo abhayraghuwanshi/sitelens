@@ -1,6 +1,7 @@
 // Home's feed: what happened across every product, newest day first. One entry per
 // product, day and kind, so ten deploys in a day read as one line:
 //   result   what people did that you count: goals, installs, downloads, new stars
+//   link     a UTM link's first visits, or a day far busier than usual (links.mjs)
 //   change   visits, search or a goal far from usual (from the alerts)
 //   ship     deploys, releases, extension versions
 //   pull     pull requests raised
@@ -19,7 +20,7 @@ const sum = (list) => list.reduce((a, b) => a + b, 0);
 const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const shortRepo = (name) => name.split('/').pop();
 
-const ORDER = ['change', 'result', 'issue', 'ship', 'pull', 'talk', 'note'];
+const ORDER = ['change', 'result', 'link', 'issue', 'ship', 'pull', 'talk', 'note'];
 const EVENT_KIND = { deploy: 'ship', release: 'ship', extension: 'ship', post: 'talk', mention: 'talk' };
 const CHANGE_RULES = new Set(['traffic', 'search', 'installs', 'goals']);
 const WORK = new Set(['deploys', 'pulls']);
@@ -46,9 +47,10 @@ export function readChange(alert, series = null) {
 
 // → items, newest day first. Pure.
 //   events, alerts: calendar.events; results: [{ date, product, label, value }]
+//   links: linkNews entries, each with its product
 //   seriesOf(product key, 'Visits') → Map(date → value) as recorded now, or null
 //   ownerOf({ type, id }) → { key, label, … } the product something belongs to, or null
-export function buildFeed({ events = [], alerts = [], pulls = [], issues = [], results = [], seriesOf = () => null, ownerOf }) {
+export function buildFeed({ events = [], alerts = [], pulls = [], issues = [], results = [], links = [], seriesOf = () => null, ownerOf }) {
   const groups = new Map();
   const put = (date, kind, product, entry) => {
     if (!product) return; // a repo you don't follow here
@@ -57,6 +59,7 @@ export function buildFeed({ events = [], alerts = [], pulls = [], issues = [], r
     groups.get(key).entries.push(entry);
   };
   for (const r of results) if (r.value > 0) put(r.date, 'result', r.product, { label: r.label, value: r.value });
+  for (const { date, product, ...link } of [...links].sort((a, b) => b.value - a.value)) put(date, 'link', product, link);
   for (const e of events) {
     const [type, ...rest] = String(e.scope || '').split(':');
     put(e.date, EVENT_KIND[e.kind] || 'note', ownerOf({ type, id: rest.join(':') }), { type: e.kind, text: e.label, url: e.url || '' });
@@ -100,7 +103,7 @@ export function mainResult({ goals = [], rows = [] }, split) {
   };
 }
 
-export function createFeed({ store, products, extensions, calendar, outcomes, githubDbPath = () => null, today = () => new Date().toLocaleDateString('en-CA') }) {
+export function createFeed({ store, products, extensions, calendar, outcomes, links = null, githubDbPath = () => null, today = () => new Date().toLocaleDateString('en-CA') }) {
   async function get() {
     const to = today();
     // Whole days for the products, the same ones as the visits beside them; the feed has today too.
@@ -139,10 +142,11 @@ export function createFeed({ store, products, extensions, calendar, outcomes, gi
       return ext ? { key: `ext:${id}`, label: ext.title || ext.label || id, site: '', host: '' } : { key: 'all', label: 'All products', site: '', host: '' };
     };
 
-    const [happened, pulls, issues, perSite, perProduct, perRepo] = await Promise.all([
+    const [happened, pulls, issues, shared, perSite, perProduct, perRepo] = await Promise.all([
       calendar.events({ from, to, site: 'all' }).catch(failed('Events')),
       path ? Promise.resolve().then(() => githubPulls(path, from, to)).catch(failed('GitHub')) : [],
       path ? Promise.resolve().then(() => githubIssues(path, from, to)).catch(failed('GitHub')) : [],
+      Promise.all(sites.map(async (s) => (await links?.news(s, from, to).catch(failed(s.label)) || []).map((l) => ({ ...l, product: bySite.get(s.id) })))),
       // Each product's own full numbers; for the feed, what two of them share is told once.
       Promise.all(sites.map(async (s) => {
         const none = { goals: [], rows: [] };
@@ -182,13 +186,13 @@ export function createFeed({ store, products, extensions, calendar, outcomes, gi
     const alerts = (happened?.alerts || []).filter((a) => a.rule !== 'issues' || !read.has(a.subject?.id));
     return {
       today: to,
-      items: buildFeed({ seriesOf: (key, what) => series.get(`${key}:${what}`) || null, events: happened?.events, alerts, pulls: pulls || [], issues: issues || [], results, ownerOf }),
+      items: buildFeed({ seriesOf: (key, what) => series.get(`${key}:${what}`) || null, events: happened?.events, alerts, pulls: pulls || [], issues: issues || [], results, links: shared.flat(), ownerOf }),
       products: all.map(({ card, own }) => ({ ...card, result: mainResult({ goals: own.goals, rows: own.rows.filter((r) => r.date <= last) }, split) })),
       github: repos.length > 0,
       openSource: openSource
         .sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name))
         .map((r) => ({ name: r.name, short: shortRepo(r.name), description: r.description, stars: r.stars, starsGained: r.starsGained, downloads: r.downloads, pullsOpen: r.pullsOpen, issuesOpen: r.issuesOpen })),
-      errors,
+      errors: [...new Set(errors)],
     };
   }
   return { get };

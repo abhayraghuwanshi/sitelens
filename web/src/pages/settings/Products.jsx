@@ -101,13 +101,13 @@ export function ProductStages({ form, set, setup, inSite = false, only = '', ski
       )}
 
       {show('hosting') && (
-      <Stage icon="rocket" brand={HOST_BRAND[form.hosting?.provider]} title="Hosting & deploys" sub="Where the site runs. Firebase, Vercel, Netlify and Fly.io send each deploy to the Timeline; other hosts are noted for context." done={hostingState(form.hosting)}>
+      <Stage icon="rocket" brand={HOST_BRAND[form.hosting?.provider]} title="Hosting & deploys" sub="Where the site runs. Firebase, Vercel, Netlify and Fly.io send each deploy to Trends; other hosts are noted for context." done={hostingState(form.hosting)}>
         <Hosting hosting={form.hosting || {}} setup={setup} siteId={form.siteId || (inSite ? 'new' : '')} hint={hint} onChange={(hosting) => set({ hosting })} />
       </Stage>
       )}
 
       {show('code') && (
-      <Stage icon="github" brand="github" title="Code & releases" sub="Releases from these repos mark the Timeline, and Articles and Funnels read their code. The Vercel project’s repo is added for you." done={form.repos.length > 0}>
+      <Stage icon="github" brand="github" title="Code & releases" sub="Releases from these repos show in Trends, and Articles and Funnels read their code. The Vercel project’s repo is added for you." done={form.repos.length > 0}>
         <Repos repos={options.repos} selected={form.repos} hint={hint || form.label} onChange={(repos) => set({ repos })} />
       </Stage>
       )}
@@ -266,7 +266,7 @@ function Hosting({ hosting, setup, siteId, hint = '', onChange }) {
           <button key={h.key} type="button" role="radio" aria-checked={provider === h.key} class={`provider${provider === h.key ? ' on' : ''}`}
             onClick={() => onChange(provider === h.key ? {} : { provider: h.key, ...(h.key === 'firebase' ? { firebase: hosting.firebase } : {}), ...(h.key === 'vercel' ? { vercel: hosting.vercel } : {}), ...(DEPLOY_HOSTS[h.key] ? { [h.key]: hosting[h.key] } : {}) })}>
             {HOST_BRAND[h.key] ? <BrandIcon name={HOST_BRAND[h.key]} small /> : <span class="provider-letter" aria-hidden="true">{h.label[0]}</span>}
-            <span class="provider-b"><b>{h.label}</b><small>{h.feed ? 'Deploys on Timeline' : 'Noted only'}</small></span>
+            <span class="provider-b"><b>{h.label}</b><small>{h.feed ? 'Deploys in Trends' : 'Noted only'}</small></span>
           </button>
         ))}
       </div>
@@ -299,7 +299,7 @@ function Hosting({ hosting, setup, siteId, hint = '', onChange }) {
             </>
           ) : (
             <div class="host-connect">
-              <span class="muted small">Kauzl reads production deploys and marks each one on the Timeline.</span>
+              <span class="muted small">Kauzl reads production deploys and marks each one in Trends.</span>
               <a class="btn" href="#/account?i=vercel">Connect Vercel</a>
             </div>
           )}
@@ -315,7 +315,7 @@ function Hosting({ hosting, setup, siteId, hint = '', onChange }) {
           <label class="field host-field"><span class="field-label">Plan or note <small>optional</small></span>
             <input value={hosting.note || ''} placeholder={provider === 'hostinger' ? 'Business Web Hosting, renews Mar' : provider === 'fly' ? 'App name, e.g. my-app (one machine, sin)' : 'Anything worth remembering'} onInput={(e) => onChange({ ...hosting, note: e.currentTarget.value })} />
           </label>
-          <small class="muted">{chosen.label} has no deploy feed Kauzl can read, so GitHub releases, Web Store versions and your own notes mark changes on the Timeline.</small>
+          <small class="muted">{chosen.label} has no deploy feed Kauzl can read, so GitHub releases, Web Store versions and your own notes mark changes in Trends.</small>
         </div>
       )}
     </div>
@@ -348,7 +348,7 @@ function DeployHost({ provider, hosting, state, siteId, host, onChange }) {
         </>
       ) : (
         <div class="host-connect">
-          <span class="muted small">Kauzl reads production {provider === 'fly' ? 'releases' : 'deploys'}, failed ones too, and marks each one on the Timeline.</span>
+          <span class="muted small">Kauzl reads production {provider === 'fly' ? 'releases' : 'deploys'}, failed ones too, and marks each one in Trends.</span>
           <a class="btn" href={d.connect}>Connect {d.name}</a>
         </div>
       )}
@@ -406,7 +406,7 @@ export function Repos({ repos, selected, onChange, hint = '' }) {
   if (!repos.length) {
     return (
       <div class="host-connect">
-        <span class="muted small">Connect GitHub to pick repos. Releases then show on the Timeline.</span>
+        <span class="muted small">Connect GitHub to pick repos. Releases then show in Trends.</span>
         <a class="btn" href="#/account?i=github">Connect GitHub</a>
       </div>
     );

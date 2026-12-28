@@ -43,7 +43,7 @@ export function createTimelineSources({ store, history, auth, github, githubSour
       const status = github.status();
       const lastSync = status.lastRun || (github.hasDb() ? githubStatus(github.dbPath).lastSync : null);
       rows.push({
-        id: 'github', label: 'GitHub', output: repos.length ? 'Releases and repo activity for linked repositories' : 'Account sync. Link a repository to show its releases on this Timeline.',
+        id: 'github', label: 'GitHub', output: repos.length ? 'Releases and repo activity for linked repositories' : 'Account sync. Link a repository to show its releases in Trends.',
         status: !githubConnected ? 'Needs GitHub connection' : status.running ? 'Syncing' : status.lastError ? 'Sync needs attention' : !repos.length ? 'Link a repository' : lastSync ? 'Synced' : 'Waiting for first sync',
         lastSync, settings: githubConnected ? `${edit}&part=code` : '#/account?i=github', timeline: repos.length ? {} : null,
       });
@@ -60,7 +60,7 @@ export function createTimelineSources({ store, history, auth, github, githubSour
       const status = await firebase.status();
       const link = status.links.find((item) => item.siteId === siteId);
       rows.push({
-        id: 'firebase', label: 'Firebase App Hosting', output: 'Deploys on Timeline',
+        id: 'firebase', label: 'Firebase App Hosting', output: 'Deploys in Trends',
         status: link?.error ? 'Sync needs attention' : status.syncing ? 'Syncing' : link?.lastSync ? 'Synced' : 'Waiting for first sync',
         lastSync: link?.lastSync, settings: `${edit}&part=hosting`, timeline: {},
       });
@@ -68,8 +68,8 @@ export function createTimelineSources({ store, history, auth, github, githubSour
     if (state.vercel?.projectMap?.[siteId]) {
       const status = await vercel.status();
       rows.push({
-        id: 'vercel', label: 'Vercel', output: 'Production deploys on Timeline',
-        status: !status.tokenSource ? 'Needs Vercel connection' : status.lastError ? 'Connection needs attention' : 'Fetched when Timeline loads',
+        id: 'vercel', label: 'Vercel', output: 'Production deploys in Trends',
+        status: !status.tokenSource ? 'Needs Vercel connection' : status.lastError ? 'Connection needs attention' : 'Fetched when you open Trends',
         settings: status.tokenSource ? `${edit}&part=hosting` : '#/account?i=vercel', timeline: {},
       });
     }
@@ -78,8 +78,8 @@ export function createTimelineSources({ store, history, auth, github, githubSour
       if (matched[siteId]?.app) {
         const status = await fly.status();
         rows.push({
-          id: 'fly', label: 'Fly.io', output: `Releases of ${matched[siteId].app} on Timeline`,
-          status: status.lastError ? 'Connection needs attention' : 'Fetched when Timeline loads',
+          id: 'fly', label: 'Fly.io', output: `Releases of ${matched[siteId].app} in Trends`,
+          status: status.lastError ? 'Connection needs attention' : 'Fetched when you open Trends',
           settings: '#/account?i=fly', timeline: {},
         });
       }
@@ -89,8 +89,8 @@ export function createTimelineSources({ store, history, auth, github, githubSour
       if (matched[siteId]?.siteId) {
         const status = await netlify.status();
         rows.push({
-          id: 'netlify', label: 'Netlify', output: 'Production deploys on Timeline',
-          status: status.lastError ? 'Connection needs attention' : 'Fetched when Timeline loads',
+          id: 'netlify', label: 'Netlify', output: 'Production deploys in Trends',
+          status: status.lastError ? 'Connection needs attention' : 'Fetched when you open Trends',
           settings: '#/account?i=netlify', timeline: {},
         });
       }

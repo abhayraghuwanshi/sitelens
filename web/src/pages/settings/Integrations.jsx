@@ -78,14 +78,14 @@ const GROUPS = [
       },
       {
         key: 'netlify', brand: 'netlify', name: 'Netlify', icon: 'rocket', panel: 'netlify',
-        desc: 'Production deploys on each site’s Timeline, including the ones that failed.',
+        desc: 'Production deploys in each site’s Trends, including the ones that failed.',
         status: ({ netlify: n }) => (n?.source
           ? { on: !n.error, text: n.error || (n.login ? `Signed in as ${n.login}` : via(n.source, 'token')), warn: Boolean(n.error) }
           : { on: false, text: 'Needs a personal access token' }),
       },
       {
         key: 'fly', brand: 'fly', name: 'Fly.io', icon: 'rocket', panel: 'fly',
-        desc: 'Releases on each site’s Timeline, plus edge traffic, errors and machines per app.',
+        desc: 'Releases in each site’s Trends, plus edge traffic, errors and machines per app.',
         status: ({ fly: f }) => (f?.source
           ? { on: !f.error, text: f.error || (f.login ? `Signed in as ${f.login}` : via(f.source, 'token')), warn: Boolean(f.error) }
           : { on: false, text: 'Needs an access token' }),
@@ -175,8 +175,8 @@ const HERO = {
   google: { tagline: 'One sign-in for GA4, Search Console, BigQuery, PageSpeed and Firebase logs.', link: { label: 'Google permissions', href: 'https://myaccount.google.com/connections' } },
   github: { tagline: 'Repo traffic, stars, clones and release downloads, synced hourly.', link: { label: 'GitHub tokens', href: 'https://github.com/settings/tokens' } },
   firebase: { tagline: 'Server-side page loads, AI crawlers, errors and deploys from your Cloud Run request log.', link: { label: 'Firebase console', href: 'https://console.firebase.google.com' } },
-  fly: { tagline: 'Releases on each site’s Timeline, plus edge requests, errors, response time and machines per app.', link: { label: 'Fly dashboard', href: 'https://fly.io/dashboard' } },
-  netlify: { tagline: 'Production deploys on each site’s Timeline, including the ones that failed.', link: { label: 'Netlify tokens', href: 'https://app.netlify.com/user/applications#personal-access-tokens' } },
+  fly: { tagline: 'Releases in each site’s Trends, plus edge requests, errors, response time and machines per app.', link: { label: 'Fly dashboard', href: 'https://fly.io/dashboard' } },
+  netlify: { tagline: 'Production deploys in each site’s Trends, including the ones that failed.', link: { label: 'Netlify tokens', href: 'https://app.netlify.com/user/applications#personal-access-tokens' } },
   vercel: { tagline: 'Deployments and Web Analytics for projects hosted on Vercel.', link: { label: 'Vercel dashboard', href: 'https://vercel.com/dashboard' } },
   plausible: { tagline: 'Visitors, pageviews, bounce rate and goals from Plausible, hosted or self-hosted.', link: { label: 'Plausible API keys', href: 'https://plausible.io/settings/api-keys' } },
   posthog: { tagline: 'Product & traffic analytics: visitors, pageviews, sessions, bounce rate, top pages, referrers and conversions.', link: { label: 'PostHog API keys', href: 'https://us.posthog.com/settings/user-api-keys' } },
@@ -281,7 +281,7 @@ function DataSources({ metrics: m }) {
         <button type="button" class="nx-conn-row" onClick={() => go({})} aria-label={`Metrics: ${m.count}. Manage`}>
           <span class="nx-hk"><Icon name="trend" size={15} /></span>
           <span class="nx-ob"><b>Metrics</b><small class="muted"><span class={`dot${m.count ? ' on' : ''}`} /> {m.count ? `${m.count} ${m.count === 1 ? 'metric' : 'metrics'}` : 'None yet'}</small></span>
-          <span class="nx-conn-desc muted small">Daily numbers queried from your data sources, charted on each site’s Timeline.</span>
+          <span class="nx-conn-desc muted small">Daily numbers queried from your data sources, charted in each site’s Trends.</span>
           <span class={`btn${m.count ? ' ghost' : ''}`} aria-hidden="true">{m.count ? 'Manage' : 'Add'}</span>
         </button>
       </div>

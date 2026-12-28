@@ -177,7 +177,7 @@ export function CustomMetricsSettings({ sites, params }) {
               </span>
             </div>
           )) : (
-            <p class="muted inset m-0">{real.length ? 'No metrics yet. A metric is one query that returns a number per day, charted on its site’s Timeline.' : 'Add a site first; each metric belongs to one site.'}</p>
+            <p class="muted inset m-0">{real.length ? 'No metrics yet. A metric is one query that returns a number per day, charted in its site’s Trends.' : 'Add a site first; each metric belongs to one site.'}</p>
           )}
         </div>
       </section>

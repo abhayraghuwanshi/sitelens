@@ -831,7 +831,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
       from: r.from, to: r.to, previous: { from: prevFrom, to: addDays(r.from, -1) }, site: sc.key, by,
       ...(daily ? { dates } : {}),
       metric: by === 'bing' ? 'clicks' : by === 'job' || by === 'metric' ? 'value' : by === 'citation' ? 'answers' : by === 'query' ? 'clicks' : by === 'goal' ? 'people' : 'sessions',
-      note: by === 'bing' ? 'Daily search traffic reported by Bing Webmaster Tools.' : by === 'job' ? 'Saved values from Timeline Jobs.' : by === 'metric' ? 'Daily values from connected metrics.' : by === 'citation' ? 'Answers citing each domain. Days without checks are blank.' : by === 'goal' ? 'Daily counts by goal or metric.' : 'Stored per day as the top 100 rows, so long-tail totals are slightly low.',
+      note: by === 'bing' ? 'Daily search traffic reported by Bing Webmaster Tools.' : by === 'job' ? 'Saved values from Jobs.' : by === 'metric' ? 'Daily values from connected metrics.' : by === 'citation' ? 'Answers citing each domain. Days without checks are blank.' : by === 'goal' ? 'Daily counts by goal or metric.' : 'Stored per day as the top 100 rows, so long-tail totals are slightly low.',
       rows,
       errors,
       // Goals that are set but can't be read, and why.

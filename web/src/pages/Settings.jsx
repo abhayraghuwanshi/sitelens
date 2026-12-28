@@ -179,7 +179,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
       }} /></>;
     }
     const timeline = site.id && params.get('timeline') === '1' ? `#/site/${encodeURIComponent(site.id)}/timeline` : '';
-    const partBack = timeline ? <a class="back-link" href={timeline}>← Timeline</a> : <a class="back-link" href={`#${base}?tab=sites&edit=${encodeURIComponent(site.id)}`}>← {site.label}</a>;
+    const partBack = timeline ? <a class="back-link" href={timeline}>← Trends</a> : <a class="back-link" href={`#${base}?tab=sites&edit=${encodeURIComponent(site.id)}`}>← {site.label}</a>;
     // The config file (the old "What Kauzl measures" part opens it too).
     if (part === 'config' || part === 'measures') return <>{partBack}{siteMeasures?.(site)}</>;
     if (part === 'sharing' || part === 'leaveout') return <>{partBack}{siteExtras?.(site, part)}</>;
@@ -378,7 +378,7 @@ function SiteParts({ site, setup, onPart, onRemove }) {
           <h2>{site.label}</h2>
           <small>{site.host} · each part below saves on its own</small>
         </div>
-        <a class="btn" href={`#/site/${encodeURIComponent(site.id)}/timeline`}>Open Timeline</a>
+        <a class="btn" href={`#/site/${encodeURIComponent(site.id)}/timeline`}>Open Trends</a>
       </header>
       <div class="nx-mlist">
         {PARTS.map((x) => {

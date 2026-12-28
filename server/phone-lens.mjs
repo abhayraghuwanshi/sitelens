@@ -10,7 +10,6 @@
 // UTM links (by=link) always cover the last 12 months, whatever days are picked:
 // they are where you look up a link you shared a while ago.
 
-import { hostFilter } from '../shared/sitelens/reports.js';
 import { campaignKey, cleanPair } from '../shared/traffic-source.js';
 import { hostPageFilter, querySearchAnalytics } from '../shared/sitelens/gsc.js';
 import { addDays, demoDay } from './calendar.mjs';
@@ -18,6 +17,7 @@ import { createCache } from './cache.mjs';
 import { isTagged } from './campaigns.mjs';
 import { runReport } from './ga-limit.mjs';
 import { sourceFamily } from './journey.mjs';
+import { createLinks, LINKS_BACK } from './links.mjs';
 import { placeOf } from './phone.mjs';
 import { ValidationError } from './store.mjs';
 
@@ -25,7 +25,6 @@ export const VISIT_LENSES = ['source', 'page', 'country', 'device', 'browser', '
 export const SEARCH_LENSES = ['query', 'page', 'country', 'device'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const KEEP = 50;
-const LINKS_BACK = 365;
 const KEEP_LINKS = 200;
 const HALF_HOUR = 30 * 60_000;
 
@@ -93,7 +92,7 @@ export function tagged(rows) {
   }));
 }
 
-export function createPhoneLens({ calendar, store, auth, report = runReport, search = querySearchAnalytics, cache = createCache() }) {
+export function createPhoneLens({ calendar, store, auth, report = runReport, search = querySearchAnalytics, cache = createCache(), links = createLinks({ store, auth, report, cache }) }) {
   async function sitesFor(site) {
     const all = await store.sites();
     if (site === 'all') return all.some((s) => !s.demo) ? all.filter((s) => !s.demo) : all;
@@ -174,27 +173,13 @@ export function createPhoneLens({ calendar, store, auth, report = runReport, sea
       try {
         const rows = s.demo
           ? DEMO_LINKS.map(([c, source, medium, sessions, ago]) => ({ date: addDays(to, -ago).replaceAll('-', ''), sessionCampaignName: c, sessionSource: source, sessionMedium: medium, sessions }))
-          : await cache.wrap(`links:${s.id}:${s.propertyId}:${s.host}:${Boolean(s.includeSubdomains)}:${from}:${to}`, HALF_HOUR, false, async () => (await report({
-            token: await auth.token(),
-            propertyId: s.propertyId,
-            body: {
-              dateRanges: [{ startDate: from, endDate: to }],
-              dimensions: ['date', 'sessionCampaignName', 'sessionSource', 'sessionMedium'].map((name) => ({ name })),
-              metrics: [{ name: 'sessions' }],
-              dimensionFilter: { andGroup: { expressions: [
-                hostFilter(s.host, { includeSubdomains: s.includeSubdomains }),
-                // "(organic)", "(direct)"… are Google's own labels, not links of yours.
-                { notExpression: { filter: { fieldName: 'sessionCampaignName', stringFilter: { matchType: 'BEGINS_WITH', value: '(' } } } },
-              ].filter(Boolean) } },
-              limit: 100000,
-            },
-          })).rows);
+          : await links.rows(s, to);
         return { s, links: tagged(rows) };
       } catch (err) { return { s, error: err }; }
     }));
     const errors = got.filter((g) => g.error);
     if (errors.length && errors.length === got.length) throw errors[0].error;
-    const rows = got.filter((g) => !g.error).flatMap(({ s, links }) => links.map((l) => ({
+    const rows = got.filter((g) => !g.error).flatMap(({ s, links: found }) => found.map((l) => ({
       n: l.n, name: l.name, place: placeOf(l.from[0]), last: l.last,
       hint: [list.length > 1 && s.label, l.from.slice(0, 2).join(' and ')].filter(Boolean).join(', '),
     }))).sort((a, b) => b.n - a.n || b.last.localeCompare(a.last)).slice(0, KEEP_LINKS);

@@ -24,7 +24,7 @@ export function NetlifySettings() {
       <ConnectionHero
         brand="netlify"
         name="Netlify"
-        tagline="Production deploys on each site’s Timeline, including the ones that failed."
+        tagline="Production deploys in each site’s Trends, including the ones that failed."
         status={status.data ? {
           on: connected,
           warn: Boolean(s.lastError),
@@ -35,7 +35,7 @@ export function NetlifySettings() {
 
       <Section title="What you get">
         <Gets items={[
-          'Every production deploy as a moment on the site’s Timeline',
+          'Every production deploy as a moment in the site’s Trends',
           'Failed deploys too, so a broken build sits next to the traffic that followed it',
           'Sites matched by domain, or picked by hand when the guess is wrong',
         ]} />
@@ -53,7 +53,7 @@ export function NetlifySettings() {
         <Facts items={[
           { label: 'Signed in as', value: s.login },
           { label: 'Reads', value: 'Your user, sites and deploys. Kauzl never builds, publishes or changes anything on Netlify.' },
-          { label: 'Deploys', value: 'Only production deploys show on the Timeline. Previews and branch deploys stay out.' },
+          { label: 'Deploys', value: 'Only production deploys show in Trends. Previews and branch deploys stay out.' },
           { label: 'Token', value: 'Saved in Kauzl, or read from NETLIFY_TOKEN in .env when no token is saved.' },
         ]} />
       </Section>
@@ -75,7 +75,7 @@ function NetlifySites() {
 
   return (
     <>
-      <Section title="Your sites on Netlify" sub="Matched by domain. Pick one by hand if it guessed wrong; its production deploys then show on that site’s Timeline."
+      <Section title="Your sites on Netlify" sub="Matched by domain. Pick one by hand if it guessed wrong; its production deploys then show in that site’s Trends."
         actions={<button class="btn ghost" type="button" onClick={() => list.reload({ fresh: true })}>Refresh</button>}>
         <div class="cx-list">
           {sites.map((x) => (

@@ -81,7 +81,7 @@ export function Section({ view, tab: wanted, site, params, auth, ranges: lists }
   if (view === 'goals') {
     const goalsPage = goalsTimeline;
     return (
-      <Page title="Edit goals" sub={`What counts as a result on ${site.label}`} back={{ href: goalsPage, label: 'Timeline · Goals' }}>
+      <Page title="Edit goals" sub={`What counts as a result on ${site.label}`} back={{ href: goalsPage, label: 'Trends · Goals' }}>
         <GoalsEdit key={site.id} site={site} done={() => { location.hash = goalsPage; }} />
       </Page>
     );

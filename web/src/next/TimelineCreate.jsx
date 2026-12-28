@@ -67,7 +67,7 @@ export function TimelineCreate({ scope, sites, date, today, customTypes, jobsHre
   }
 
   return (
-    <TimelineDialog title="Add to Timeline" onClose={onClose}>
+    <TimelineDialog title="Add to Trends" onClose={onClose}>
       <section class="tl-add-sec" aria-labelledby="tl-add-yours">
         <h3 id="tl-add-yours" class="nx-label-sm">Add something</h3>
         <div class="tl-add-grid">
@@ -111,7 +111,7 @@ function SourceList({ site }) {
               <BrandIcon name={src.id} />
               <span class="tl-src-b"><b>{src.label}</b><small>{src.fact}</small></span>
               {on.data && (connected
-                ? <span class="tl-src-on"><span class="nx-dot on" aria-hidden="true" />On Timeline</span>
+                ? <span class="tl-src-on"><span class="nx-dot on" aria-hidden="true" />In Trends</span>
                 : <span class="tl-src-go">{src.metric ? 'Add' : 'Connect'} →</span>)}
             </a>
           </li>
@@ -157,7 +157,7 @@ function CustomEvent({ scope, date, today, customTypes, onAdded }) {
         <label>Chart value<input type="number" value={value} min="0" max="1000000000000" step="any" placeholder="1" onInput={(e) => setValue(e.currentTarget.value)} /></label>
       </div>
       <label>Details (optional)<textarea value={details} rows={2} maxLength={4000} onInput={(e) => setDetails(e.currentTarget.value)} /></label>
-      <p class="muted small m-0">Events of the same type share a Timeline view. Leave the value blank to count this event as 1.</p>
+      <p class="muted small m-0">Events of the same type share a view in Trends. Leave the value blank to count this event as 1.</p>
       {error && <ErrorState error={error} />}
       <div><button class="btn primary" type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add event'}</button></div>
     </form>

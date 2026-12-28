@@ -8,9 +8,9 @@ hosted version takes payments.
 Umami, Plausible and GA4 count visits. SiteLens sits on top of a counter and
 answers what they don't:
 
-- **What changed, and why?** The Story and Timeline line traffic up against
+- **What changed, and why?** Story and Trends line traffic up against
   deploys, releases and posts.
-- **What should I do next?** To-dos come from the data, and the Timeline shows
+- **What should I do next?** To-dos come from the data, and Trends shows
   whether each change helped.
 - **Is AI recommending me?** Answer checks across ChatGPT, Claude, Gemini and
   Perplexity, plus AI bots in the server logs.
@@ -38,7 +38,7 @@ Monthly subscription, yearly at about two months free.
 | | **Free** | **Pro, ~$19/mo** ($190/yr) | **Team, ~$59/mo** |
 |---|---|---|---|
 | Sites | 1 | 10 | 30+ |
-| Story, Timeline, to-dos, GA4 + Search Console | ✓ | ✓ | ✓ |
+| Story, Trends, to-dos, GA4 + Search Console | ✓ | ✓ | ✓ |
 | History | 90 days | Full | Full |
 | Bing, content cycles, journeys and funnels | – | ✓ | ✓ |
 | Alerts | In the app | + Slack / Discord / email | ✓ |
