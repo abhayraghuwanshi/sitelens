@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGitHubSync, openWritable } from '../server/github-sync.mjs';
-import { githubOverview, githubRepo } from '../server/github.mjs';
+import { githubOverview, githubRepo, githubRepoSeries } from '../server/github.mjs';
 
 const today = new Date().toISOString().slice(0, 10);
 const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -152,4 +152,21 @@ test('Timeline GitHub metrics read traffic and separate open issues from pull re
   assert.deepEqual(await sync.timelineMetric('me/app', 'views', '2026-11-11'), { '2026-11-10': 5 });
   assert.deepEqual(await sync.timelineMetric('me/app', 'pulls', '2026-11-11'), { '2026-11-11': 2 });
   assert.deepEqual(await sync.timelineMetric('me/app', 'issues', '2026-11-11'), { '2026-11-11': 7 });
+});
+
+test('stars a repo already had when it was first read are not new stars', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghsync-'));
+  try {
+    const sync = createGitHubSync({ dbPath: join(dir, 'github.db'), getToken: async () => 'tok', fetchImpl: fakeGitHub().fetchImpl, log: {} });
+    await sync.sync();
+    // A traffic-only day from before the range, as GitHub's 14-day history leaves behind.
+    const db = openWritable(join(dir, 'github.db'));
+    db.prepare("INSERT INTO repo_stats (repo_id, date, views_count) VALUES (1, ?, 3)").run(`${daysAgo(40)}T00:00:00Z`);
+    db.close();
+    const [repo] = githubRepoSeries(join(dir, 'github.db'), null, { start: daysAgo(27), end: today, dates: Array.from({ length: 28 }, (_, i) => daysAgo(27 - i)) }, { includeHistory: true });
+    assert.deepEqual([repo.stars, repo.starsGained, repo.firstStarSnapshot], [12, 0, today]);
+    assert.equal(repo.visibility, '', 'GitHub didn’t say whether it’s public');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

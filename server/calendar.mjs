@@ -761,7 +761,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
           }
           found = result.rows;
         } else if (by === 'goal' || by === 'metric') {
-          const g = by === 'goal' && goalDays ? await goalDays(s, prevFrom, r.to).catch((err) => ({ goals: [], rows: [], errors: [err.message] })) : { goals: [], rows: [] };
+          const g = by === 'goal' && goalDays ? await goalDays(s, prevFrom, r.to, { among: sc.sites }).catch((err) => ({ goals: [], rows: [], errors: [err.message] })) : { goals: [], rows: [] };
           for (const message of g.errors || []) errors.push({ site: s.label, message });
           for (const b of g.blocked || []) blocked.push({ key: multi ? `${s.label} ${b.key}` : b.key, why: b.why });
           found = g.rows.slice();
@@ -847,7 +847,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
       from: r.from, to: r.to, site: sc.key,
       events: events.map(({ id, date, label, kind, source, url, scope: sc2, page, author, body, eventType, value }) => ({ id, date, label, kind, source, url, scope: sc2, ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, 400) : undefined } : {}) })),
       customTypes,
-      alerts: alerts.map((a) => ({ ...timelineAlert(a), date: a.day })),
+      alerts: alerts.map((a) => ({ ...timelineAlert(a), date: a.day, subject: a.subject, read: Boolean(a.read) })),
     };
   }
 

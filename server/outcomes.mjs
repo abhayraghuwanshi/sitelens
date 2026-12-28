@@ -381,6 +381,9 @@ export function rollup(measured) {
 
 // ---------- the service ----------
 
+// Goals counted from a product's repos.
+const REPO_SOURCES = ['downloads', 'stars', 'pulls'];
+
 export function createOutcomes({ store, products, auth, listingProperty, githubDbPath = () => null, siteConfig = null, hosting = null, cacheDb = null, now = Date.now }) {
   // Whole results, saved to disk so a restart doesn't send every report again.
   const cache = createCache({ db: cacheDb, name: 'outcomes', staleFor: cacheDb ? STALE_FOR : 0, now });
@@ -675,22 +678,56 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
     return autoGoals(classifyEvents(base?.events || []), { hasStore: Boolean(product?.extensionIds?.length), hasRepos: Boolean(product?.repos?.length) });
   }
 
+  // Two products can share an extension or a repo. Across several sites each one counts for
+  // one site only: the first whose own goals name it, else (installs) the first it's linked to.
+  // → Map of "installs:<id>" | "downloads|stars|pulls:<repo>" → site id
+  async function claims(sites) {
+    const all = await products.list();
+    const named = await Promise.all(sites.map(async (s) => (s.demo ? [] : ((await siteConfig?.applied(s))?.goals || []).map((g) => g.source))));
+    const out = new Map();
+    const claim = (key, id) => { if (!out.has(key)) out.set(key, id); };
+    const each = (fn) => sites.forEach((s, i) => { const p = !s.demo && all.find((x) => x.siteId === s.id); if (p) fn(s, p, named[i]); });
+    each((s, p, sources) => {
+      if (sources.includes('installs')) for (const id of p.extensionIds || []) claim(`installs:${id}`, s.id);
+      for (const source of REPO_SOURCES) if (sources.includes(source)) for (const repo of p.repos || []) claim(`${source}:${repo}`, s.id);
+    });
+    each((s, p) => {
+      for (const id of p.extensionIds || []) claim(`installs:${id}`, s.id);
+      for (const source of REPO_SOURCES) for (const repo of p.repos || []) claim(`${source}:${repo}`, s.id);
+    });
+    return out;
+  }
+
   // People reaching each event or page goal, per day: { goals: [{ key, label }], rows: [{ date, key, value }] }.
   // An installs goal nothing can be read for is in `blocked`, with why, so it isn't mistaken for zero.
-  async function goalDays(site, from, to) {
+  // `among`: the sites shown together with this one, so what they share is counted once.
+  async function goalDays(site, from, to, { among = null } = {}) {
     if (!site || site.demo) return { goals: [], rows: [] };
     const product = (await products.list()).find((p) => p.siteId === site.id);
-    const configured = await siteGoals(site, product);
+    const owned = among?.length > 1 ? await claims(among) : null;
+    return countDays({ site, product, configured: await siteGoals(site, product), mine: (source, item) => !owned || owned.get(`${source}:${item}`) === site.id }, from, to);
+  }
+
+  // The same for a product without a site: its installs, downloads and stars.
+  const productDays = (product, from, to) => countDays({
+    site: { id: `product-${product.id}`, label: product.label }, product,
+    configured: [...(product.extensionIds?.length ? [{ source: 'installs', label: 'Extension installs' }] : []), ...(product.repos?.length ? [{ source: 'downloads', label: 'Downloads' }, { source: 'stars', label: 'New stars' }] : [])],
+  }, from, to);
+
+  async function countDays({ site, product, configured, mine = () => true }, from, to) {
     const goals = configured.filter((g) => site.propertyId && (g.source === 'event' || g.source === 'page') && g.match);
-    const installs = product?.extensionIds || [];
-    const installGoals = configured.filter((g) => g.source === 'installs');
+    const linked = product?.extensionIds || [];
+    const installs = linked.filter((id) => mine('installs', id));
+    const elsewhere = linked.length > 0 && !installs.length; // counted with another site
+    const installGoals = elsewhere ? [] : configured.filter((g) => g.source === 'installs');
     const chosen = [...installGoals];
     if (installs.length && !installGoals.length) installGoals.push({ source: 'installs', label: 'Extension installs' });
     const label = (g) => g.label || g.match;
     const repos = product?.repos || [];
     const repoGoals = configured.filter((g) => ['downloads', 'stars', 'pulls'].includes(g.source));
     const deployGoals = hosting ? configured.filter((g) => g.source === 'deploys') : [];
-    const sig = JSON.stringify([goals, installGoals, installs, repoGoals, repos, deployGoals]);
+    const reposFor = Object.fromEntries(REPO_SOURCES.map((source) => [source, repos.filter((r) => mine(source, r))]));
+    const sig = JSON.stringify([goals, installGoals, installs, repoGoals, reposFor, deployGoals]);
     const key = `${site.id}:goal-days:${from}:${to}:${sig}`;
     const result = await pieces.wrap(key, TTL, false, async () => {
       const dateRanges = [{ startDate: from, endDate: to }];
@@ -732,10 +769,11 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
         const repoDates = [addDays(from, -1), ...dates];
         const data = await read('GitHub goals', () => githubRepoSeries(path, repos, { start: repoDates[0], end: to, dates: repoDates }, { includeHistory: true }));
         for (const goal of repoGoals) {
-          if (!data?.length) continue;
+          const own = (data || []).filter((repo) => reposFor[goal.source].includes(repo.name));
+          if (!own.length) continue;
           measured.push({ ...goal, ...(goal.source === 'pulls' ? {} : { sparse: true }) });
           dates.forEach((date, i) => {
-            const values = data.map((repo) => {
+            const values = own.map((repo) => {
               if (goal.source === 'downloads') return repo.downloadHistory[i + 1];
               if (goal.source === 'pulls') return repo.series.pulls[i + 1];
               const before = repo.series.stars[i];
@@ -757,12 +795,17 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
         blocked: knownInstalls.length ? [] : chosen.map((g) => ({ key: label(g), why: refused || 'unlinked' })) };
     });
     if (result.errors.length) pieces.clear(key);
-    return result;
+    // In the order the site's goals are written: the first one is its main result.
+    const place = new Map(configured.map((g, i) => [label(g), i]));
+    const at = (g) => place.get(g.key) ?? configured.length;
+    return { ...result, goals: [...result.goals].sort((a, b) => at(a) - at(b)) };
   }
 
   return {
     suggest,
     goalDays,
+    productDays,
+    claims,
     // Every event name the site sent in the range (GA4 API), or null without GA4.
     async eventNames(site, rangeKey = '28d') {
       if (!site || site.demo || !site.propertyId) return null;

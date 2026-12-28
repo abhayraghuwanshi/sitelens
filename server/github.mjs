@@ -95,7 +95,8 @@ function carry(rows, field, range) {
   }
   // Without a snapshot before the range, gains count from the first one inside it,
   // so a brand-new history doesn't report every existing star as gained.
-  const baseline = before ?? firstInRange ?? value;
+  // Days known only from GitHub's traffic history have 0 here, which isn't a count either.
+  const baseline = before || (firstInRange ?? value);
   let last = before ?? 0;
   const series = range.dates.map((d) => {
     if (byDay.has(d)) last = Math.max(last, byDay.get(d));
@@ -126,8 +127,9 @@ const latestPulls = (pulls, names) => pulls.filter((p) => !names || names.has(p.
   .map((p) => ({ repo: p.repo, number: p.number, title: p.title, author: p.author, state: p.state, created: p.created_at }));
 
 function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls = loadPulls(db)) {
+  const known = db.prepare('PRAGMA table_info(repos)').all().some((c) => c.name === 'private');
   const repos = db
-    .prepare('SELECT id, name, description, archived, fork FROM repos WHERE hidden = 0 ORDER BY name')
+    .prepare(`SELECT id, name, description, archived, fork, ${known ? 'private' : 'NULL AS private'} FROM repos WHERE hidden = 0 ORDER BY name`)
     .all()
     .filter((r) => !repoFilter || (typeof repoFilter === 'string' ? r.name === repoFilter : repoFilter.has(r.name)));
   const ids = new Set(repos.map((r) => r.id));
@@ -176,6 +178,8 @@ function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls 
       name: repo.name,
       description: repo.description || '',
       fork: Boolean(repo.fork),
+      // Unknown ('') until the first sync that asks GitHub.
+      visibility: repo.private === null ? '' : repo.private ? 'private' : 'public',
       archived: Boolean(repo.archived),
       stars: stars.now,
       starsGained: Math.max(0, stars.now - stars.before),
@@ -187,7 +191,7 @@ function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls 
       pullsMerged: own.filter((p) => within(p.merged_at)).length,
       pullsOpen: own.filter((p) => p.state === 'open').length,
       downloads: sum(downloads),
-      ...(includeHistory ? { downloadHistory, firstStarSnapshot: rows.find((row) => row.stars != null)?.date.slice(0, 10) || null } : {}),
+      ...(includeHistory ? { downloadHistory, firstStarSnapshot: rows.find((row) => row.stars > 0)?.date.slice(0, 10) || null } : {}),
       downloadsTotal: totalDownloads.get(repo.id) || 0,
       lastSeen: rows.length ? day(rows.at(-1).date) : '',
       series,
@@ -285,5 +289,12 @@ export function githubStatus(path) {
 // Daily series for a set of repos over any { start, end, dates } range, e.g. a
 // doubled range for previous-period deltas. Used by the product page.
 export function githubRepoSeries(path, names, range, { includeHistory = false } = {}) {
-  return withDb(path, (db) => loadAll(db, range, new Set(names), includeHistory));
+  return withDb(path, (db) => loadAll(db, range, names && new Set(names), includeHistory));
+}
+
+// Pull requests raised between two days, newest first.
+export function githubPulls(path, from, to) {
+  return withDb(path, (db) => loadPulls(db)
+    .filter((p) => day(p.created_at) >= from && day(p.created_at) <= to)
+    .map((p) => ({ repo: p.repo, number: p.number, title: p.title, author: p.author || '', state: p.merged_at ? 'merged' : p.state, date: day(p.created_at) })));
 }

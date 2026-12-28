@@ -61,6 +61,8 @@ import { createDiagnose, diagnoseRoutes } from './diagnose.mjs';
 import { createRedditCycles, redditCycleRoutes } from './reddit-cycles.mjs';
 import { createPageJourney, pageJourneyRoutes } from './page-journey.mjs';
 import { createCalendarStore } from './calendar-store.mjs';
+import { createFeed, feedRoutes } from './feed.mjs';
+import { setHomeRepo, showsOnHome } from './home-repos.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
 import { createPhoneLens } from './phone-lens.mjs';
 import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.mjs';
@@ -221,6 +223,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
   const phone = createPhone({ calendar, history, engines, store });
+  const feed = createFeed({ store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneLens = createPhoneLens({ calendar, store, auth });
   const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
   const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
@@ -297,6 +300,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...redditCycleRoutes({ cycles: redditCycles, siteOr404 }),
     ...articleEditorRoutes({ editor, siteOr404 }),
     ...calendarRoutes({ calendar, history }),
+    ...feedRoutes({ feed }),
     ...phoneRoutes({ phone, lens: phoneLens, analyst }),
     ...storyRoutes({ story, siteOr404 }),
     ...todoRoutes({ todos }),
@@ -493,10 +497,16 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ['GET', /^\/api\/github\/overview$/, async ({ query }) => {
       const range = query.get('range') || '28d';
       const site = query.get('site') && (await store.sites()).find((s) => s.id === query.get('site'));
-      if (!site) return githubOverview(githubDb(), range);
+      if (!site) {
+        const all = githubOverview(githubDb(), range);
+        const [{ homeRepos }, { login }] = [await store.get(), githubStatus(github.dbPath)];
+        return { ...all, repos: all.repos.map((r) => ({ ...r, home: showsOnHome(r, homeRepos, login) })) };
+      }
       const scope = await siteRepoScope(site);
       return { ...githubOverview(githubDb(), range, new Set(scope.repos)), scope };
     }],
+    // Show a repo on Home as open source, or not.
+    ['POST', /^\/api\/github\/home$/, async ({ body }) => setHomeRepo(store, { name: String(body?.name || ''), on: body?.on }, githubOverview(githubDb(), '7d').repos.map((r) => r.name))],
     // Each site and the repos that belong to it, for Settings → GitHub.
     ['GET', /^\/api\/github\/sites$/, async () => ({
       sites: await Promise.all((await store.sites()).filter((s) => !s.demo).map(async (site) => {

@@ -14,7 +14,7 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS repos (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT DEFAULT NULL,
   archived BOOLEAN DEFAULT FALSE, stars_synced BOOLEAN DEFAULT FALSE,
-  fork BOOLEAN DEFAULT FALSE, hidden BOOLEAN DEFAULT FALSE
+  fork BOOLEAN DEFAULT FALSE, hidden BOOLEAN DEFAULT FALSE, private BOOLEAN DEFAULT NULL
 );
 CREATE TABLE IF NOT EXISTS repo_stats (
   repo_id INTEGER NOT NULL, date TEXT NOT NULL,
@@ -66,6 +66,8 @@ export function openWritable(path) {
   const db = new DatabaseSync(path, { timeout: 5000 });
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  // Databases from before Home listed open-source repos: unknown until the next sync.
+  if (!db.prepare('PRAGMA table_info(repos)').all().some((c) => c.name === 'private')) db.exec('ALTER TABLE repos ADD COLUMN private BOOLEAN DEFAULT NULL');
   return db;
 }
 
@@ -215,10 +217,10 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
       const repos = (await paginate('/user/repos?affiliation=owner,collaborator,organization_member&visibility=all', token))
         .filter((r) => r.permissions?.push || r.permissions?.admin);
       const date = todayKey();
-      const upsert = db.prepare(`INSERT INTO repos (id, name, description, archived, fork, hidden) VALUES (?, ?, ?, ?, ?, 0)
+      const upsert = db.prepare(`INSERT INTO repos (id, name, description, archived, fork, private, hidden) VALUES (?, ?, ?, ?, ?, ?, 0)
         ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description,
-          archived = excluded.archived, fork = excluded.fork, hidden = 0`);
-      for (const r of repos) upsert.run(r.id, r.full_name, r.description, r.archived ? 1 : 0, r.fork ? 1 : 0);
+          archived = excluded.archived, fork = excluded.fork, private = excluded.private, hidden = 0`);
+      for (const r of repos) upsert.run(r.id, r.full_name, r.description, r.archived ? 1 : 0, r.fork ? 1 : 0, r.private === undefined ? null : r.private ? 1 : 0);
       // Repos that disappeared (deleted, access lost) stay in history but leave the views, as in ghstats.
       const live = new Set(repos.map((r) => r.id));
       for (const row of db.prepare('SELECT id FROM repos WHERE hidden = 0').all()) {
