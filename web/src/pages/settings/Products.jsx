@@ -5,7 +5,7 @@ import { Card, ErrorState, Loading } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 
-const HOST_BRAND = { firebase: 'firebase', vercel: 'vercel', netlify: 'netlify', fly: 'fly', 'github-pages': 'github' };
+export const HOST_BRAND = { firebase: 'firebase', vercel: 'vercel', netlify: 'netlify', fly: 'fly', 'github-pages': 'github' };
 // Hosts whose deploys Kauzl reads through a connection, picked like a Vercel project.
 const DEPLOY_HOSTS = {
   netlify: { name: 'Netlify', what: 'site', field: 'siteId', connect: '#/account?i=netlify' },
@@ -19,13 +19,16 @@ const bareHost = (host) => String(host || '').toLowerCase().replace(/^www\./, ''
 // Form state for a product (or a site's product), with defaults from its site.
 export function productFormState(initial, setup) {
   const s = setup.options.sites.find((x) => x.id === initial.siteId);
+  const hosts = hostsOf(initial, setup, initial.siteId);
   return {
     label: initial.label || '',
     siteId: initial.siteId || '',
     repos: initial.repos || [],
     extensionIds: initial.extensionIds || [],
     domains: initial.domains || (s && !s.demo && s.host ? [{ name: bareHost(s.host) }] : []),
-    hosting: initial.hosting || hostingFromLinks(setup, initial.siteId),
+    hosts,
+    // What the form opened with, so a host taken out is unlinked on save.
+    hostsBefore: hosts,
     keywords: initial.keywords || [],
   };
 }
@@ -96,13 +99,13 @@ export function ProductStages({ form, set, setup, inSite = false, only = '', ski
       {show('domains') && (
       <Stage icon="globe" title="Domains" sub="Expiry, DNS and SSL are checked from public records. No registrar login needed." done={form.domains.length > 0}>
         <Domains domains={form.domains} registrars={setup.registrars} hostingNames={Object.fromEntries(setup.hosting.map((h) => [h.key, h.label]))} onChange={(domains) => set({ domains })}
-          onHostingGuess={(provider) => !form.hosting?.provider && set({ hosting: { provider } })} />
+          onHostingGuess={(provider) => !form.hosts.length && set({ hosts: [{ provider }] })} />
       </Stage>
       )}
 
       {show('hosting') && (
-      <Stage icon="rocket" brand={HOST_BRAND[form.hosting?.provider]} title="Hosting & deploys" sub="Where the site runs. Firebase, Vercel, Netlify and Fly.io send each deploy to Trends; other hosts are noted for context." done={hostingState(form.hosting)}>
-        <Hosting hosting={form.hosting || {}} setup={setup} siteId={form.siteId || (inSite ? 'new' : '')} hint={hint} onChange={(hosting) => set({ hosting })} />
+      <Stage icon="rocket" brand={form.hosts.length === 1 ? HOST_BRAND[form.hosts[0].provider] : ''} title="Hosting & deploys" sub="Where the site runs. Pick every host it uses. Firebase, Vercel, Netlify and Fly.io send each deploy to Trends; other hosts are noted for context." done={hostsState(form.hosts)}>
+        <Hosts hosts={form.hosts} before={form.hostsBefore} setup={setup} siteId={form.siteId || (inSite ? 'new' : '')} hint={hint} onChange={(hosts) => set({ hosts })} />
       </Stage>
       )}
 
@@ -140,21 +143,27 @@ export function ProductStages({ form, set, setup, inSite = false, only = '', ski
   );
 }
 
-function hostingFromLinks(setup, siteId) {
-  if (!siteId) return {};
+// Every host a site runs on: the ones picked for it, then any other one that a connection says serves it.
+export function hostsOf(product, setup, siteId) {
+  const picked = product?.hosts || [];
+  if (!siteId || !setup) return picked;
   const fb = setup.firebase.links.find((l) => l.siteId === siteId);
-  if (fb) return { provider: 'firebase', firebase: { project: fb.project, service: fb.service, location: fb.location } };
-  const vc = setup.vercel.matches[siteId];
-  if (vc) return { provider: 'vercel', vercel: { projectId: vc } };
-  return {};
+  const links = {
+    firebase: fb && { project: fb.project, service: fb.service, location: fb.location },
+    vercel: setup.vercel.matches[siteId] && { projectId: setup.vercel.matches[siteId] },
+    netlify: setup.netlify.matches[siteId] && { siteId: setup.netlify.matches[siteId] },
+    fly: setup.fly.matches[siteId] && { app: setup.fly.matches[siteId] },
+  };
+  return [
+    ...picked.map((h) => (links[h.provider] && !h[h.provider] ? { ...h, [h.provider]: links[h.provider] } : h)),
+    ...Object.keys(links).filter((key) => links[key] && !picked.some((h) => h.provider === key)).map((key) => ({ provider: key, [key]: links[key] })),
+  ];
 }
 
-// Set, or picked but its deploy feed still needs a backend/project ('warn').
-function hostingState(h) {
-  if (!h?.provider) return false;
-  if (h.provider === 'firebase' && !h.firebase?.service) return 'warn';
-  if (h.provider === 'vercel' && !h.vercel?.projectId) return 'warn';
-  return true;
+// Set, or picked but one still needs its backend, project or app ('warn').
+function hostsState(hosts) {
+  if (!hosts.length) return false;
+  return hosts.some((h) => (h.provider === 'firebase' ? !h.firebase?.service : ['vercel', 'netlify', 'fly'].includes(h.provider) && !h[h.provider])) ? 'warn' : true;
 }
 
 function Stage({ id, icon, brand = '', title, sub, done, children }) {
@@ -252,25 +261,47 @@ function nameWords(text) {
   return [...new Set([...parts, ...(joined.length >= 5 ? [joined] : [])])];
 }
 
-function Hosting({ hosting, setup, siteId, hint = '', onChange }) {
-  const provider = hosting.provider || '';
+// A host's logo, or its first letter when it has none.
+const HostLogo = ({ host }) => (HOST_BRAND[host.key] ? <BrandIcon name={HOST_BRAND[host.key]} small /> : <span class="provider-letter" aria-hidden="true">{host.label[0]}</span>);
+
+// The hosts as a list to tick, then one panel for each ticked host.
+function Hosts({ hosts, before, setup, siteId, hint = '', onChange }) {
+  const has = (key) => hosts.some((h) => h.provider === key);
+  // Ticking one again brings back what it was linked to.
+  const toggle = (key) => onChange(has(key) ? hosts.filter((h) => h.provider !== key) : [...hosts, before.find((h) => h.provider === key) || { provider: key }]);
+  return (
+    <div class="stack gap-10">
+      <div class="provider-grid" role="group" aria-label="Hosts">
+        {setup.hosting.map((h) => (
+          <button key={h.key} type="button" role="checkbox" aria-checked={has(h.key)} class={`provider${has(h.key) ? ' on' : ''}`} onClick={() => toggle(h.key)}>
+            <HostLogo host={h} />
+            <span class="provider-b"><b>{h.label}</b><small>{h.feed ? 'Deploys in Trends' : 'Noted only'}</small></span>
+            {has(h.key) && <Icon name="check" size={14} class="provider-check" />}
+          </button>
+        ))}
+      </div>
+      {before.some((h) => h.firebase) && !has('firebase') && (
+        <div class="nx-note-line bad" role="status">
+          <Icon name="triangle" size={15} /><span><b>Saving unlinks Firebase</b> and deletes the requests Kauzl has read from it for this site. Tick it again to keep them.</span>
+        </div>
+      )}
+      {setup.hosting.filter((h) => has(h.key)).map((h) => (
+        <HostPanel key={h.key} hosting={hosts.find((x) => x.provider === h.key)} setup={setup} siteId={siteId} hint={hint}
+          onChange={(next) => onChange(hosts.map((x) => (x.provider === h.key ? next : x)))} />
+      ))}
+    </div>
+  );
+}
+
+function HostPanel({ hosting, setup, siteId, hint, onChange }) {
+  const { provider } = hosting;
   const chosen = setup.hosting.find((h) => h.key === provider);
   const host = String(hint || '').toLowerCase().replace(/^www\./, '');
   // The Vercel project that serves this address, if there is one.
   const vercelMatch = provider === 'vercel' && !hosting.vercel?.projectId && host
     ? setup.vercel.projects?.find((p) => p.domains?.some((d) => d.replace(/^www\./, '') === host)) : null;
   return (
-    <div class="stack gap-10">
-      <div class="provider-grid" role="radiogroup" aria-label="Hosting provider">
-        {setup.hosting.map((h) => (
-          <button key={h.key} type="button" role="radio" aria-checked={provider === h.key} class={`provider${provider === h.key ? ' on' : ''}`}
-            onClick={() => onChange(provider === h.key ? {} : { provider: h.key, ...(h.key === 'firebase' ? { firebase: hosting.firebase } : {}), ...(h.key === 'vercel' ? { vercel: hosting.vercel } : {}), ...(DEPLOY_HOSTS[h.key] ? { [h.key]: hosting[h.key] } : {}) })}>
-            {HOST_BRAND[h.key] ? <BrandIcon name={HOST_BRAND[h.key]} small /> : <span class="provider-letter" aria-hidden="true">{h.label[0]}</span>}
-            <span class="provider-b"><b>{h.label}</b><small>{h.feed ? 'Deploys in Trends' : 'Noted only'}</small></span>
-          </button>
-        ))}
-      </div>
-
+    <>
       {provider === 'firebase' && (
         <div class="host-panel">
           <p class="host-panel-h"><BrandIcon name="firebase" small /><b>Link the App Hosting backend</b></p>
@@ -307,25 +338,26 @@ function Hosting({ hosting, setup, siteId, hint = '', onChange }) {
       )}
 
       {DEPLOY_HOSTS[provider] && (
-        <DeployHost provider={provider} hosting={hosting} state={setup[provider] || { connected: false, items: [], matches: {} }} siteId={siteId} host={host} onChange={onChange} />
+        <DeployHost provider={provider} hosting={hosting} state={setup[provider]} host={host} onChange={onChange} />
       )}
 
       {chosen && !chosen.feed && (
         <div class="host-panel">
+          <p class="host-panel-h"><HostLogo host={chosen} /><b>{chosen.label}</b></p>
           <label class="field host-field"><span class="field-label">Plan or note <small>optional</small></span>
             <input value={hosting.note || ''} placeholder={provider === 'hostinger' ? 'Business Web Hosting, renews Mar' : provider === 'fly' ? 'App name, e.g. my-app (one machine, sin)' : 'Anything worth remembering'} onInput={(e) => onChange({ ...hosting, note: e.currentTarget.value })} />
           </label>
           <small class="muted">{chosen.label} has no deploy feed Kauzl can read, so GitHub releases, Web Store versions and your own notes mark changes in Trends.</small>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
 // Netlify site or Fly.io app: pick the one that serves this address, or connect the host first.
-function DeployHost({ provider, hosting, state, siteId, host, onChange }) {
+function DeployHost({ provider, hosting, state, host, onChange }) {
   const d = DEPLOY_HOSTS[provider];
-  const picked = hosting[provider]?.[d.field] ?? (state.matches?.[siteId] || '');
+  const picked = hosting[provider]?.[d.field] || '';
   const suggest = !picked && host ? state.items.find((x) => x.domain?.replace(/^www\./, '') === host) : null;
   const pick = (id) => onChange({ ...hosting, [provider]: id ? { [d.field]: id } : undefined });
   return (

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProduct } from '../server/products.mjs';
+import { normalizeProduct, createProducts } from '../server/products.mjs';
 import { registrarKey, guessHosting, createProductSetup } from '../server/product-setup.mjs';
 import { gradeDomains, hostingContext, gradeDeploys } from '../server/journey.mjs';
 import { deriveTerms } from '../server/mentions.mjs';
@@ -16,7 +16,8 @@ test('normalizeProduct: domains, hosting and keywords per stage', () => {
     keywords: ['Infra Plan', 'infra plan'],
   });
   assert.deepEqual(p.domains, [{ name: 'infraplan.cloud' }, { name: 'docs.infraplan.cloud', registrar: 'hostinger' }]);
-  assert.deepEqual(p.hosting, { provider: 'hostinger', note: 'Business plan' });
+  assert.deepEqual(p.hosts, [{ provider: 'hostinger', note: 'Business plan' }], 'an older single host becomes a list of one');
+  assert.equal(p.hosting, undefined);
   assert.deepEqual(p.keywords, ['infra plan']);
   // A domain alone is enough to make a product.
   assert.equal(normalizeProduct({ label: 'X', domains: ['x-site.com'] }).id, 'x');
@@ -53,10 +54,13 @@ test('gradeDomains: worst domain wins and items name the domain', () => {
 
 test('hostingContext explains hosts without a deploy feed', () => {
   const quiet = gradeDeploys({ ships: [], dates: ['2026-10-30'] });
-  const h = hostingContext(quiet, { provider: 'hostinger', note: 'Business plan' }, false);
+  const h = hostingContext(quiet, [{ provider: 'hostinger', note: 'Business plan' }], false);
   assert.equal(h.headline, 'Hostinger: no deploy feed. Add a note when you ship');
   assert.equal(h.items[0].text, 'Hostinger · Business plan');
-  assert.equal(hostingContext(quiet, { provider: 'firebase' }, false).headline, 'Firebase backend not linked yet');
+  assert.equal(hostingContext(quiet, [{ provider: 'firebase' }], false).headline, 'Firebase backend not linked yet');
+  const two = hostingContext(quiet, [{ provider: 'firebase' }, { provider: 'fly' }], false);
+  assert.equal(two.headline, quiet.headline, 'another host with deploys still answers');
+  assert.deepEqual(two.items.slice(0, 2).map((i) => i.text), ['Firebase App Hosting', 'Fly.io']);
   assert.equal(hostingContext(quiet, null, false), quiet);
 });
 
@@ -120,4 +124,47 @@ test('guessHosting knows Fly.io from its CNAME', () => {
   assert.equal(guessHosting({ cname: ['my-app.fly.dev.'], a: [] }), 'fly');
   assert.equal(guessHosting({ cname: ['my-app.fly.dev'], a: [] }), 'fly');
   assert.equal(guessHosting({ cname: ['notfly.dev.example.com'], a: [] }), '');
+});
+
+test('a site can run on several hosts, and taking one out unlinks only that one', async () => {
+  const calls = [];
+  const matcher = (key) => ({ setMatch: async (...a) => calls.push([key, ...a]) });
+  const setup = createProductSetup({
+    products: { save: async (input) => normalizeProduct(input) },
+    store: {},
+    firebase: { status: async () => ({ links: [{ siteId: 's1', project: 'my-proj-1', service: 'web' }] }), setLink: async (...a) => calls.push(['firebase', ...a]) },
+    vercel: matcher('vercel'), netlify: matcher('netlify'), fly: matcher('fly'),
+    journey: {}, mentions: {},
+  });
+  const vercel = { provider: 'vercel', vercel: { projectId: 'prj_abc123' } };
+  const fly = { provider: 'fly', fly: { app: 'my-app' } };
+  const firebase = { provider: 'firebase', firebase: { project: 'my-proj-1', service: 'web' } };
+  const save = async (hosts, hostsBefore) => { calls.length = 0; return setup.save({ label: 'App', siteId: 's1', hosts, hostsBefore }); };
+
+  const both = await save([vercel, fly, { provider: 'fly', fly: { app: 'other' } }], []);
+  assert.deepEqual(both.hosts, [vercel, fly], 'one entry a host');
+  assert.deepEqual(both.linked, ['vercel', 'fly']);
+  assert.deepEqual(calls, [['vercel', 's1', 'prj_abc123'], ['fly', 's1', 'my-app']]);
+
+  const one = await save([fly], [vercel, fly]);
+  assert.deepEqual(one.unlinked, ['vercel']);
+  assert.deepEqual(calls, [['fly', 's1', 'my-app'], ['vercel', 's1', '']]);
+
+  // Still picked, but no app chosen any more.
+  assert.deepEqual((await save([{ provider: 'fly' }], [fly])).unlinked, ['fly']);
+
+  // Unlinking Firebase deletes its history, so only a form that showed it can do that.
+  assert.deepEqual((await save([fly])).unlinked, []);
+  assert.equal(calls.some(([key]) => key === 'firebase'), false);
+  assert.deepEqual((await save([{ provider: 'firebase' }], [firebase])).unlinked, []);
+  assert.deepEqual((await save([], [firebase])).unlinked, ['firebase']);
+  assert.deepEqual(calls, [['firebase', 's1', null]]);
+});
+
+test('a product saved with one host reads as a list of hosts', async () => {
+  const saved = { products: [{ id: 'app', label: 'App', siteId: 's1', hosting: { provider: 'fly' } }, { id: 'b', label: 'B', siteId: 's2', hosts: [{ provider: 'vercel' }] }] };
+  const products = createProducts({ store: { get: async () => saved } });
+  const [a, b] = await products.list();
+  assert.deepEqual(a, { id: 'app', label: 'App', siteId: 's1', hosts: [{ provider: 'fly' }] });
+  assert.deepEqual(b.hosts, [{ provider: 'vercel' }]);
 });

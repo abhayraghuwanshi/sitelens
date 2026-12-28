@@ -6,7 +6,7 @@ import { usePhoneWidth } from '../next/Page.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
-import { ProductForm, ProductStages, productFormState, useFocusStage } from './settings/Products.jsx';
+import { ProductForm, ProductStages, productFormState, useFocusStage, hostsOf, HOST_BRAND } from './settings/Products.jsx';
 import { BingSettings, KeyForm } from './settings/BingSettings.jsx';
 import { useOtherSources, OtherSourceFields, saveSourcePicks } from './settings/SiteSources.jsx';
 import { GitHubRepos } from './settings/GitHubRepos.jsx';
@@ -152,6 +152,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   const { auth, sites } = state;
   const phone = usePhoneWidth();
   const setup = useAsync(() => api.get('/products/setup'), []);
+  const stored = useAsync(() => api.get('/metrics'), []);
   const base = location.hash.startsWith('#/account') ? '/account' : '/settings';
   const go = (extra = {}) => navigate(`${base}${qs({ tab: 'sites', ...extra })}`);
 
@@ -176,7 +177,8 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
     if (site.id && part === 'goals') { navigate(`/site/${site.id}/goals?edit=1`); return null; }
     const toList = () => go({ edit: site.id });
     if (site.id && !part) {
-      return <>{back}<SiteParts site={site} setup={setup.data} onPart={(k) => go({ edit: site.id, part: k })} phone={phone} onRemove={async () => {
+      return <>{back}<SiteParts site={site} setup={setup.data} databases={databasesOf(site.id, stored.data)}
+        onPart={(k) => (k === 'databases' ? navigate(databasesHref(site.id, databasesOf(site.id, stored.data))) : go({ edit: site.id, part: k }))} phone={phone} onRemove={async () => {
         if (!confirm(`Remove ${site.label} from Kauzl? Its data stays in GA4 and Search Console.`)) return;
         await api.del(`/sites/${site.id}`); onChange(); go();
       }} /></>;
@@ -196,6 +198,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
           onCancel={() => (timeline ? (location.hash = timeline) : part ? toList() : go())}
           onSaved={(saved) => {
             onChange();
+            setup.reload();
             if (timeline) location.hash = timeline;
             else if (part) toList();
             else navigate(`/site/${saved.id}`);
@@ -244,7 +247,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   if (phone) {
     return (
       <>
-        <h2 class="nx-h2 sp-h">Sites &amp; products <span class="nx-h2-sub">Each with its analytics, hosting, repos, store listings and goals</span></h2>
+        <h2 class="nx-h2 sp-h">Sites &amp; products <span class="nx-h2-sub">Each with its analytics, hosting, databases, repos, store listings and goals</span></h2>
         <div class="nx-mlist">
           {sites.map((s) => (
             <a key={s.id} class="nx-mrow site-mrow" href={siteHref(s)}>
@@ -252,7 +255,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
               <span class="nx-mrow-main">
                 <b>{s.label}</b>
                 <span class="nx-mrow-sub"><span class="nx-mrow-path sp-host">{s.demo ? 'Built-in sample' : s.host}</span></span>
-                {s.demo ? <span class="nx-mrow-sub"><span>Sample data</span></span> : <SiteSources site={s} product={productOf(s.id)} setup={setup.data} />}
+                {s.demo ? <span class="nx-mrow-sub"><span>Sample data</span></span> : <SiteSources site={s} product={productOf(s.id)} setup={setup.data} databases={databasesOf(s.id, stored.data)} />}
               </span>
               <Icon name="chevron" size={13} class="nx-mrow-go" />
             </a>
@@ -276,7 +279,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   return (
     <>
       <div class="sp-head">
-        <p class="muted small">Everything you track, each with what it runs on: analytics, hosting, repos, store listings and goals. Something without a website, like an extension or a CLI, sits here too.</p>
+        <p class="muted small">Everything you track, each with what it runs on: analytics, hosting, databases, repos, store listings and goals. Something without a website, like an extension or a CLI, sits here too.</p>
         <div class="row">
           <button class="btn primary" type="button" onClick={() => go({ edit: 'new' })}><Icon name="plus" size={13} /> Add a site or product</button>
         </div>
@@ -297,7 +300,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
                     </div>
                   </div>
                 </td>
-                <td>{s.demo ? <span class="muted small">Sample data</span> : <SiteSources site={s} product={productOf(s.id)} setup={setup.data} />}</td>
+                <td>{s.demo ? <span class="muted small">Sample data</span> : <SiteSources site={s} product={productOf(s.id)} setup={setup.data} databases={databasesOf(s.id, stored.data)} />}</td>
                 <td class="num nowrap">
                   {s.demo
                     ? <button class="btn ghost" type="button" onClick={async () => { await api.del(`/sites/${s.id}`); onChange(); setup.reload(); }}>Hide</button>
@@ -340,6 +343,7 @@ const PARTS = [
   { key: 'bigquery', title: 'BigQuery export', icon: 'database' },
   { key: 'domains', title: 'Domains', icon: 'globe' },
   { key: 'hosting', title: 'Hosting & deploys', icon: 'rocket' },
+  { key: 'databases', title: 'Databases', icon: 'database' },
   { key: 'code', title: 'Code & releases', icon: 'github' },
   { key: 'distribution', title: 'Distribution', icon: 'puzzle' },
   { key: 'goals', title: 'Goals', icon: 'target' },
@@ -349,17 +353,37 @@ const PARTS = [
 ];
 const FOCUS_PART = { goals: 'goals', domains: 'domains', hosting: 'hosting', repos: 'code', code: 'code', distribution: 'distribution' };
 
+const hostLabel = (setup, key) => setup?.hosting.find((h) => h.key === key)?.label || key;
+
+// The databases a site uses: `saved` ones, and a D1 that only its .sitelens.yml names, which still needs a token.
+function databasesOf(id, data) {
+  const { dataSources = [], metrics = [] } = data || {};
+  const mine = metrics.filter((m) => m.siteId === id);
+  const reads = (d, m) => m.source.dataSource === d.id || (d.kind === 'd1' && m.source.type === 'd1' && m.source.databaseId === d.config.databaseId);
+  const inline = mine.find((m) => m.source.type === 'd1' && !dataSources.some((d) => reads(d, m)))?.source;
+  return {
+    saved: dataSources.filter((d) => d.siteIds.includes(id) || mine.some((m) => reads(d, m))),
+    named: inline ? { platform: 'd1', name: 'Cloudflare D1', accountId: inline.accountId, databaseId: inline.databaseId } : null,
+  };
+}
+// Its Databases page, or the form that adds the first one with this site ticked.
+function databasesHref(id, { saved, named }) {
+  if (saved.length) return `/site/${encodeURIComponent(id)}/databases`;
+  return `/account?${new URLSearchParams({ i: 'metrics', source: 'new', to: 'page', site: id, ...(named ? { platform: 'd1', accountId: named.accountId, databaseId: named.databaseId } : {}) })}`;
+}
+
 // The site's settings as a list: each part with what it's set to now; a row opens that part alone.
-function SiteParts({ site, setup, onPart, onRemove }) {
+function SiteParts({ site, setup, databases, onPart, onRemove }) {
   const config = useAsync(() => api.get(`/sites/${site.id}/config`), [site.id]);
   const p = setup?.products.find((x) => x.siteId === site.id);
   const n = (count, word) => (count ? `${count} ${word}${count > 1 ? 's' : ''}` : '');
-  const hosting = setup?.hosting.find((h) => h.key === p?.hosting?.provider)?.label;
+  const hosts = hostsOf(p, setup, site.id);
   const now = {
     analytics: [site.host, site.propertyId && 'GA4', site.searchSite && 'Search Console'].filter(Boolean).join(' · '),
     bigquery: site.bq ? `${site.bq.dataProject}.${site.bq.dataset}` : '',
     domains: (p?.domains || []).map((d) => d.name).join(', '),
-    hosting: hosting || '',
+    hosting: hosts.map((h) => hostLabel(setup, h.provider)).join(', '),
+    databases: databases.saved.map((d) => d.name).join(', '),
     code: n(p?.repos?.length, 'repo'),
     distribution: n(p?.extensionIds?.length, 'listing'),
     goals: config.loading ? 'Checking…' : config.error ? 'Couldn’t be read. Open to try again' : n(config.data?.config?.goals?.length, 'goal'),
@@ -367,12 +391,15 @@ function SiteParts({ site, setup, onPart, onRemove }) {
     sharing: 'People who can view this site, by email',
     leaveout: 'Bot-like visits, by country, kept out of the numbers',
   };
-  // Parts that come from one service show its logo; the rest keep a plain icon.
-  const host = p?.hosting?.provider;
+  // Parts that come from one service show its logo; one with several lists them at the end; the rest keep a plain icon.
+  const logos = { hosting: hosts.map((h) => HOST_BRAND[h.provider]).filter(Boolean), databases: [...databases.saved, databases.named].filter(Boolean).map((d) => d.platform) };
+  const only = (list) => (list.length === 1 ? list[0] : '');
   const brand = {
     analytics: 'analytics', bigquery: 'bigquery', code: 'github', distribution: p?.extensionIds?.length && p.extensionIds.every(isApp) ? 'appstore' : 'extensions',
-    hosting: host === 'github-pages' ? 'github' : ['firebase', 'vercel'].includes(host) ? host : '',
+    hosting: hosts.length === 1 ? only(logos.hosting) : '', databases: only(logos.databases),
   };
+  // What an empty part says, when it can say more than that it's empty.
+  const missing = { databases: databases.named ? 'Cloudflare D1, named in .sitelens.yml. Add its token to see how full it is' : '' };
   return (
     <div class="sp-wrap">
       <header class="sp-site-head">
@@ -389,8 +416,11 @@ function SiteParts({ site, setup, onPart, onRemove }) {
           return (
             <button key={x.key} type="button" class={`nx-mrow sp-part${set ? '' : ' unset'}`} onClick={() => onPart(x.key)}>
               {brand[x.key] ? <BrandIcon name={brand[x.key]} /> : <span class="nx-hk"><Icon name={x.icon} size={15} /></span>}
-              <span class="nx-mrow-main"><b>{x.title}</b><span class="nx-mrow-sub"><span>{now[x.key] || 'Not set yet'}</span></span></span>
-              {set ? <Icon name="chevron" size={13} class="nx-mrow-go" /> : <span class="sp-setup">Set up</span>}
+              <span class="nx-mrow-main"><b>{x.title}</b><span class="nx-mrow-sub"><span>{now[x.key] || missing[x.key] || 'Not set yet'}</span></span></span>
+              <span class="sp-part-end">
+                {!brand[x.key] && logos[x.key]?.map((name, i) => <BrandIcon key={i} name={name} small />)}
+                {set ? <Icon name="chevron" size={13} class="nx-mrow-go" /> : <span class="sp-setup">Set up</span>}
+              </span>
             </button>
           );
         })}
@@ -405,14 +435,16 @@ function SiteParts({ site, setup, onPart, onRemove }) {
 
 // What a site's product runs on, in one line: hosting, repos, extensions, goals.
 // What a site is connected to, as a row of small logos; the details (IDs, names) are in each one's tooltip.
-function SiteSources({ site, product, setup }) {
+function SiteSources({ site, product, setup, databases }) {
   const items = [];
   if (site.propertyId) items.push({ brand: 'analytics', title: `GA4 property ${site.propertyId}` });
   if (site.searchSite) items.push({ brand: 'search', title: `Search Console: ${site.searchSite}` });
   if (site.bq) items.push({ brand: 'bigquery', title: `BigQuery: ${site.bq.dataProject}.${site.bq.dataset}${site.bq.sessionsTable ? ' (rollup)' : ''}` });
-  const host = product?.hosting?.provider;
-  const hostLabel = setup?.hosting.find((h) => h.key === host)?.label || host;
-  if (host) items.push({ brand: host === 'github-pages' ? 'github' : host, title: `Runs on ${hostLabel}`, text: ['firebase', 'vercel', 'github-pages'].includes(host) ? '' : hostLabel });
+  for (const { provider } of hostsOf(product, setup, site.id)) {
+    const label = hostLabel(setup, provider);
+    items.push({ brand: HOST_BRAND[provider], title: `Runs on ${label}`, text: HOST_BRAND[provider] ? '' : label });
+  }
+  for (const d of databases ? [...databases.saved, databases.named].filter(Boolean) : []) items.push({ brand: d.platform, title: `Database: ${d.name}` });
   if (product?.repos.length) items.push({ brand: 'github', title: product.repos.join(', '), count: product.repos.length });
   if (product?.extensionIds.length) items.push({ brand: product.extensionIds.every(isApp) ? 'appstore' : 'extensions', title: `${product.extensionIds.length} store listing${product.extensionIds.length > 1 ? 's' : ''}`, count: product.extensionIds.length });
   if (!items.length) return <span class="muted small">Nothing connected yet</span>;

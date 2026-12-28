@@ -1,7 +1,7 @@
 // Product setup: the provider choices behind each journey stage, and saving a
 // product together with the hosting links its deploy feed needs. Firebase and
 // Vercel links stay keyed by site (that's how their syncs store history), so a
-// product's hosting choice is written through to them on save.
+// product's hosts are written through to them on save.
 
 import { REGISTRARS, HOSTING } from './products.mjs';
 import { ValidationError } from './store.mjs';
@@ -109,33 +109,45 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
     };
   }
 
-  // Saves the product, then points the site's Firebase/Vercel link at the chosen backend.
+  // Saves the product, then points the site at the backend, project or app picked on each of its hosts.
+  // `hostsBefore`: the hosts the form opened with. One that's gone since is unlinked; one the
+  // form never showed is left alone.
   async function save(input) {
     const product = await products.save(input);
-    const h = product.hosting;
+    const { siteId, hosts = [] } = product;
     const linked = [];
-    if (h?.provider === 'firebase' && h.firebase && product.siteId) {
-      const current = (await firebase.status()).links.find((l) => l.siteId === product.siteId);
-      if (!current || current.project !== h.firebase.project || current.service !== h.firebase.service) {
-        await firebase.setLink(product.siteId, h.firebase);
-        linked.push('firebase');
+    const unlinked = [];
+    if (siteId) {
+      const matchers = { vercel: [vercel, 'projectId'], netlify: [netlify, 'siteId'], fly: [fly, 'app'] };
+      for (const h of hosts) {
+        if (h.firebase) {
+          const current = (await firebase.status()).links.find((l) => l.siteId === siteId);
+          // Linking the same backend again would wipe the site's log history.
+          if (current && current.project === h.firebase.project && current.service === h.firebase.service) continue;
+          await firebase.setLink(siteId, h.firebase);
+          linked.push('firebase');
+        }
+        const [source, field] = matchers[h.provider] || [];
+        if (source && h[h.provider]) {
+          await source.setMatch(siteId, h[h.provider][field]);
+          linked.push(h.provider);
+        }
       }
-    }
-    if (h?.provider === 'vercel' && h.vercel && product.siteId) {
-      await vercel.setMatch(product.siteId, h.vercel.projectId);
-      linked.push('vercel');
-    }
-    if (h?.provider === 'netlify' && h.netlify && product.siteId && netlify) {
-      await netlify.setMatch(product.siteId, h.netlify.siteId);
-      linked.push('netlify');
-    }
-    if (h?.provider === 'fly' && h.fly && product.siteId && fly) {
-      await fly.setMatch(product.siteId, h.fly.app);
-      linked.push('fly');
+      for (const was of Array.isArray(input.hostsBefore) ? input.hostsBefore : []) {
+        const key = was?.provider;
+        const kept = hosts.find((h) => h.provider === key);
+        if (key === 'firebase' && was.firebase && !kept) {
+          await firebase.setLink(siteId, null);
+          unlinked.push(key);
+        } else if (Object.hasOwn(matchers, key) && matchers[key][0] && was[key] && !kept?.[key]) {
+          await matchers[key][0].setMatch(siteId, '');
+          unlinked.push(key);
+        }
+      }
     }
     journey.clear?.(product.id);
     outcomes?.clear(product.id);
-    return { ...product, linked };
+    return { ...product, linked, unlinked };
   }
 
   return { options, detect, save };

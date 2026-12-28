@@ -72,6 +72,13 @@ function normalizeHosting(input) {
   if (input.note) out.note = String(input.note).trim().slice(0, 140);
   return out;
 }
+
+// A product can run on several hosts, one entry each. Products saved before that have a single `hosting`.
+const hostsIn = (p) => (Array.isArray(p.hosts) ? p.hosts : p.hosting ? [p.hosting] : []);
+function normalizeHosts(input) {
+  const hosts = hostsIn(input).map(normalizeHosting).filter(Boolean);
+  return hosts.filter((h, i) => hosts.findIndex((x) => x.provider === h.provider) === i);
+}
 // Business goals: what counts as a step towards a result, and what counts as the
 // result itself. Site goals are measured from GA4; the rest from synced sources.
 // They are kept in one place, the site's .sitelens.yml (site-config.mjs), never on the product.
@@ -140,10 +147,9 @@ export function normalizeProduct(input = {}) {
     if (registrar && !REGISTRARS[registrar]) throw new ValidationError(`Unknown registrar “${registrar}”.`);
     domains.push(registrar ? { name, registrar } : { name });
   }
-  const hosting = normalizeHosting(input.hosting);
-  if (hosting?.provider === 'firebase' && hosting.firebase && !siteId) throw new ValidationError('Pick the analytics site too: Firebase request logs are stored per site.');
-  if (hosting?.provider === 'vercel' && hosting.vercel && !siteId) throw new ValidationError('Pick the analytics site too: Vercel deploys are matched per site.');
-  if ((hosting?.netlify || hosting?.fly) && !siteId) throw new ValidationError('Pick the analytics site too: deploys are matched per site.');
+  const hosts = normalizeHosts(input);
+  if (!siteId && hosts.some((h) => h.firebase)) throw new ValidationError('Pick the analytics site too: Firebase request logs are stored per site.');
+  if (!siteId && hosts.some((h) => h.vercel || h.netlify || h.fly)) throw new ValidationError('Pick the analytics site too: deploys are matched per site.');
   const keywords = [...new Set((input.keywords || []).map((k) => String(k).trim().toLowerCase()).filter(Boolean))].slice(0, 20);
   const bad2 = keywords.find((k) => k.length < 4 || k.length > 60);
   if (bad2) throw new ValidationError(`Keyword “${bad2}” must be 4–60 characters.`);
@@ -151,7 +157,7 @@ export function normalizeProduct(input = {}) {
   return {
     id, label, siteId, repos, extensionIds,
     ...(domains.length ? { domains } : {}),
-    ...(hosting ? { hosting } : {}),
+    ...(hosts.length ? { hosts } : {}),
     ...(keywords.length ? { keywords } : {}),
   };
 }
@@ -214,7 +220,7 @@ export function createProducts({ store, auth, extensions, listingProperty, appSt
   const cache = createCache();
 
   async function list() {
-    return (await store.get()).products || [];
+    return ((await store.get()).products || []).map(({ hosting, ...p }) => (hosting && !p.hosts ? { ...p, hosts: [hosting] } : p));
   }
 
   async function repoNames() {

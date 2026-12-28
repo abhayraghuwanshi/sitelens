@@ -92,7 +92,7 @@ function HostPage({ host, range, settings }) {
   const notes = [cost.note, traffic?.note].filter(Boolean);
   return (
     <ProductPage icon={<BrandIcon name={host.key} small />} name={host.project} sub={[host.name, host.plan].filter(Boolean).join(' · ')}
-      actions={<>{(host.console || cost.url) && <a class="btn ghost" href={host.console || cost.url} target="_blank" rel="noreferrer">Open {host.key === 'firebase' ? 'Firebase' : host.name} ↗</a>}<a class="btn ghost" href={settings}>Change host</a></>}
+      actions={<>{(host.console || cost.url) && <a class="btn ghost" href={host.console || cost.url} target="_blank" rel="noreferrer">Open {host.key === 'firebase' ? 'Firebase' : host.name} ↗</a>}<a class="btn ghost" href={settings}>Change hosts</a></>}
       numbers={numbers} dates={range.dates} labels={range.dates.map(dayLabel)} lists={lists}
       foot={(notes.length > 0 || host.problems.length > 0) && <>{host.problems.map((p) => <p key={p} class="text-bad m-0">{p}</p>)}{notes.map((n) => <p key={n} class="m-0">{n}</p>)}</>}>
       {deploys && (

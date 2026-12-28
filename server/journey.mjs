@@ -356,15 +356,15 @@ export function gradeDomains(infos, domains, now = Date.now()) {
 }
 
 // Says where the product is hosted and whether Studio can see its deploys.
-export function hostingContext(deploy, hosting, feedLinked) {
-  if (!hosting?.provider) return deploy;
-  const h = HOSTING[hosting.provider];
-  const items = [{ status: 'idle', label: 'Hosting', text: `${h.label}${hosting.note ? ` · ${hosting.note}` : ''}` }, ...deploy.items];
-  if (h.feed && hosting.provider === 'firebase' && !feedLinked) {
+export function hostingContext(deploy, hosts, feedLinked) {
+  if (!hosts?.length) return deploy;
+  const names = hosts.map((h) => HOSTING[h.provider].label).join(' and ');
+  const items = [...hosts.map((h) => ({ status: 'idle', label: 'Hosting', text: `${HOSTING[h.provider].label}${h.note ? ` · ${h.note}` : ''}` })), ...deploy.items];
+  const feeds = hosts.filter((h) => HOSTING[h.provider].feed);
+  if (!feeds.length && !deploy.ships.length) return { ...deploy, items, headline: `${names}: no deploy feed. Add a note when you ship` };
+  // Firebase waits for its backend; another host with deploys of its own still answers.
+  if (feeds.length === 1 && feeds[0].provider === 'firebase' && !feedLinked) {
     return { ...deploy, items, status: deploy.status === 'idle' ? 'off' : deploy.status, headline: deploy.ships.length ? deploy.headline : 'Firebase backend not linked yet' };
-  }
-  if (!h.feed && !deploy.ships.length) {
-    return { ...deploy, items, headline: `${h.label}: no deploy feed. Add a note when you ship` };
   }
   return { ...deploy, items };
 }
@@ -485,7 +485,7 @@ export function createJourney({ store, products, vitals, firebase, mentions, ann
     const ships = (notes.value || []).filter((a) => a.kind === 'deploy' || a.kind === 'release' || a.kind === 'extension');
     const fbo = fb.value;
     const deploy = gradeDeploys({ ships, dates: range.dates, requests: fbo?.series.requests || null, errors: fbo?.series.errors5xx || null });
-    const deployStage = { key: 'deploy', ...hostingContext(deploy, product.hosting, Boolean(fbo)) };
+    const deployStage = { key: 'deploy', ...hostingContext(deploy, product.hosts, Boolean(fbo)) };
     const crawl = crawlItem(bingStats.value);
     if (crawl) {
       deployStage.items = [...deployStage.items, crawl];
