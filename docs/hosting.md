@@ -6,6 +6,7 @@ The hosted version is invite-only and serves `https://kauzl.com`. The gateway, `
 
 - **Sign-in.** Users sign in with Google. The same consent connects their GA4, Search Console and BigQuery, so the app needs no second Google step. The email must be in `ALLOWED_EMAILS`. Removing someone from the list locks them out on their next request.
 - **Sessions.** A random 256-bit ID goes in an `HttpOnly; Secure; SameSite=Lax` cookie, `__Host-sitelens`. The server stores only its SHA-256, in `/data/gateway.db`.
+- **The iPhone app** opens `/login/google?app=<challenge>` in iPhone's sign-in sheet, since Google refuses sign-in inside an app's web view. The sheet returns a one-time code (2 minutes, one use), and `POST /login/app` swaps it for a normal session with a verifier only the app holds. Google needs no new redirect URI.
 - **One folder per user.** Each user's app reads and writes only `/data/users/<id>/`. The user ID comes from the session, never from the request.
 - **Sealed credentials.** Each user's `studio.json` holds their Google refresh token and API keys, and is sealed with AES-256-GCM. The key is derived from `MASTER_KEY` and the user ID. A copy of the volume without `MASTER_KEY` is unreadable.
 - **No server keys for users.** A user's app only sees `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from the environment. It never falls back to the server's Anthropic, OpenRouter, GitHub or other keys.

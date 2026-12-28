@@ -4,7 +4,7 @@ import { createServer, request } from 'node:http';
 import { mkdtemp, rm, readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createGateway, userKey, parseEmails, parseMasterKey, browserUserFrom } from '../server/hosted.mjs';
 import { createStore } from '../server/store.mjs';
 import { isPrivateAddress } from '../server/net-guard.mjs';
@@ -229,6 +229,54 @@ test('each user sees only their own sites and secrets', async () => {
   const files = (await Promise.all(users.map((id) => readFile(join(dir, 'users', id, 'studio.json'), 'utf8').catch(() => null)))).filter(Boolean);
   assert.ok(files.length >= 1);
   for (const raw of files) assert.ok(!raw.includes('alice-only.com'));
+});
+
+// The iPhone app's sign-in, up to where the sheet hands back to the app.
+async function appSheet(email, challenge) {
+  const headers = { 'fly-client-ip': `198.51.100.${++signIns}` };
+  const start = await call(`/login/google?app=${challenge}`, { headers });
+  const state = new URL(start.headers.location).searchParams.get('state');
+  const done = await call(`/login/callback?code=${encodeURIComponent(email)}&state=${state}`, { headers });
+  return { done, back: new URL(done.headers.location) };
+}
+function appSwap(code, verifier, extra = { 'x-kauzl-app': '1' }) {
+  return new Promise((resolve, reject) => {
+    const req = request(`${base}/login/app`, { method: 'POST', headers: { host: HOST, 'content-type': 'application/x-www-form-urlencoded', 'fly-client-ip': `198.51.100.${++signIns}`, ...extra } }, (res) => { res.resume(); res.on('end', () => resolve(res)); });
+    req.on('error', reject);
+    req.end(new URLSearchParams({ code, verifier }).toString());
+  });
+}
+
+test('the iPhone app signs in with a one-time code that only it can use', async () => {
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const { done, back } = await appSheet('alice@example.com', challenge);
+  assert.equal(back.protocol, 'kauzl:');
+  assert.equal(done.headers['set-cookie'], undefined); // the sheet itself gets no session
+  const code = back.searchParams.get('code');
+  const ok = await appSwap(code, verifier);
+  assert.equal(ok.headers.location, '/phone');
+  const cookie = String(ok.headers['set-cookie']).split(';')[0];
+  assert.equal(JSON.parse((await call('/api/me', { cookie })).body).email, 'alice@example.com');
+  assert.equal((await call('/api/phone', { cookie })).status, 200);
+  // Used once, it's gone.
+  assert.match((await appSwap(code, verifier)).headers.location, /^\/login\?error=/);
+  // Someone who only saw the code can't use it, and trying burns it.
+  const second = (await appSheet('alice@example.com', challenge)).back.searchParams.get('code');
+  const wrong = await appSwap(second, 'not-the-verifier');
+  assert.equal(wrong.headers['set-cookie'], undefined);
+  assert.equal((await appSwap(second, verifier)).headers['set-cookie'], undefined);
+  // Another site's form can't sign someone in.
+  const third = (await appSheet('alice@example.com', challenge)).back.searchParams.get('code');
+  assert.equal((await appSwap(third, verifier, { origin: 'https://evil.test' })).statusCode, 403);
+});
+
+test('the iPhone app hears why a sign-in did not work', async () => {
+  const challenge = 'a'.repeat(43);
+  const { back } = await appSheet('stranger-app@example.com', challenge);
+  assert.match(back.searchParams.get('error'), /isn’t invited yet/);
+  assert.equal(back.searchParams.get('code'), null);
+  assert.match((await call('/login/google?app=short', { headers: { 'fly-client-ip': '198.51.100.250' } })).headers.location, /^\/login\?error=/);
 });
 
 test('signing out ends the session for good', async () => {

@@ -96,6 +96,9 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .ranges { position: relative; margin-top: 8px; padding: 3px; border-radius: 22px; background: var(--fill); display: flex; }
 .ranges button { flex: 1 1 auto; height: 44px; border-radius: 19px; font-size: 14px; color: var(--soft); white-space: nowrap; }
 .ranges [aria-pressed='true'] { color: var(--ink); font-weight: 600; }
+.me { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; padding-left: 13px; font-size: 14px; color: var(--soft); }
+.me span { flex: 1; min-width: 0; }
+.me button { flex: none; height: 44px; padding: 0 13px; border-radius: 22px; font-size: 15px; font-weight: 600; color: var(--ink); }
 
 .cover { position: fixed; inset: 0; z-index: 5; display: flex; align-items: flex-end; justify-content: center; }
 .card { position: relative; z-index: 3; width: min(100%, 480px); padding: 24px 24px calc(env(safe-area-inset-bottom) + 24px); border-radius: 32px 32px 0 0; background: #fff; display: flex; flex-direction: column; gap: 14px; }

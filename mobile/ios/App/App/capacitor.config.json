@@ -5,10 +5,7 @@
 	"backgroundColor": "#c6ddfb",
 	"server": {
 		"allowNavigation": [
-			"192.168.*.*",
-			"10.*.*.*",
-			"172.*.*.*",
-			"*.local"
+			"kauzl.com"
 		],
 		"errorPath": "index.html"
 	},

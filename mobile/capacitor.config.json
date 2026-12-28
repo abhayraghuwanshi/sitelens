@@ -3,6 +3,6 @@
   "appName": "Kauzl",
   "webDir": "www",
   "backgroundColor": "#c6ddfb",
-  "server": { "allowNavigation": ["192.168.*.*", "10.*.*.*", "172.*.*.*", "*.local"], "errorPath": "index.html" },
+  "server": { "allowNavigation": ["kauzl.com"], "errorPath": "index.html" },
   "ios": { "contentInset": "never", "scrollEnabled": true }
 }

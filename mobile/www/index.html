@@ -16,30 +16,24 @@ h1, p { margin: 0; }
 h1 { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
 p { color: #484d58; }
 .bad { color: #b3261e; font-weight: 500; }
-code { font: inherit; font-weight: 600; color: #16181d; }
-textarea, button { font: inherit; border: 0; border-radius: 16px; }
-textarea { width: 100%; height: 84px; padding: 14px 16px; background: #fff; color: #16181d; resize: none; font-size: 16px; }
-textarea:focus-visible, button:focus-visible { outline: 2px solid #2467e3; outline-offset: 2px; }
+button { font: inherit; border: 0; border-radius: 16px; }
+button:focus-visible { outline: 2px solid #2467e3; outline-offset: 2px; }
 button { height: 54px; background: #16181d; color: #fff; font-weight: 600; }
-button.plain { height: 44px; background: none; color: #16181d; }
 button:disabled { background: #8a91a0; }
 </style>
 </head>
 <body>
 <svg width="52" height="52" viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" fill="#16181d"/><circle cx="22.500" cy="34" r="9.500" fill="#fff"/><circle cx="41.500" cy="34" r="9.500" fill="#fff"/><circle cx="22.500" cy="34" r="4.600" fill="#16181d"/><circle cx="41.500" cy="34" r="4.600" fill="#16181d"/></svg>
-<section id="ask" hidden>
-  <h1>Connect to your computer</h1>
-  <p>On your computer, open the Kauzl folder and run <code>npm run phone</code>. Paste the link it shows here.</p>
-  <textarea id="link" aria-label="Your private link" placeholder="http://192.168…" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url"></textarea>
+<section id="in" hidden>
+  <h1>Sign in to Kauzl</h1>
+  <p>Use the same Google account as on kauzl.com. Your sites and numbers are already there.</p>
   <p id="why" class="bad" role="alert" hidden></p>
-  <button id="go">Connect</button>
+  <button id="google">Continue with Google</button>
 </section>
 <section id="off" hidden>
-  <h1>Kauzl isn’t answering</h1>
-  <p>Check that Kauzl is running on your computer, and that this phone is on the same Wi-Fi.</p>
-  <p>If iPhone asked to find devices on your network, it needs a yes. You can change it in iPhone Settings, under Kauzl.</p>
+  <h1>Can’t reach Kauzl</h1>
+  <p>Check that this phone is online, then try again.</p>
   <button id="again">Try again</button>
-  <button id="change" class="plain">Use a new link</button>
 </section>
 <script src="connect.js"></script>
 </body>

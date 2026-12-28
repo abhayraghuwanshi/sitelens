@@ -26,6 +26,10 @@
 //    that browser is here: no background syncs, sharing or MCP for it, and
 //    "Forget this browser" deletes the folder. Google sign-in stays for
 //    invited accounts.
+//  - The iPhone app (mobile/): Google refuses to sign people in inside an app's own
+//    web view, so the app opens /login/google?app=<challenge> in iPhone's sign-in
+//    sheet. It gets back a one-time code at kauzl://signed-in, and POST /login/app
+//    swaps that, with the verifier only the app holds (PKCE), for the usual session.
 //  - Early access: anyone can leave an email (/waitlist, from the home and
 //    sign-in pages; also anyone not invited who tries to sign in). Admins see
 //    the list, who's live, and invite people from /admin.
@@ -61,6 +65,9 @@ const BROWSER_COOKIE = '__Host-kauzl-browser';
 const BROWSER_DAYS = 400; // the longest a browser keeps a cookie
 const BROWSER_IDLE_MS = 30 * 60_000; // an idle browser's app is let go, and its key forgotten
 const SESSION_DAYS = 30;
+// Where the iPhone app's sign-in sheet ends, and how long its one-time code lasts.
+const APP_RETURN = 'kauzl://signed-in';
+const APP_CODE_MS = 2 * 60_000;
 // How long a new MCP token lasts; 0 is never (until revoked). The default limits
 // what a token copied out of someone's Claude config is good for.
 export const TOKEN_DAYS = [30, 90, 365, 0];
@@ -200,6 +207,7 @@ export function createGateway({
   const origin = `https://${host}`;
   const apps = new Map(); // user id → app
   const loginStates = new Map(); // state → expires at
+  const appCodes = new Map(); // hash of the iPhone app's one-time code → { email, challenge, expires }
   const attempts = new Map(); // client ip → { count, resetAt }
   const mcps = new Map(); // user id → MCP server over that user's app
 
@@ -345,6 +353,30 @@ export function createGateway({
     const id = cookies(req)[COOKIE];
     if (id) db.prepare('DELETE FROM sessions WHERE hash = ?').run(sha256(id));
     res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+  }
+
+  /* ---------- Signing in from the iPhone app ---------- */
+
+  const toApp = (res, params) => res.writeHead(302, { Location: `${APP_RETURN}?${new URLSearchParams(params)}`, 'Cache-Control': 'no-store' }).end();
+
+  function appCode(email, challenge) {
+    for (const [hash, c] of appCodes) if (c.expires < now()) appCodes.delete(hash);
+    const code = randomBytes(32).toString('base64url');
+    appCodes.set(sha256(code), { email, challenge, expires: now() + APP_CODE_MS });
+    return code;
+  }
+
+  // The code works once, and only with the verifier behind the challenge it was made for.
+  async function appLogin(req, res) {
+    if (limited(req)) return redirectLogin(res, 'Too many sign-in attempts. Wait a few minutes.');
+    const form = await formBody(req);
+    const hash = sha256(form.get('code') || '');
+    const pending = appCodes.get(hash);
+    appCodes.delete(hash);
+    const proven = pending && pending.expires >= now() && createHash('sha256').update(form.get('verifier') || '').digest('base64url') === pending.challenge;
+    if (!proven || !mayEnter(pending.email)) return redirectLogin(res, 'That sign-in expired. Try again.');
+    startSession(res, pending.email);
+    return seeOther(res, '/phone');
   }
 
   const browserUser = (req) => browserUserFrom(masterKey, cookies(req)[BROWSER_COOKIE]);
@@ -658,6 +690,10 @@ export function createGateway({
     // Agents, not browsers: a token instead of a session (checked inside).
     if (url.pathname === '/mcp') return handleMcp(req, res);
 
+    // The iPhone app, not a page: no Origin to check. Another site can't send this
+    // header without asking first, and nothing here says yes.
+    if (url.pathname === '/login/app' && req.method === 'POST' && req.headers['x-kauzl-app'] === '1') return appLogin(req, res);
+
     // Writes must come from our own pages. (The app also wants X-Studio on /api writes.)
     if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== origin) {
       return res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Cross-site request refused.');
@@ -678,7 +714,12 @@ export function createGateway({
       return res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': PUBLIC_CSP }).end(loginPage(url.searchParams.get('error'), { tools: Boolean(toolsOrigin), ga: tagId, joined: url.searchParams.get('joined') === 'sign-in', v: await assetVersion() }));
     }
     if (url.pathname === '/login/google') {
-      if (limited(req)) return redirectLogin(res, 'Too many sign-in attempts. Wait a few minutes.');
+      const challenge = url.searchParams.get('app');
+      if (challenge !== null && !/^[A-Za-z0-9_-]{43}$/.test(challenge)) return redirectLogin(res, 'That sign-in link isn’t right. Try again from the app.');
+      if (limited(req)) {
+        const message = 'Too many sign-in attempts. Wait a few minutes.';
+        return challenge ? toApp(res, { error: message }) : redirectLogin(res, message);
+      }
       const state = randomBytes(18).toString('base64url');
       const consent = url.searchParams.has('consent');
       const viewer = url.searchParams.has('viewer');
@@ -686,9 +727,9 @@ export function createGateway({
       // so the Google app can be published without a test-user list. Google data comes
       // from a service account key on the Google card; ?connect=1 (from that card) is
       // the optional other way: sign in with Google for the data too (?add=bigquery,logging).
-      const connect = url.searchParams.has('connect') && !viewer;
+      const connect = url.searchParams.has('connect') && !viewer && !challenge;
       const extras = String(url.searchParams.get('add') || '').split(',').filter((k) => Object.hasOwn(EXTRA_SCOPES, k));
-      loginStates.set(state, { expires: now() + 10 * 60_000, consent, viewer, connect, extras });
+      loginStates.set(state, { expires: now() + 10 * 60_000, consent, viewer, connect, extras, challenge });
       const params = new URLSearchParams(!connect ? {
         client_id: env.GOOGLE_CLIENT_ID,
         redirect_uri: `${origin}/login/callback`,
@@ -710,6 +751,7 @@ export function createGateway({
     }
     if (url.pathname === '/login/callback') {
       if (limited(req)) return redirectLogin(res, 'Too many sign-in attempts. Wait a few minutes.');
+      const challenge = loginStates.get(url.searchParams.get('state'))?.challenge;
       try {
         if (url.searchParams.get('error')) throw new Error('Sign-in was cancelled.');
         const { email, token, consented, viewer, connect, extras } = await finishLogin(url.searchParams.get('code'), url.searchParams.get('state'));
@@ -717,8 +759,11 @@ export function createGateway({
           // They told us who they are, so they're on the waitlist now.
           if (!waitlistBusy()) joinWaitlist(email, 'sign-in');
           const message = `${email} isn’t invited yet. You’re on the waitlist now; we’ll email you when your spot opens.`;
+          if (challenge) return toApp(res, { error: message });
           return res.writeHead(302, { Location: `/login?error=${encodeURIComponent(message)}&joined=sign-in` }).end();
         }
+        // The session goes to the app, not to the sheet it signed in with.
+        if (challenge) return toApp(res, { code: appCode(email, challenge) });
         const firstTime = !db.prepare('SELECT 1 FROM users WHERE email = ?').get(email);
         const user = startSession(res, email);
         // Only invited people connect their Google data, and only when they asked to.
@@ -728,6 +773,7 @@ export function createGateway({
         // With kauzl.com's analytics on, pass through a page that records the sign-in.
         return res.writeHead(302, { Location: tagId ? `/signed-in?e=${firstTime ? 'sign_up' : 'login'}` : '/' }).end();
       } catch (err) {
+        if (challenge) return toApp(res, { error: err.message });
         return redirectLogin(res, err.message);
       }
     }

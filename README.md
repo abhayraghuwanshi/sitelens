@@ -24,6 +24,7 @@ The built-in **Demo site** works immediately. API views use the extension's samp
 One number at a time, what changed, and a timeline of what you put out.
 
 - **On this computer:** `npm start`, then open http://127.0.0.1:4318/phone
+- **iPhone app:** sign in with the Google account you use on kauzl.com. See [mobile/README.md](mobile/README.md).
 - **On your phone, same Wi-Fi:** `npm run phone`, then scan the code it shows with your camera. On a Mac you can double-click `Kauzl on my phone.command` instead. In Safari, Share, then Add to Home Screen.
 
 The private link opens only the phone app, not settings or sign-ins. It travels unencrypted, so use it on your own Wi-Fi. To lock every phone out, delete `phone-key` in the data folder and restart.

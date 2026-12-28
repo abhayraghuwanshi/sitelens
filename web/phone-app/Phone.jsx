@@ -7,6 +7,9 @@ import { ago, gap, say } from './words.js';
 
 const RANGES = [['today', 'Today'], ['7d', '7 days'], ['28d', '28 days'], ['90d', '3 months'], ['1y', '1 year']];
 const LIVE_EVERY = 30_000;
+// On kauzl.com there is no computer to keep running.
+const HOSTED = location.protocol === 'https:';
+const DESK = HOSTED ? 'kauzl.com' : 'Kauzl';
 
 // The last view, so the app opens where you left it. Private windows may refuse storage.
 const kept = () => { try { return JSON.parse(localStorage.getItem('kauzl-phone')) || {}; } catch { return {}; } };
@@ -55,6 +58,9 @@ export function Phone() {
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
   const menu = useData(`/phone?${q({ site: view.site })}`);
+  // Signed in with an account: only then is there something to sign out of.
+  const [me, setMe] = useState('');
+  useEffect(() => { if (HOSTED) api.get('/me').then((r) => setMe(r.email || '')).catch(() => {}); }, []);
 
   // A site that was removed, or a menu that no longer has the chosen number.
   useEffect(() => { if (!menu.waiting && menu.error?.kind === 'validation' && view.site !== 'all') set({ site: 'all' }); }, [menu.error]);
@@ -95,6 +101,7 @@ export function Phone() {
           {view.tab === 'home' && metric !== 'live' && (
             <div class="ranges"><Slide on={view.range} />{RANGES.map(([id, label]) => <button type="button" key={id} aria-pressed={view.range === id} onClick={() => set({ range: id })}>{label}</button>)}</div>
           )}
+          {me && <form class="me" method="post" action="/logout"><span class="one">{me}</span><button type="submit">Sign out</button></form>}
         </div>
       )}
       <nav class="bar" aria-label="Main">
@@ -196,7 +203,7 @@ function Reasons({ data }) {
 // Old numbers never pass for new ones.
 function Behind({ since, signIn }) {
   if (!since) return null;
-  return <div class="behind"><b>No new numbers since {since}</b><p>{signIn ? 'Google signed you out. Open Kauzl on your computer, go to Settings and sign in to Google again.' : 'Google hasn’t answered since then. Kauzl keeps trying.'}</p></div>;
+  return <div class="behind"><b>No new numbers since {since}</b><p>{signIn ? `Google signed you out. Open ${DESK} on your computer, go to Settings and sign in to Google again.` : 'Google hasn’t answered since then. Kauzl keeps trying.'}</p></div>;
 }
 
 function LiveMore({ data }) {
@@ -281,7 +288,7 @@ function Add({ is, sites, site, close, done }) {
 }
 
 function Empty() {
-  return <div class="middle"><Owl size={44} /><h1>Nothing connected yet</h1><p>Open Kauzl on your computer and connect Google. Your numbers show up here by themselves.</p></div>;
+  return <div class="middle"><Owl size={44} /><h1>Nothing connected yet</h1><p>Open {DESK} on your computer and connect Google. Your numbers show up here by themselves.</p></div>;
 }
 function Trouble({ error, retry }) {
   const signIn = error.kind === 'auth' || error.status === 401;
@@ -289,7 +296,7 @@ function Trouble({ error, retry }) {
     <div class="middle">
       <Owl size={44} />
       <h1>{signIn ? 'Google needs you to sign in again' : 'Couldn’t get your numbers'}</h1>
-      <p>{signIn ? 'Open Kauzl on your computer and connect Google again. This page picks it up from there.' : error.status ? error.message : 'Check that Kauzl is running, then try again.'}</p>
+      <p>{signIn ? `Open ${DESK} on your computer and connect Google again. This page picks it up from there.` : error.status ? error.message : HOSTED ? 'Check that this phone is online, then try again.' : 'Check that Kauzl is running, then try again.'}</p>
       <button type="button" class="main" onClick={retry}>Try again</button>
     </div>
   );

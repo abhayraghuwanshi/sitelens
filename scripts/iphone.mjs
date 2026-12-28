@@ -106,7 +106,7 @@ async function main() {
   const put = await run('xcrun', ['devicectl', 'device', 'install', 'app', '--device', phone.id, app]);
   if (put.code) return failed(put);
   await run('xcrun', ['devicectl', 'device', 'process', 'launch', '--device', phone.id, 'com.kazekit.kauzl']);
-  say('\nKauzl is on your phone.\nNext, double-click “Kauzl on my phone”, copy the link it shows and paste it into the app.');
+  say('\nKauzl is on your phone.\nOpen it and sign in with the Google account you use on kauzl.com.');
   return done(0);
 }
 

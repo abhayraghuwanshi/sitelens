@@ -1,0 +1,123 @@
+import AuthenticationServices
+import Capacitor
+import CryptoKit
+import UIKit
+import WebKit
+
+class KauzlViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(KauzlPlugin())
+    }
+}
+
+// Signs in to kauzl.com and opens your numbers.
+//
+// Google won't sign anyone in inside an app's own web view, so that part happens in
+// iPhone's sign-in sheet. The sheet hands back a one-time code, and the web view swaps
+// it for its session with a verifier that never left this app (PKCE).
+class KauzlPlugin: CAPInstancePlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
+    let identifier = "KauzlPlugin"
+    let jsName = "Kauzl"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sentBack", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var session: ASWebAuthenticationSession?
+    // Set when Kauzl sent us to its sign-in, with the reason if it gave one. Main thread only.
+    private var out: (yes: Bool, error: String) = (false, "")
+
+    private let server: URL = {
+        #if DEBUG
+        // To try the app against a server on this Mac: launch it with -KauzlServer https://localhost
+        if let other = UserDefaults.standard.string(forKey: "KauzlServer"), let url = URL(string: other) { return url }
+        #endif
+        return URL(string: "https://kauzl.com")!
+    }()
+
+    @objc func signIn(_ call: CAPPluginCall) {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            return call.reject("Couldn’t start signing in. Try again.")
+        }
+        let verifier = Self.base64url(Data(bytes))
+        let challenge = Self.base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
+        var start = URLComponents(url: server.appendingPathComponent("login/google"), resolvingAgainstBaseURL: false)!
+        start.queryItems = [URLQueryItem(name: "app", value: challenge)]
+
+        DispatchQueue.main.async {
+            let session = ASWebAuthenticationSession(url: start.url!, callbackURLScheme: "kauzl") { [weak self] back, error in
+                guard let self else { return }
+                self.session = nil
+                if let error {
+                    if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return call.resolve(["cancelled": true]) }
+                    return call.reject("Couldn’t open the sign-in page. Try again.")
+                }
+                let items = back.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+                // The server writes spaces as +, which iOS leaves as they are.
+                let value = { (name: String) in items.first { $0.name == name }?.value?.replacingOccurrences(of: "+", with: " ") }
+                guard let code = value("code") else { return call.reject(value("error") ?? "Sign-in didn’t finish. Try again.") }
+                call.resolve(["cancelled": false])
+                self.enter(code: code, verifier: verifier)
+            }
+            session.presentationContextProvider = self
+            self.session = session
+            if !session.start() {
+                self.session = nil
+                call.reject("Couldn’t open the sign-in page. Try again.")
+            }
+        }
+    }
+
+    // Checks that Kauzl answers first, so a bad connection shows our own screen.
+    @objc func open(_ call: CAPPluginCall) {
+        var check = URLRequest(url: server.appendingPathComponent("healthz"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        check.httpMethod = "GET"
+        URLSession.shared.dataTask(with: check) { [weak self] _, response, _ in
+            guard let self, (response as? HTTPURLResponse)?.statusCode == 200 else { return call.reject("offline") }
+            call.resolve()
+            DispatchQueue.main.async { self.webView?.load(URLRequest(url: self.server.appendingPathComponent("phone"))) }
+        }.resume()
+    }
+
+    // The code and verifier are base64url, so they need no escaping.
+    private func enter(code: String, verifier: String) {
+        var request = URLRequest(url: server.appendingPathComponent("login/app"))
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "X-Kauzl-App")
+        request.httpBody = Data("code=\(code)&verifier=\(verifier)".utf8)
+        DispatchQueue.main.async {
+            self.out = (false, "")
+            self.webView?.load(request)
+        }
+    }
+
+    // Asked by the first screen each time it loads. Kept here rather than in its address:
+    // Capacitor counts the page we stopped as failed, and loads the first screen by itself too.
+    @objc func sentBack(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { call.resolve(["out": self.out.yes, "error": self.out.error]) }
+    }
+
+    // Kauzl's pages open here, except its web sign-in: signed out, or a session that
+    // ran out, comes back to the app's own first screen.
+    override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
+        guard let url = navigationAction.request.url, url.scheme == "https", url.host == server.host else { return nil }
+        guard url.path == "/login" else { return false }
+        let error = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "error" }?.value
+        DispatchQueue.main.async {
+            self.out = (true, error ?? "")
+            if let local = self.bridge?.config.localURL { self.webView?.load(URLRequest(url: local.appendingPathComponent("index.html"))) }
+        }
+        return true
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+
+    private static func base64url(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
