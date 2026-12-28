@@ -11,6 +11,7 @@ import { execFile } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
+import { isApp } from '../shared/stores.js';
 import { ValidationError } from './store.mjs';
 
 const HOUR = 60 * 60_000;
@@ -45,7 +46,7 @@ export const RULE_LABELS = {
   search: 'Search Console clicks',
   installs: 'Web Store listing installs',
   extUsers: 'Extension users drop',
-  rating: 'Extension rating drop',
+  rating: 'Store rating drop',
   stars: 'GitHub stars spike',
   issues: 'New GitHub issues',
   mentions: 'New mentions (HN, Reddit, Product Hunt)',
@@ -167,7 +168,10 @@ export function digestText(digest) {
     else lines.push(`• ${s.label}: ${num(s.sessions)} sessions (${pct(s.sessionsChange)} vs 7d), ${num(s.users)} users${s.clicks !== undefined ? `, ${num(s.clicks)} search clicks (${s.clicksDay})` : ''}`);
   }
   for (const e of digest.extensions) {
-    lines.push(`• ${e.label}: ${e.users === null ? '—' : num(e.users)} users${e.rating ? `, ${e.rating}★` : ''}${e.installs !== undefined ? `, ${num(e.installs)} listing installs` : ''}`);
+    // An App Store app has no user count.
+    const facts = isApp(e.id) ? [e.installs !== undefined && `${num(e.installs)} App Store downloads`, e.rating && `${e.rating}★`]
+      : [`${e.users === null ? '—' : num(e.users)} users`, e.rating && `${e.rating}★`, e.installs !== undefined && `${num(e.installs)} listing installs`];
+    if (facts.some(Boolean)) lines.push(`• ${e.label}: ${facts.filter(Boolean).join(', ')}`);
   }
   if (digest.mentions) lines.push(`• Mentions: ${num(digest.mentions.count)} new${digest.mentions.top ? ` (top: ${digest.mentions.top})` : ''}`);
   if (digest.github) lines.push(`• GitHub: +${num(digest.github.stars)} stars, ${num(digest.github.views)} repo views${digest.github.top ? ` (top: ${digest.github.top})` : ''}`);
@@ -202,7 +206,10 @@ export function digestNotice(digest) {
     if (s.error) lines.push(`${s.label}: couldn’t read`);
     else lines.push(`${s.label}: ${num(s.sessions)} visits${Number.isFinite(s.sessionsChange) ? ` (${pct(s.sessionsChange)})` : ''}`);
   }
-  for (const e of digest.extensions) if (e.users !== null) lines.push(`${e.label}: ${num(e.users)} users`);
+  for (const e of digest.extensions) {
+    if (e.users !== null) lines.push(`${e.label}: ${num(e.users)} users`);
+    else if (isApp(e.id) && e.installs !== undefined) lines.push(`${e.label}: ${num(e.installs)} App Store downloads`);
+  }
   const shown = lines.slice(0, 3);
   if (lines.length > 3) shown.push(`and ${lines.length - 3} more`);
   const alerts = digest.alerts.length;
@@ -250,6 +257,7 @@ export function createAlerts({
   extensions,
   auth,
   listingProperty = null,
+  appStore = null,
   mentions = null,
   siteConfig = null,
   plausible = null,
@@ -445,7 +453,7 @@ export function createAlerts({
       if (latest && cfg.rules.extUsers.enabled) {
         const hit = detectDrop(latest.users, history.slice(-8, -1).map((p) => p.users), cfg.rules.extUsers);
         if (hit) out.alerts.push(alert(t, {
-          key: `extUsers:${ext.id}:${latest.date}`, rule: 'extUsers', direction: 'down', subject, link: '#/extensions',
+          key: `extUsers:${ext.id}:${latest.date}`, rule: 'extUsers', direction: 'down', subject, link: `#/extensions?item=${ext.id}`,
           title: `${label}: users down ${hit.drop} (${pct(hit.change)})`,
           detail: `${num(hit.latest)} users on the listing, down from ${num(hit.peak)} in the past week.`,
           value: hit.latest, baseline: hit.peak, change: hit.change,
@@ -454,13 +462,35 @@ export function createAlerts({
       const prevRating = history.slice(0, -1).reverse().find((p) => typeof p.rating === 'number')?.rating;
       if (latest && cfg.rules.rating.enabled && typeof latest.rating === 'number' && typeof prevRating === 'number' && prevRating - latest.rating >= cfg.rules.rating.minDrop) {
         out.alerts.push(alert(t, {
-          key: `rating:${ext.id}:${latest.date}`, rule: 'rating', direction: 'down', subject, link: '#/extensions',
+          key: `rating:${ext.id}:${latest.date}`, rule: 'rating', direction: 'down', subject, link: `#/extensions?item=${ext.id}`,
           title: `${label}: rating fell to ${latest.rating}★`,
           detail: `Was ${prevRating}★${latest.ratings ? `; ${latest.ratings} ratings now` : ''}. A new low review is the usual cause.`,
           value: latest.rating, baseline: prevRating, change: (latest.rating - prevRating) / prevRating,
         }));
       }
-      if (daily && listingProperty && cfg.rules.installs.enabled) {
+      if (daily && isApp(ext.id) && appStore && cfg.rules.installs.enabled) {
+        try {
+          // The last day Apple has reported, against the four weeks before it.
+          const dates = lastDays(t, 32);
+          const days = await appStore.installDays(ext.id, dates);
+          const at = days.findLastIndex(Number.isFinite);
+          const before = days.slice(Math.max(0, at - 28), Math.max(0, at)).filter(Number.isFinite);
+          if (at >= 0 && before.length >= 7) {
+            row.installs = days[at];
+            const hit = detectAnomaly(days[at], before, cfg.rules.installs);
+            if (hit) out.alerts.push(alert(t, {
+              key: `installs:${ext.id}:${dates[at]}`, rule: 'installs', direction: hit.direction, subject, link: `#/extensions?item=${ext.id}`,
+              title: `${label}: App Store downloads ${hit.direction === 'up' ? 'spiked' : 'dropped'} ${pct(hit.change)}`,
+              detail: `${num(hit.value)} downloads on ${dates[at]} vs ${hit.avg7.toFixed(1)}/day over the previous 7 days.`,
+              value: hit.value, baseline: hit.avg7, change: hit.change,
+            }));
+          }
+        } catch (err) {
+          // Without a key there are no download alerts.
+          if (err.kind !== 'needs-app-store') out.errors.push(`${label} downloads: ${err.message}`);
+        }
+      }
+      if (daily && !isApp(ext.id) && listingProperty && cfg.rules.installs.enabled) {
         try {
           const dates = lastDays(t, 29);
           const propertyId = await listingProperty(ext.id);
@@ -479,7 +509,7 @@ export function createAlerts({
           row.installs = installs.at(-1);
           const hit = detectAnomaly(installs.at(-1), installs.slice(0, -1), cfg.rules.installs);
           if (hit) out.alerts.push(alert(t, {
-            key: `installs:${ext.id}:${dates.at(-1)}`, rule: 'installs', direction: hit.direction, subject, link: '#/extensions',
+            key: `installs:${ext.id}:${dates.at(-1)}`, rule: 'installs', direction: hit.direction, subject, link: `#/extensions?item=${ext.id}`,
             title: `${label}: listing installs ${hit.direction === 'up' ? 'spiked' : 'dropped'} ${pct(hit.change)}`,
             detail: `${num(hit.value)} installs from the listing on ${dates.at(-1)} vs ${hit.avg7.toFixed(1)}/day over the previous 7 days.`,
             value: hit.value, baseline: hit.avg7, change: hit.change,

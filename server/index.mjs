@@ -15,7 +15,9 @@ import { listAccountSummaries, listDataStreams, GaApiError } from '../shared/sit
 import { listSearchSites } from '../shared/sitelens/gsc.js';
 import { githubOverview, githubRepo, githubStatus, HISTORY_RANGES, historyRange, SourceError } from './github.mjs';
 import { createExtensionTracker, extensionView, STORES } from './cws.mjs';
-import { listingAnalytics, findListingProperty, listProperties } from './cws-ga.mjs';
+import { listingAnalytics, listingInstallDays, findListingProperty, listProperties } from './cws-ga.mjs';
+import { createAppStore, appStoreRoutes } from './app-store.mjs';
+import { isApp } from '../shared/stores.js';
 import { createCache, openCacheDb, requestContext } from './cache.mjs';
 import { createGitHubSync } from './github-sync.mjs';
 import { createTimelineJobs, timelineJobRoutes } from './timeline-jobs.mjs';
@@ -100,6 +102,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const hosted = env.STUDIO_HOSTED === '1';
   const hosts = ['127.0.0.1', 'localhost', '[::1]', ...(env.STUDIO_HOST ? [env.STUDIO_HOST] : [])];
   const extensions = createExtensionTracker({ store, fetchImpl });
+  const appStore = createAppStore({ store, fetchImpl });
   const siteIcons = createSiteIcons({ fetchImpl });
   const sourceCache = createCache({ db: cacheDb, name: 'sources', staleFor: STALE_FOR });
 
@@ -126,6 +129,14 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       if (e) e.gaPropertyId = match.id;
     });
     return match.id;
+  }
+
+  // Installs per day of one listing: App Store downloads from Apple's reports (null
+  // where a day isn't in yet), an extension's from its store-listing property.
+  async function installDays(id, dates) {
+    if (isApp(id)) return appStore.installDays(id, dates);
+    const propertyId = await listingProperty(id);
+    return listingInstallDays({ token: await auth.installsToken(), propertyId, range: { start: dates[0], end: dates.at(-1), dates } });
   }
 
   // GitHub stats are Studio's own: a token (Settings, "Connect GitHub", else
@@ -188,19 +199,19 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const vitals = createVitals({ dbPath: join(store.dir, 'vitals.db'), store, env, getToken: () => auth.token(), bigquery, fetchImpl });
   const siteConfig = createSiteConfig({ dir: join(store.dir, 'config'), cacheDb, repos: async (site) => (await siteRepoScope(site)).repos, getToken: githubToken, fetchImpl });
   const mentions = createMentions({ dbPath: join(store.dir, 'mentions.db'), store, env, siteConfig, fetchImpl });
-  const alerts = createAlerts({ store, engines, github, extensions, auth, listingProperty, mentions, siteConfig, plausible, posthog, cloudflare: cloudflareAnalytics, fetchImpl });
+  const alerts = createAlerts({ store, engines, github, extensions, auth, listingProperty, appStore, mentions, siteConfig, plausible, posthog, cloudflare: cloudflareAnalytics, fetchImpl });
   annotations.registerSource('vercel', (q) => vercel.annotations(q));
   annotations.registerSource('fly', (q) => fly.annotations(q));
   annotations.registerSource('netlify', (q) => netlify.annotations(q));
   annotations.registerSource('mentions', (q) => mentions.annotations(q));
   const firebase = createFirebase({ dbPath: join(store.dir, 'firebase.db'), store, getToken: () => auth.token(), bigquery, fetchImpl });
   annotations.registerSource('firebase', (q) => firebase.annotations(q));
-  const products = createProducts({ store, auth, extensions, listingProperty, githubDb });
+  const products = createProducts({ store, auth, extensions, listingProperty, appStore, githubDb });
   const bing = createBing({ dbPath: join(store.dir, 'bing.db'), store, env, fetchImpl });
   const searchHub = createSearchHub({ engines, bing, auth, fetchImpl });
   const journey = createJourney({ store, products, vitals, firebase, mentions, annotations, auth, bing, fetchImpl });
   const hosting = createHosting({ store, vercel, netlify, fly, firebase, env });
-  const outcomes = createOutcomes({ store, products, auth, listingProperty, hosting, githubDbPath: () => (github.hasDb() ? github.dbPath : null), siteConfig, cacheDb });
+  const outcomes = createOutcomes({ store, products, auth, listingProperty, installDays, hosting, githubDbPath: () => (github.hasDb() ? github.dbPath : null), siteConfig, cacheDb });
   const campaigns = createCampaigns({ auth, siteConfig, store });
   const adDays = createAdDays({ auth, store });
   const adSpend = createAdSpend({ store, onChange: (site) => { campaigns.forget(site); adDays.forget(site); } });
@@ -291,6 +302,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...pageJourneyRoutes({ journey: pageJourney, siteOr404 }),
     ...vercelRoutes({ vercel, store, siteOr404, auth }),
     ...hostingRoutes({ hosting, siteOr404 }),
+    ...appStoreRoutes({ appStore }),
     ...plausibleRoutes({ plausible, store, siteOr404, auth }),
     ...posthogRoutes({ posthog, store, siteOr404, auth }),
     ...cloudflareRoutes({ cloudflareAnalytics, store, siteOr404, auth }),
@@ -418,12 +430,13 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         cloudflare: await cloudflareAnalytics.status().then((c) => ({ source: c.tokenSource, accountId: c.accountId || '', error: c.lastError || '' })).catch(() => ({ source: '' })),
         fly: await fly.status().then((f) => ({ source: f.tokenSource, login: f.login, orgs: f.orgs.length, error: f.lastError })).catch(() => ({ source: '' })),
         netlify: await netlify.status().then((n) => ({ source: n.tokenSource, login: n.login, error: n.lastError })).catch(() => ({ source: '' })),
-        // Each tracked extension, as its own row on Connections.
+        appStore: await appStore.status(),
+        // Each tracked extension or app, as its own row on Connections.
         extensions: {
           count: (await extensions.list()).length,
           list: (await extensions.list()).map((e) => ({
             id: e.id, name: e.label || e.title || e.id, store: (STORES[e.store] || STORES.chrome).label, storeKey: STORES[e.store] ? e.store : 'chrome',
-            users: e.history?.at(-1)?.users ?? null, version: e.version || '',
+            users: e.history?.at(-1)?.users ?? null, rating: e.history?.at(-1)?.rating ?? null, version: e.version || '',
           })),
         },
         reddit: { source: from(src.redditClientId, env.REDDIT_CLIENT_ID) },
@@ -532,10 +545,15 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ['GET', /^\/api\/extensions$/, async ({ query }) => {
       const range = historyRange(query.get('range') || '28d');
       const { oauthAvailable, installs = null } = await auth.status();
-      return { range, extensions: (await extensions.list()).map((e) => extensionView(e, range)), login: { available: oauthAvailable, ...installs } };
+      // An app's downloads in the period go beside the extensions' users in the list.
+      const list = await Promise.all((await extensions.list()).map(async (e) => {
+        const app = isApp(e.id) ? await appStore.view(e.id, range) : null;
+        return { ...extensionView(e, range), ...(app ? { downloads: app.status === 'ready' ? app.downloads : null } : {}) };
+      }));
+      return { range, extensions: list, login: { available: oauthAvailable, ...installs } };
     }],
     ['POST', /^\/api\/extensions$/, async ({ body }) => extensions.add(body.id, body.label, body.store)],
-    ['DELETE', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})$/, async ({ match }) => {
+    ['DELETE', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})$/, async ({ match }) => {
       await extensions.remove(match[1]);
       return { ok: true };
     }],
@@ -545,7 +563,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       return sourceCache.wrap(`listing:${propertyId}:${range.key}:${range.end}`, 10 * 60_000, query.has('fresh'), async () =>
         ({ range, ...(await listingAnalytics({ token: await auth.installsToken(), propertyId, range })) }));
     }],
-    ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})\/refresh$/, async ({ match }) => extensions.snapshot(match[1])],
+    ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})\/refresh$/, async ({ match }) => extensions.snapshot(match[1])],
     ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})\/import$/, async ({ match, body }) => extensions.importCsv(match[1], body.filename, body.csv)],
 
     ['POST', /^\/api\/auth\/token$/, async ({ body }) => auth.usePastedToken(body.token)],
@@ -850,7 +868,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     return serveStatic(url.pathname, res);
   }
 
-  return { handle, store, auth, todos, engines, extensions, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs };
+  return { handle, store, auth, todos, engines, extensions, appStore, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs };
 }
 
 // Calls handle() as if over HTTP and returns a fetch Response.
@@ -971,6 +989,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const port = Number(process.env.PORT) || 4318;
   const app = createApp({ port });
   app.extensions.start();
+  app.appStore.start();
   app.github.start();
   app.vitals.start();
   app.alerts.start();

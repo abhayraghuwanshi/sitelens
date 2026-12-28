@@ -36,6 +36,13 @@ const MARKS = {
       <circle cx="12" cy="12" r="3.8" fill="var(--brand-g-blue)" />
     </>
   ),
+  // App Store: the A made of three sticks, on Apple's blue.
+  appstore: (
+    <>
+      <rect x="2" y="2" width="20" height="20" rx="5" fill="var(--brand-appstore)" />
+      <path d="M12.9 6.4 7.6 15.6M11.1 6.4l5.3 9.2M6 13.6h12" fill="none" stroke="var(--brand-white)" stroke-width="1.9" stroke-linecap="round" />
+    </>
+  ),
   // Firebase: the flame.
   firebase: (
     <>
@@ -211,7 +218,7 @@ const MARKS = {
 
 const NAMES = {
   analytics: 'Google Analytics', search: 'Google Search Console', bing: 'Bing', github: 'GitHub', extensions: 'Chrome Web Store', firebase: 'Firebase', vercel: 'Vercel', plausible: 'Plausible', posthog: 'PostHog', bigquery: 'BigQuery', api: 'JSON API', sql: 'SQL',
-  fly: 'Fly.io', netlify: 'Netlify', google: 'Google', edge: 'Edge Add-ons', firefox: 'Firefox Add-ons', postgres: 'PostgreSQL', supabase: 'Supabase', neon: 'Neon', mysql: 'MySQL', planetscale: 'PlanetScale', turso: 'Turso', d1: 'Cloudflare D1', cloudflare: 'Cloudflare', sqlite: 'SQLite',
+  fly: 'Fly.io', netlify: 'Netlify', google: 'Google', appstore: 'App Store', edge: 'Edge Add-ons', firefox: 'Firefox Add-ons', postgres: 'PostgreSQL', supabase: 'Supabase', neon: 'Neon', mysql: 'MySQL', planetscale: 'PlanetScale', turso: 'Turso', d1: 'Cloudflare D1', cloudflare: 'Cloudflare', sqlite: 'SQLite',
   claude: 'Claude', openrouter: 'OpenRouter', hn: 'Hacker News', reddit: 'Reddit', producthunt: 'Product Hunt', pagespeed: 'PageSpeed', slack: 'Slack',
 };
 

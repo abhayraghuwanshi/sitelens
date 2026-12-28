@@ -70,6 +70,19 @@ function Spark({ line }) {
   const pts = line?.points || [];
   if (pts.length < 3) return <span class="nx-wid-line" />;
   const top = Math.max(1, ...pts.map((p) => p.v));
+  // A few things on a few days (deploys, releases) are counts, not a trend: a line through
+  // them only draws spikes, so each day gets a bar and an empty day a small mark.
+  if (pts.some((p) => p.v > 0) && pts.filter((p) => !p.v).length >= pts.length / 2) {
+    const slot = 100 / pts.length;
+    return (
+      <svg class="nx-wid-line" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+        {pts.map((p, i) => {
+          const h = p.v > 0 ? Math.max(5, (p.v / top) * 26) : 1.5;
+          return <rect key={p.at} x={(i * slot + slot * 0.15).toFixed(2)} y={(28 - h).toFixed(2)} width={(slot * 0.7).toFixed(2)} height={h.toFixed(2)} fill="currentColor" opacity={p.v > 0 ? 1 : 0.3} />;
+        })}
+      </svg>
+    );
+  }
   const xy = pts.map((p) => `${((p.at / (line.max || 1)) * 100).toFixed(1)},${(26 - (p.v / top) * 24).toFixed(1)}`);
   return (
     <svg class="nx-wid-line" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">

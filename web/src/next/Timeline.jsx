@@ -966,7 +966,9 @@ function GraphView({ days, items, ctx, evList, bars = false }) {
     else spots.push({ i: e.i, all: [e] });
   }
   const most = months ? n : Math.min(ctx.phone ? 4 : 7, n);
-  const ticks = [...new Set(Array.from({ length: most }, (_, i) => Math.round((i / (most - 1)) * (n - 1))))];
+  // Dates the same number of days apart, from the first one.
+  const gap = Math.max(1, Math.ceil(n / most));
+  const ticks = Array.from({ length: Math.ceil(n / gap) }, (_, i) => i * gap);
   const one = series.length === 1 ? series[0] : null;
   const topAt = one ? one.vals.reduce((a, v, i) => (Number.isFinite(v) && (a < 0 || v > one.vals[a]) ? i : a), -1) : -1;
   const at = ctx.picked && !long ? gi(ctx.picked) : -1;

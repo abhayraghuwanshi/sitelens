@@ -101,7 +101,8 @@ Each goal has exactly one of:
 
 - `event: <name>`: a GA4 event the site sends. Counted as users who sent it.
 - `page: /path`: users who viewed a page whose path starts with this.
-- `source: installs | downloads | stars | pulls | deploys`: Chrome Web Store installs,
+- `source: installs | downloads | stars | pulls | deploys`: Chrome Web Store installs or
+  App Store downloads,
   GitHub release downloads, new GitHub stars or pull requests raised for the site's
   product, or production deploys that went live on its host.
 

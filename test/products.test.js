@@ -15,7 +15,7 @@ test('normalizeProduct: slug id, deduped lists, validation', () => {
   assert.throws(() => normalizeProduct({ label: '' }), /name/);
   assert.throws(() => normalizeProduct({ label: 'X' }), /at least/);
   assert.throws(() => normalizeProduct({ label: 'X', repos: ['nope'] }), /owner\/name/);
-  assert.throws(() => normalizeProduct({ label: 'X', extensionIds: ['zzz'] }), /extension ID/);
+  assert.throws(() => normalizeProduct({ label: 'X', extensionIds: ['zzz'] }), /isn’t an ID from the App Store/);
 });
 
 test('spanRange doubles the range and halves splits it back', () => {

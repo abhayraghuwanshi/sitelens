@@ -12,6 +12,7 @@ import { Page, usePhoneWidth } from './Page.jsx';
 import { Drawer, hrefWith } from './Drawer.jsx';
 import { hrefFor } from './nav.js';
 import { pushPanel, pageOfLink } from './Panel.jsx';
+import { isApp } from '../../../shared/stores.js';
 
 // Inbox: what is waiting on you, for one site or every site. Alerts (what
 // moved) and to-dos (changes to make) in one list, newest first; read alerts
@@ -258,6 +259,7 @@ export function grouped(alerts) {
 const SOURCE = { traffic: 'analytics', search: 'search', issues: 'github', stars: 'github', installs: 'extensions', extUsers: 'extensions', rating: 'extensions' };
 function sourceOf(a) {
   if (a.rule === 'mentions') return /reddit/i.test(a.title) ? 'reddit' : /product hunt/i.test(a.title) ? 'producthunt' : 'hn';
+  if (isApp(a.subject?.id)) return 'appstore';
   return SOURCE[a.rule] || null;
 }
 // The change, pulled out of the title ("+571%", "-14%"), or a plain count; the title keeps the words.

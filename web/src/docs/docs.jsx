@@ -181,6 +181,19 @@ export const DOCS = [
     notes: [{ title: 'What about visitors’ IP addresses?', text: 'They’re scrambled with a code that changes daily, and never stored.' }],
   },
   {
+    key: 'appstore', group: 'What you ship', brand: 'appstore', title: 'App Store Connect',
+    intro: 'Your iPhone or Mac app’s daily downloads, countries and sales.',
+    steps: [
+      { title: 'Add your app', body: 'On the Stores page, paste its App Store link. That’s enough for its rating and version.', href: '#/extensions?add=appstore', cta: 'Add your app' },
+      { title: 'Create a team key', body: 'In App Store Connect: Users and Access → Integrations → Team Keys. Give it the Sales and Reports role and download the .p8 file.', href: 'https://appstoreconnect.apple.com/access/integrations/api', cta: 'App Store Connect' },
+      { title: 'Add it in Kauzl', body: 'Choose the file, then paste the issuer ID and your vendor number. The vendor number is in Payments and Financial Reports, at the top left.' },
+    ],
+    notes: [
+      { title: 'Why is yesterday empty?', text: 'Apple publishes each day’s report the day after. Until then Kauzl leaves the day blank, not zero.' },
+      { title: 'Can I use it with TestFlight?', text: 'Apple’s sales reports leave out TestFlight installs, so numbers start when the app is on the App Store.' },
+    ],
+  },
+  {
     key: 'bing', group: 'Search and AI', brand: 'bing', title: 'Bing Webmaster Tools',
     intro: 'Bing clicks and searches. Bing also feeds DuckDuckGo, Copilot and ChatGPT search.',
     steps: [

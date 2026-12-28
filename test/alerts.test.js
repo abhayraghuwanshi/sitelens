@@ -182,6 +182,22 @@ test('extension user drop, rating drop and listing installs', async () => {
   assert.equal(r.digest.extensions[0].installs, 20);
 });
 
+test('App Store downloads are judged on the last day Apple reported, and need no user count', async () => {
+  const store = memoryStore({ extensions: [{ id: 'ios-111111', store: 'appstore', label: 'Desk', history: [{ date: '2026-10-28', users: null, rating: 4.6 }, { date: '2026-10-29', users: null, rating: 4.6 }] }] });
+  const run = (installDays) => createAlerts({
+    store, engines: fakeEngines(), github: null, now: () => NOW, notify: fakeNotify(), auth: {}, appStore: { installDays },
+    extensions: { list: async () => store.get().then((s) => s.extensions) },
+    listingProperty: async () => { throw new Error('never asked for an app'); },
+  }).run({ daily: true, digest: true });
+  const r = await run(async (id, dates) => dates.map((_, i) => (i === dates.length - 1 ? null : i === dates.length - 2 ? 90 : 10 + (i % 3))));
+  assert.deepEqual(r.fired.map((a) => [a.rule, a.direction, a.value]), [['installs', 'up', 90]]);
+  assert.match(r.fired[0].title, /App Store downloads spiked/);
+  assert.equal(r.digest.extensions[0].installs, 90);
+  // Without a key there's nothing to judge, and that isn't an error.
+  const none = await run(async () => { throw Object.assign(new Error('key'), { kind: 'needs-app-store' }); });
+  assert.deepEqual([none.fired, none.errors], [[], []]);
+});
+
 test('GitHub star spike and new issues (first sight only records)', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'alerts-gh-'));
   const dbPath = join(dir, 'github.db');

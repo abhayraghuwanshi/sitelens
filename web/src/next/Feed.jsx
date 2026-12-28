@@ -204,7 +204,7 @@ export function Products({ sites, stories, loading, feed }) {
       const visits = story ? { value: story.value, label: story.metric === 'sessions' ? 'visits' : 'search clicks', previous: story.change === null ? null : story.previous } : null;
       return { key: s.id, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : '', href: `#/site/${s.id}`, visits, result: p?.result, reading: loading && !story };
     }),
-    ...known.filter((p) => !p.site).map((p) => ({ key: p.key, site: { label: p.label }, label: p.label, note: 'No website', href: `#/outcomes/${encodeURIComponent(p.key.replace(/^product:/, ''))}`, result: p.result })),
+    ...known.filter((p) => !p.site).map((p) => ({ key: p.key, site: { label: p.label }, label: p.label, note: 'No website', href: p.href || `#/outcomes/${encodeURIComponent(p.key.replace(/^product:/, ''))}`, result: p.result })),
   ];
   return (
     <section class="nx-home-sec k-sites" aria-label="Your products">

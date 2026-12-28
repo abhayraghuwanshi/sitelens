@@ -2,16 +2,17 @@ import { useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Icon } from '../components/icons.jsx';
+import { installsLabel, isApp } from '../../../shared/stores.js';
 
 // What each section of a site can be measured by.
 const CAN = {
   github: { needs: 'repos', list: [['stars', 'New stars', 'GitHub stars'], ['downloads', 'Downloads', 'App downloads'], ['pulls', 'Pull requests', 'Pull requests raised']] },
-  extensions: { needs: 'store', list: [['installs', 'Installs', 'Extension installs']] },
+  extensions: { needs: 'store', list: [['installs', 'Installs']] },
   hosting: { needs: 'hosted', list: [['deploys', 'Deploys', 'Deploys']] },
 };
 const MOST = 12; // a site's file holds this many
 
-// On GitHub, Extension and Hosting: pick which of its numbers are goals, right there.
+// On GitHub, Stores and Hosting: pick which of its numbers are goals, right there.
 export function SectionGoals({ site, view }) {
   const can = CAN[view];
   const products = useAsync(() => (can ? api.get('/products') : null), [view]);
@@ -58,12 +59,13 @@ export function SectionGoals({ site, view }) {
       <span class="sg-head"><Icon name="target" size={14} /> Goals</span>
       {can.list.map(([source, name, label]) => {
         const on = isGoal(source);
+        if (source === 'installs' && product.extensionIds.every(isApp)) name = 'Downloads';
         if (onScreen) return <a key={source} class={`chip${on ? ' accent' : ''}`} href={edit}>{on ? <Icon name="check" size={12} /> : '+'} {name}</a>;
         // Taking away the last one would bring Kauzl's own guesses back, so that's done where you can see them all.
         const last = on && goals.length === 1;
         return last ? <a key={source} class="chip accent" href={edit}><Icon name="check" size={12} /> {name}</a> : (
           <button key={source} type="button" class={`chip${on ? ' accent' : ''}`} aria-pressed={on} disabled={Boolean(busy) || (!on && goals.length >= MOST)}
-            title={on ? 'Counts as a goal. Press to stop.' : 'Count this as a goal'} onClick={() => toggle(source, label)}>
+            title={on ? 'Counts as a goal. Press to stop.' : 'Count this as a goal'} onClick={() => toggle(source, label || installsLabel(product.extensionIds))}>
             {on ? <Icon name="check" size={12} /> : '+'} {name}
           </button>
         );

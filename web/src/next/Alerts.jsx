@@ -24,7 +24,7 @@ const FIELDS = {
 
 const GROUPS = [
   { label: 'Sites', rules: { traffic: 'Sessions & users', search: 'Search Console clicks', goals: 'Goals', }, note: { goals: 'Goals marked to alert in each site’s .sitelens.yml' } },
-  { label: 'Chrome extensions', rules: { installs: 'Listing installs', extUsers: 'Users drop', rating: 'Rating drop' } },
+  { label: 'Apps & extensions', rules: { installs: 'Installs & downloads', extUsers: 'Users drop', rating: 'Rating drop' } },
   { label: 'GitHub & mentions', rules: { stars: 'Stars spike', issues: 'New issues', mentions: 'Mentions on HN, Reddit, Product Hunt' } },
 ];
 

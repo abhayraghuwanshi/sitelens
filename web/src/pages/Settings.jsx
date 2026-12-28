@@ -16,6 +16,7 @@ import { SiteHealthCard } from './settings/SiteHealth.jsx';
 import { VercelSettings } from './settings/VercelSettings.jsx';
 import { PlausibleSettings } from './settings/PlausibleSettings.jsx';
 import { CloudflareAnalyticsSettings } from './settings/CloudflareAnalyticsSettings.jsx';
+import { AppStoreSettings } from './settings/AppStoreSettings.jsx';
 import { PostHogSettings } from './settings/PostHogSettings.jsx';
 import { FlySettings } from './settings/FlySettings.jsx';
 import { NetlifySettings } from './settings/NetlifySettings.jsx';
@@ -27,6 +28,7 @@ import { IntegrationGrid, connectionHero } from './settings/Integrations.jsx';
 import { ConnectionHero, CHANGED as CONNECTION_CHANGED } from './settings/ConnectionKit.jsx';
 import { McpSettings } from './settings/McpSettings.jsx';
 import { CustomMetricsSettings } from './settings/CustomMetrics.jsx';
+import { isApp } from '../../../shared/stores.js';
 
 const PUBLIC_SAMPLE = {
   label: 'Google Merchandise Store (public sample)',
@@ -49,6 +51,7 @@ const PANELS = {
   plausible: { title: 'Plausible', render: () => <PlausibleSettings /> },
   cloudflare: { title: 'Cloudflare Web Analytics', render: () => <CloudflareAnalyticsSettings /> },
   'cloudflare-analytics': { title: 'Cloudflare Web Analytics', render: () => <CloudflareAnalyticsSettings /> },
+  appstore: { title: 'App Store Connect', render: () => <AppStoreSettings /> },
   posthog: { title: 'PostHog', render: () => <PostHogSettings /> },
   fly: { title: 'Fly.io', render: () => <FlySettings /> },
   netlify: { title: 'Netlify', render: () => <NetlifySettings /> },
@@ -358,7 +361,7 @@ function SiteParts({ site, setup, onPart, onRemove }) {
     domains: (p?.domains || []).map((d) => d.name).join(', '),
     hosting: hosting || '',
     code: n(p?.repos?.length, 'repo'),
-    distribution: n(p?.extensionIds?.length, 'extension'),
+    distribution: n(p?.extensionIds?.length, 'listing'),
     goals: config.loading ? 'Checking…' : config.error ? 'Couldn’t be read. Open to try again' : n(config.data?.config?.goals?.length, 'goal'),
     config: '.sitelens.yml: goals, funnels, search topics and alerts in one file',
     sharing: 'People who can view this site, by email',
@@ -367,7 +370,7 @@ function SiteParts({ site, setup, onPart, onRemove }) {
   // Parts that come from one service show its logo; the rest keep a plain icon.
   const host = p?.hosting?.provider;
   const brand = {
-    analytics: 'analytics', bigquery: 'bigquery', code: 'github', distribution: 'extensions',
+    analytics: 'analytics', bigquery: 'bigquery', code: 'github', distribution: p?.extensionIds?.length && p.extensionIds.every(isApp) ? 'appstore' : 'extensions',
     hosting: host === 'github-pages' ? 'github' : ['firebase', 'vercel'].includes(host) ? host : '',
   };
   return (
@@ -411,7 +414,7 @@ function SiteSources({ site, product, setup }) {
   const hostLabel = setup?.hosting.find((h) => h.key === host)?.label || host;
   if (host) items.push({ brand: host === 'github-pages' ? 'github' : host, title: `Runs on ${hostLabel}`, text: ['firebase', 'vercel', 'github-pages'].includes(host) ? '' : hostLabel });
   if (product?.repos.length) items.push({ brand: 'github', title: product.repos.join(', '), count: product.repos.length });
-  if (product?.extensionIds.length) items.push({ brand: 'extensions', title: `${product.extensionIds.length} Chrome extension${product.extensionIds.length > 1 ? 's' : ''}`, count: product.extensionIds.length });
+  if (product?.extensionIds.length) items.push({ brand: product.extensionIds.every(isApp) ? 'appstore' : 'extensions', title: `${product.extensionIds.length} store listing${product.extensionIds.length > 1 ? 's' : ''}`, count: product.extensionIds.length });
   if (!items.length) return <span class="muted small">Nothing connected yet</span>;
   return (
     <span class="site-sources">

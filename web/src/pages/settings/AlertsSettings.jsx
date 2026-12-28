@@ -20,7 +20,7 @@ const LABELS = {
   search: 'Search Console clicks',
   installs: 'Web Store listing installs',
   extUsers: 'Extension users drop',
-  rating: 'Extension rating drop',
+  rating: 'Store rating drop',
   stars: 'GitHub stars spike',
   issues: 'New GitHub issues',
   mentions: 'New mentions (HN, Reddit, Product Hunt)',

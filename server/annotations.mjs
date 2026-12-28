@@ -163,7 +163,7 @@ export function extensionVersions(list) {
           label: `${ext.label || ext.title || 'Extension'} v${point.version}`,
           kind: 'extension',
           source: 'cws',
-          url: (STORES[ext.store] || STORES.chrome).url(ext.id),
+          url: (STORES[ext.store] || STORES.chrome).url(ext.id, ext.country),
           scope: `ext:${ext.id}`,
         });
       }

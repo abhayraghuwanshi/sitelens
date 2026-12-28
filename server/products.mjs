@@ -9,6 +9,7 @@ import { baseDomain } from '../shared/sitelens/site.js';
 import { ValidationError } from './store.mjs';
 import { historyRange, githubOverview, githubRepoSeries, SourceError } from './github.mjs';
 import { listingAnalytics } from './cws-ga.mjs';
+import { isApp } from '../shared/stores.js';
 import { createCache } from './cache.mjs';
 
 const DAY = 86_400_000;
@@ -128,7 +129,7 @@ export function normalizeProduct(input = {}) {
   if (bad) throw new ValidationError(`“${bad}” isn’t an owner/name repo.`);
   const extensionIds = [...new Set((input.extensionIds || []).map((e) => String(e).trim()).filter(Boolean))];
   const badExt = extensionIds.find((e) => !EXT_RE.test(e));
-  if (badExt) throw new ValidationError(`“${badExt}” isn’t an extension ID from Chrome, Edge or Firefox.`);
+  if (badExt) throw new ValidationError(`“${badExt}” isn’t an ID from the App Store, Chrome, Edge or Firefox.`);
   const siteId = String(input.siteId || '').trim();
   const domains = [];
   for (const d of input.domains || []) {
@@ -146,7 +147,7 @@ export function normalizeProduct(input = {}) {
   const keywords = [...new Set((input.keywords || []).map((k) => String(k).trim().toLowerCase()).filter(Boolean))].slice(0, 20);
   const bad2 = keywords.find((k) => k.length < 4 || k.length > 60);
   if (bad2) throw new ValidationError(`Keyword “${bad2}” must be 4–60 characters.`);
-  if (!siteId && !repos.length && !extensionIds.length && !domains.length) throw new ValidationError('Pick at least a domain, a site, a repo or an extension.');
+  if (!siteId && !repos.length && !extensionIds.length && !domains.length) throw new ValidationError('Pick at least a domain, a site, a repo or a store listing.');
   return {
     id, label, siteId, repos, extensionIds,
     ...(domains.length ? { domains } : {}),
@@ -209,7 +210,7 @@ function demoSeries(dates, seed, scale) {
   });
 }
 
-export function createProducts({ store, auth, extensions, listingProperty, githubDb }) {
+export function createProducts({ store, auth, extensions, listingProperty, appStore = null, githubDb }) {
   const cache = createCache();
 
   async function list() {
@@ -268,24 +269,28 @@ export function createProducts({ store, auth, extensions, listingProperty, githu
 
   async function extensionSource(ext, id, span, range, demo) {
     const label = ext?.label || ext?.title || id;
-    const source = { key: `ext:${id}`, type: 'extension', label, href: '#/extensions' };
+    const source = { key: `ext:${id}`, type: 'extension', label, href: `#/extensions?item=${id}` };
     if (demo) {
       const installs = demoSeries(span.dates, 2, 6);
       return { source: { ...source, ok: true, demo: true }, installs, views: installs.map((v) => v * 5), users: range.dates.map((_, i) => 400 + i * 2), ratings: { rating: 4.8, ratings: 21 } };
     }
-    if (!ext) return { source: { ...source, ...failure(new SourceError('This extension isn’t tracked.', { kind: 'notfound', hint: 'Add it on the Extensions page.' })) } };
+    if (!ext) return { source: { ...source, ...failure(new SourceError('This listing isn’t tracked.', { kind: 'notfound', hint: 'Add it on the Stores page.' })) } };
     const out = { source: { ...source, ok: true } };
     // Snapshot users/rating are local, so they survive a GA4 failure.
     out.users = carrySnapshots(ext.history || [], 'users', range.dates);
     const latest = (ext.history || []).at(-1);
     out.ratings = latest ? { rating: latest.rating, ratings: latest.ratings } : null;
     try {
+      if (isApp(id)) {
+        out.installs = await appStore.installDays(id, span.dates);
+        return out;
+      }
       const propertyId = await listingProperty(id);
       const data = await listingAnalytics({ token: await auth.installsToken(), propertyId, range: span });
       out.installs = data.series.installs;
       out.views = data.series.views;
     } catch (err) {
-      out.source = { ...out.source, ...failure(err), partial: out.users.some((v) => v !== null) };
+      out.source = { ...out.source, ...failure(err), partial: out.users.some((v) => v !== null) || Boolean(out.ratings?.rating) };
     }
     return out;
   }
@@ -356,14 +361,17 @@ export function createProducts({ store, auth, extensions, listingProperty, githu
       for (const e of exts) sources.push(e.source);
       const withInstalls = exts.filter((e) => e.installs);
       if (withInstalls.length) {
-        const installs = span.dates.map((_, i) => sum(withInstalls.map((e) => e.installs[i])));
-        const views = span.dates.map((_, i) => sum(withInstalls.map((e) => e.views[i])));
+        // A day none of them knows yet (Apple reports a day late) stays unknown.
+        const installs = span.dates.map((_, i) => (withInstalls.some((e) => Number.isFinite(e.installs[i])) ? sum(withInstalls.map((e) => e.installs[i])) : null));
+        // Only extension listings report their visitors.
+        const withViews = withInstalls.filter((e) => e.views);
+        const views = span.dates.map((_, i) => sum(withViews.map((e) => e.views[i])));
         const [prevInstalls, curInstalls] = halves(installs, range.days);
         const [prevViews, curViews] = halves(views, range.days);
         const visits = sum(curViews);
-        kpis.push({ key: 'installs', label: 'Store installs', value: sum(curInstalls), previous: sum(prevInstalls), meta: visits ? `${((sum(curInstalls) / visits) * 100).toFixed(1)}% of listing views` : 'from the listing page' });
+        kpis.push({ key: 'installs', label: 'Store installs', value: sum(curInstalls), previous: sum(prevInstalls), meta: !withViews.length ? 'from the App Store' : withViews.length < withInstalls.length ? 'from every store' : visits ? `${((sum(curInstalls) / visits) * 100).toFixed(1)}% of listing views` : 'from the listing page' });
         series.installs = curInstalls;
-        series.listingViews = curViews;
+        if (withViews.length) series.listingViews = curViews;
       }
       const withUsers = exts.filter((e) => e.users?.some((v) => v !== null));
       if (withUsers.length) {

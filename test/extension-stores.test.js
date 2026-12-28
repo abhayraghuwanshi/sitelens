@@ -16,7 +16,7 @@ test('parseExtensionInput: the store comes from the link, else the picked store'
   assert.deepEqual(parseExtensionInput(CRX), { store: 'chrome', ref: CRX });
   assert.deepEqual(parseExtensionInput(CRX, 'edge'), { store: 'edge', ref: CRX });
   assert.deepEqual(parseExtensionInput('ublock-origin', 'firefox'), { store: 'firefox', ref: 'ublock-origin' });
-  assert.throws(() => parseExtensionInput('hello world'), /Chrome Web Store, Edge Add-ons or Firefox/);
+  assert.throws(() => parseExtensionInput('hello world'), /App Store, Chrome Web Store, Edge Add-ons or Firefox/);
   assert.ok(EXTENSION_ID_RE.test(CRX) && EXTENSION_ID_RE.test('firefox-607454') && !EXTENSION_ID_RE.test('firefox-x'));
 });
 

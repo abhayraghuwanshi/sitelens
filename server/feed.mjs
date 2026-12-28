@@ -103,6 +103,12 @@ export function mainResult({ goals = [], rows = [] }, split) {
   };
 }
 
+// A product that is one app, one extension or one repo opens that thing's own page.
+function onlyThing({ extensionIds = [], repos = [] }) {
+  if (extensionIds.length + repos.length !== 1) return '';
+  return repos.length ? `#/github?repo=${encodeURIComponent(repos[0])}` : `#/extensions?item=${extensionIds[0]}`;
+}
+
 export function createFeed({ store, products, extensions, calendar, outcomes, links = null, githubDbPath = () => null, today = () => new Date().toLocaleDateString('en-CA') }) {
   async function get() {
     const to = today();
@@ -120,7 +126,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
       const p = list.find((x) => x.siteId === s.id);
       return [s.id, { key: `site:${s.id}`, label: p?.label || s.label, site: s.id, host: s.host, demo: Boolean(s.demo) }];
     }));
-    const siteless = list.filter((p) => !bySite.has(p.siteId)).map((p) => ({ product: p, card: { key: `product:${p.id}`, label: p.label, site: '', host: '' } }));
+    const siteless = list.filter((p) => !bySite.has(p.siteId)).map((p) => ({ product: p, card: { key: `product:${p.id}`, label: p.label, site: '', host: '', href: onlyThing(p) } }));
     const path = githubDbPath();
     const dates = Array.from({ length: HALF }, (_, i) => addDays(split, i));
     const repos = path ? await Promise.resolve().then(() => githubRepoSeries(path, null, { start: split, end: last, dates })).catch(failed('GitHub')) || [] : [];

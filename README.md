@@ -168,6 +168,12 @@ Two non-GA sources sit next to your sites in the sidebar.
 - **The Chrome Web Store API has no stats.** v1.1 and v2 only upload, publish and read publishing status. Studio doesn't use it.
 - History is stored in `.data/studio.json`.
 
+**App Store apps.** Add one on the Stores page by its App Store link.
+
+- **Listing:** rating, rating count and version come from Apple's public lookup, once a day, for the country in the link. No key needed. A TestFlight-only app has no listing.
+- **Downloads and sales:** Settings → App Store Connect takes a team key (issuer ID, key ID, `.p8` file) with the Sales and Reports role, plus the vendor number. Studio reads Apple's daily summary sales report, a year back, and keeps only the apps you track.
+- First downloads count as downloads. Updates and repeat downloads are shown apart. Apple publishes a day's report the day after, so newer days are blank, not zero.
+
 ## Custom metrics
 
 Daily numbers from your own stores, such as daily pings, signups or revenue, charted on the site's Overview next to GA4. They also work for sites with no GA4 property.
@@ -242,7 +248,8 @@ server/
   store.mjs          .data/studio.json, site validation
   github-sync.mjs    GitHub token → REST API → .data/github.db (hourly), one-time ghstats import
   github.mjs         GitHub stats reader over that database (node:sqlite, read-only)
-  cws.mjs            Web Store listing parser, daily snapshots, dashboard CSV import
+  cws.mjs            store listing parsers (App Store too), daily snapshots, dashboard CSV import
+  app-store.mjs      App Store Connect key, daily sales reports → downloads, countries, sales
   cws-ga.mjs         store-listing GA4 property: auto-detect, installs, conversion, sources
   search-demand.mjs  Search Console queries → user-defined groups over time, movers, Trends links
 shared/sitelens/     synced from the extension (ga4, gsc, reports, insights, format, demo, site)

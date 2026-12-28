@@ -51,8 +51,8 @@ export function createTimelineSources({ store, history, auth, github, githubSour
     if (extIds.size) {
       const lastSync = Math.max(0, ...tracked.map(({ checkedAt }) => checkedAt || 0));
       rows.push({
-        id: 'extensions', label: 'Extension stores', output: 'Extension versions and listing snapshots',
-        status: tracked.length < extIds.size ? 'Check linked extensions' : lastSync ? 'Synced' : 'Waiting for first sync',
+        id: 'extensions', label: 'Stores', output: 'App and extension versions, and listing snapshots',
+        status: tracked.length < extIds.size ? 'Check linked listings' : lastSync ? 'Synced' : 'Waiting for first sync',
         lastSync, settings: `${edit}&part=distribution`, timeline: {},
       });
     }

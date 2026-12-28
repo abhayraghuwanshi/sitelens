@@ -34,7 +34,7 @@ const same = (a, b) => a.source === b.source && (a.match || '') === (b.match || 
 const KIND = {
   event: { icon: 'bolt', says: (g) => (g.match ? <>When your site sends <code>{g.match}</code></> : 'Pick the event your site sends') },
   page: { icon: 'pages', says: (g) => (g.match ? <>Visits to <code>{g.match}</code></> : 'Pick the page') },
-  installs: { brand: 'extensions', says: () => 'Chrome Web Store installs' },
+  installs: { brand: 'extensions', says: () => 'New installs from your app or extension’s store' },
   downloads: { brand: 'github', says: () => 'Downloads of your GitHub releases' },
   stars: { brand: 'github', says: () => 'New stars on your repos' },
   pulls: { brand: 'github', says: () => 'Pull requests raised on your repos' },

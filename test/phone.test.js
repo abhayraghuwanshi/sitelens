@@ -123,6 +123,24 @@ test('a search range ends on the last reported day, so both halves are whole', a
   assert.equal(n.sentence.text, 'About the same as the 7 days before');
 });
 
+test('App Store downloads end on the last day Apple reported, in the number and its line', async () => {
+  const w = (late) => createPhone({
+    store: { sites: async () => [{ id: 'a', label: 'A' }] }, now: () => new Date(2026, 11, 28, 12),
+    calendar: {
+      metrics: async () => ({ totals: {}, days: [] }), events: async () => ({ events: [] }),
+      breakdown: async ({ from, to }) => {
+        const dates = [];
+        for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+        return { dates, errors: [], rows: [{ key: 'App Store downloads', value: 1, role: 'outcome', ...(late ? { late: true } : {}), days: dates.map((d) => (d > '2026-12-26' ? null : 2)) }] };
+      },
+    },
+  }).number({ site: 'a', metric: 'goal:App Store downloads', range: '7d' });
+  const n = await w(true);
+  assert.deepEqual([n.value, n.days.to, n.line.points.at(-1).v], [14, '2026-12-26', 2]);
+  // Other goals with gaps still read a gap as nothing that day.
+  assert.equal((await w(false)).value, 12);
+});
+
 test('an installs goal Google refuses keeps its place and says what to do, never zero', async () => {
   const app = createPhone({
     store: { sites: async () => [{ id: 'a', label: 'A' }] },

@@ -7,7 +7,7 @@ import { tidyDeploy } from '../shared/sitelens/deploy.js';
 const HALF = FEED_DAYS / 2;
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const some = (n, one) => `${num(n)} ${one}${n === 1 ? '' : 's'}`;
-const lower = (s) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const lower = (s) => (/^(?!App Store)[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const two = (list) => list.slice(0, 2).join(', ') + (list.length > 2 ? ` and ${list.length - 2} more` : '');
 const GROUP = { result: 'results', link: 'results', change: 'alerts', ship: 'shipped', issue: 'github', pull: 'github', talk: 'talk', note: 'other' };

@@ -75,7 +75,8 @@ export function deriveTerms({ sites = [], products = [], extensions = [], keywor
     for (const k of p.keywords || []) add(k, scopes, 'product');
     for (const r of p.repos || []) add(`github.com/${r}`, [`repo:${r}`], 'repo');
   }
-  for (const e of extensions) add(e.id, [`ext:${e.id}`], 'extension');
+  // An App Store link carries the app as id<number>.
+  for (const e of extensions) add(e.id.replace(/^ios-/, 'id'), [`ext:${e.id}`], 'extension');
   for (const [siteId, names] of Object.entries(declared)) for (const n of names) add(n, [`site:${siteId}`], 'config');
   for (const k of keywords) add(k.term, k.scope ? [k.scope] : [], 'keyword');
   return [...terms.values()];

@@ -138,11 +138,11 @@ function Digest({ digest }) {
       )}
       {digest.extensions.length > 0 && (
         <table class="data">
-          <thead><tr><th>Extension</th><th>Users</th><th>Rating</th><th>Listing installs</th></tr></thead>
+          <thead><tr><th>App or extension</th><th>Users</th><th>Rating</th><th>Installs</th></tr></thead>
           <tbody>
             {digest.extensions.map((e) => (
               <tr key={e.id}>
-                <td><a href="#/extensions"><b>{e.label}</b></a></td>
+                <td><a href={e.id ? `#/extensions?item=${e.id}` : '#/extensions'}><b>{e.label}</b></a></td>
                 <td>{e.users === null ? '—' : n(e.users)}</td>
                 <td>{e.rating ? `${e.rating}★` : '—'}</td>
                 <td>{e.installs === undefined ? <span class="muted">—</span> : n(e.installs)}</td>

@@ -18,9 +18,9 @@ export const VIEWS = [
   { key: 'journeys', label: 'Journeys', icon: 'route', report: true, warehouse: true },
   { key: 'goals', label: 'Goals', icon: 'target', report: true },
   { key: 'diagnose', label: 'Page checks', icon: 'terminal', report: true },
-  // Only on a site that has one: its repos, its browser extension, its host.
+  // Only on a site that has one: its repos, its app or extension, its host.
   { key: 'github', label: 'GitHub', icon: 'github', section: true },
-  { key: 'extensions', label: 'Extension', icon: 'puzzle', section: true },
+  { key: 'extensions', label: 'Stores', icon: 'puzzle', section: true },
   { key: 'hosting', label: 'Hosting', icon: 'cloud', section: true },
 ];
 
@@ -120,6 +120,6 @@ export const MORE_VIEWS = [
   { key: 'jobs', icon: 'database', label: 'Jobs', fact: 'Fetch data for Trends' },
   { key: 'journeys', icon: 'route', label: 'Journeys', fact: 'What people do once here', warehouse: true },
   { key: 'github', icon: 'github', label: 'GitHub', fact: 'Stars, traffic, issues and pull requests', section: true },
-  { key: 'extensions', icon: 'puzzle', label: 'Extension', fact: 'Installs, users and rating', section: true },
+  { key: 'extensions', icon: 'puzzle', label: 'Stores', fact: 'Downloads, users and rating', section: true },
   { key: 'hosting', icon: 'cloud', label: 'Hosting', fact: 'Deploys and what your host counted', section: true },
 ];

@@ -73,6 +73,8 @@ test('the feed lists products without a site, and gives what they share to one p
   const out = await feed.get();
   assert.deepEqual(out.items.map((x) => [x.date, x.kind, x.product.label]), [['2026-12-24', 'ship', 'Desk'], ['2026-12-23', 'result', 'Desk']]);
   assert.deepEqual(out.products.map((p) => [p.label, p.site, p.result?.value ?? null]), [['Overlay', 'b', 2], ['Desk', 'a', 2], ['Lab', '', null]]);
+  // A product that is only one listing opens that listing's page.
+  assert.deepEqual(out.products.map((p) => p.href ?? null), [null, null, '#/extensions?item=own']);
   assert.deepEqual(out.errors, ['Lab: no access']);
 });
 

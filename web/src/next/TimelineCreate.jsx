@@ -28,7 +28,7 @@ const SOURCES = [
   { id: 'firebase', label: 'Firebase App Hosting', fact: 'Rollouts, marked on the day they ship', part: 'hosting' },
   { id: 'github', label: 'GitHub', fact: 'Releases and repository activity', part: 'code' },
   { id: 'bing', label: 'Bing Webmaster Tools', fact: 'Bing search clicks and impressions', href: '#/account?i=bing' },
-  { id: 'extensions', label: 'Extension stores', fact: 'Extension versions and listing changes', part: 'distribution' },
+  { id: 'extensions', label: 'Stores', fact: 'App and extension versions and listing changes', part: 'distribution' },
   { id: 'sql', label: 'SQL metric', fact: 'A number from your own database, each day', metric: true },
 ];
 

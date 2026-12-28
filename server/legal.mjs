@@ -119,7 +119,7 @@ export function privacyPage() {
 
 <h2>6. Other information Kauzl collects</h2>
 <ul>
-<li><b>Other services you connect</b> (all optional): Microsoft Bing Webmaster Tools, GitHub, Vercel, Reddit, the Chrome Web Store and similar. Kauzl reads them read-only, for the websites you select, and uses that data the same way as Google user data above.</li>
+<li><b>Other services you connect</b> (all optional): Microsoft Bing Webmaster Tools, GitHub, Vercel, Reddit, the Chrome Web Store, Apple’s App Store Connect and similar. Kauzl reads them read-only, for the websites you select, and uses that data the same way as Google user data above.</li>
 <li><b>Content you create</b> in Kauzl: notes, to-dos, goals, alerts and site settings.</li>
 <li><b>API keys you enter</b>, such as a Bing, Google, Anthropic or OpenRouter key, used only for the feature you add them for.</li>
 <li><b>Early-access sign-ups</b>: the email address you leave on our website, used only to invite you.</li>

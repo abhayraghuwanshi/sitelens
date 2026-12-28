@@ -2,9 +2,11 @@ import { useMemo, useState } from 'preact/hooks';
 import { formatNumber, formatDate, formatRelative } from '@shared/format.js';
 import { api, qs } from '../api.js';
 import { useAsync, usePersistent, navigate } from '../hooks.js';
-import { Card, KpiStrip, Loading, ErrorState, BarList, Segmented } from '../components/ui.jsx';
+import { Card, KpiStrip, Loading, ErrorState, Segmented } from '../components/ui.jsx';
 import { LineChart, Sparkline } from '../charts/LineChart.jsx';
 import { Icon } from '../components/icons.jsx';
+import { BrandIcon } from '../components/BrandIcon.jsx';
+import { ProductPage } from '../components/ProductPage.jsx';
 import { pushPanel } from '../next/Panel.jsx';
 import { GitHubState, ghKey } from '../next/GitHubItem.jsx';
 import { useAnnotations } from '../components/Annotations.jsx';
@@ -93,6 +95,8 @@ function GitHubOverview({ range, site }) {
 
   if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
   if (!data.data) return <><Loading height={92} /><Loading height={300} /></>;
+
+  if (site && repos.length === 1) return <RepoDetail name={repos[0].name} range={range} site={site} single />;
 
   const { totals, series } = data.data;
   const labels = data.data.range.dates.map(dayLabel);
@@ -247,68 +251,44 @@ function Pulls({ list, showRepo = false }) {
   );
 }
 
-function RepoDetail({ name, range, site }) {
+// `single`: the site has just this repo, so its page is the site's GitHub section.
+function RepoDetail({ name, range, site, single = false }) {
   const data = useAsync(() => api.get(`/github/repo${qs({ name, range })}`), [name, range]);
   const notes = useAnnotations([`repo:${name}`], data.data?.range.dates);
-  const [metric, setMetric] = useState('views');
 
   if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
   if (!data.data) return <><Loading height={92} /><Loading height={300} /></>;
 
   const { repo, referrers, paths, releases, platforms } = data.data;
   const labels = data.data.range.dates.map(dayLabel);
-  const platformRows = Object.entries(platforms).filter(([, n]) => n > 0).map(([key, n]) => ({ key, n })).sort((a, b) => b.n - a.n);
-  const platformTotal = platformRows.reduce((a, r) => a + r.n, 0);
-  const series = {
-    views: [{ label: 'Views', values: repo.series.views }, { label: 'Unique visitors', values: repo.series.uniques }],
-    clones: [{ label: 'Clones', values: repo.series.clones }, { label: 'Unique cloners', values: repo.series.cloners }],
-    downloads: [{ label: 'Downloads', values: repo.series.downloads }],
-    stars: [{ label: 'Stars', values: repo.series.stars }],
-    issues: [{ label: 'Issues raised', values: repo.series.issues }],
-    pulls: [{ label: 'Pull requests raised', values: repo.series.pulls }],
-  }[metric];
+  const platformRows = Object.entries(platforms).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const [owner, short] = repo.name.split('/');
+  const s = repo.series;
+  // Before Kauzl's first look the count isn't known; it wasn't zero.
+  const since = s.stars.findIndex((v) => v > 0);
+  const stars = s.stars.map((v, i) => (i < since ? null : v));
+  const numbers = [
+    { key: 'stars', label: 'Stars', value: formatNumber(repo.stars), change: repo.starsGained || undefined, meta: `${repo.starsGained ? 'this period · ' : ''}${formatNumber(repo.forks)} ${repo.forks === 1 ? 'fork' : 'forks'}`, series: [{ label: 'Stars', values: stars }], caption: 'Stars in all', area: false },
+    { key: 'downloads', label: 'Downloads', value: formatNumber(repo.downloads), meta: `${formatNumber(repo.downloadsTotal)} all time`, series: [{ label: 'Downloads', values: s.downloads }] },
+    { key: 'views', label: 'Views', value: formatNumber(repo.views), meta: `${formatNumber(repo.uniques)} visitors`, series: [{ label: 'Views', values: s.views }, { label: 'Visitors', values: s.uniques }] },
+    { key: 'clones', label: 'Clones', value: formatNumber(repo.clones), series: [{ label: 'Clones', values: s.clones }, { label: 'People cloning', values: s.cloners }] },
+    { key: 'issues', ...issuesKpi(repo), series: [{ label: 'Issues raised', values: s.issues }] },
+    { key: 'pulls', ...pullsKpi(repo), series: [{ label: 'Pull requests raised', values: s.pulls }] },
+  ];
 
   return (
     <>
-      <div class="row">
-        <a class="btn ghost" href={`#/github${qs({ site })}`}>← All repos</a>
-        <a class="btn ghost" href={`https://github.com/${repo.name}`} target="_blank" rel="noreferrer">Open on GitHub ↗</a>
-        {repo.description && <span class="muted small">{repo.description}</span>}
-      </div>
-      <KpiStrip
-        items={[
-          { label: 'Stars', value: formatNumber(repo.stars), meta: repo.starsGained ? `+${repo.starsGained} this period` : '' },
-          { label: 'Views', value: formatNumber(repo.views), meta: `${formatNumber(repo.uniques)} visitors` },
-          { label: 'Clones', value: formatNumber(repo.clones) },
-          { label: 'Downloads', value: formatNumber(repo.downloads), meta: `${formatNumber(repo.downloadsTotal)} all time` },
-          issuesKpi(repo),
-          pullsKpi(repo),
-          { label: 'Forks', value: formatNumber(repo.forks) },
-        ]}
-      />
-      <Card title={repo.name} actions={<Segmented label="Metric" value={metric} options={METRICS} onChange={setMetric} />}>
-        <LineChart labels={labels} series={series} format={(v, axis) => formatNumber(v, { compact: axis })} height={240} area={metric !== 'stars'}
-          annotations={notes.annotations} dates={data.data.range.dates} />
-      </Card>
+      <ProductPage icon={<BrandIcon name="github" small />} name={short} sub={[owner, repo.description].filter(Boolean).join(' · ')}
+        actions={<><a class="btn ghost" href={`https://github.com/${repo.name}`} target="_blank" rel="noreferrer">Open on GitHub ↗</a>{single && <a class="btn ghost" href={`#/settings?tab=sites&edit=${site}`}>Pick repos</a>}</>}
+        numbers={numbers} dates={data.data.range.dates} labels={labels} annotations={notes.annotations}
+        lists={[
+          { key: 'sources', label: 'Sources', empty: 'No visitors from other sites in this period.', rows: referrers.map((r) => ({ name: r.name, value: r.count, note: `${formatNumber(r.uniques)} visitors` })) },
+          { key: 'pages', label: 'Pages', empty: 'No pages viewed in this period.', rows: paths.map((r) => ({ name: r.title && r.title !== r.name ? r.title : r.name.replace(`/${repo.name}`, '') || '/', value: r.count })) },
+          ...(platformRows.length ? [{ key: 'platforms', label: 'Platforms', empty: '', rows: platformRows.map(([key, n]) => ({ name: PLATFORM_LABEL[key], value: n })), note: 'Release downloads of all time, guessed from file names.' }] : []),
+        ]} />
+      {single && <p class="note"><a href="#/github">All repos</a></p>}
       <Issues list={data.data.issues} open={repo.issuesOpen} blocked={repo.issuesRead === 'blocked' ? [repo.name] : []} />
       <Pulls list={data.data.pulls} />
-      <div class="grid cols-3">
-        <Card title="Referrers" sub="Views from each source">
-          {referrers.length ? <BarList rows={referrers} label={(r) => r.name} value={(r) => r.count} format={formatNumber} extra={(r) => `${formatNumber(r.uniques)} unique`} />
-            : <p class="muted small">No referrer data in this range.</p>}
-        </Card>
-        <Card title="Popular content" sub="Pages viewed on GitHub">
-          {paths.length ? <BarList rows={paths} label={(r) => r.title && r.title !== r.name ? r.title : r.name.replace(`/${repo.name}`, '') || '/'} value={(r) => r.count} format={formatNumber} />
-            : <p class="muted small">No page data in this range.</p>}
-        </Card>
-        <Card title="Downloads by platform" sub="All releases, all time">
-          {platformRows.length ? (
-            <BarList rows={platformRows} label={(r) => PLATFORM_LABEL[r.key]} value={(r) => r.n} format={formatNumber}
-              extra={(r) => `${Math.round((r.n / platformTotal) * 100)}%`} />
-          ) : <p class="muted small">This repo has no release assets.</p>}
-          {platformRows.length > 0 && <p class="note mt-8">Guessed from asset file names. Signature files are not counted.</p>}
-        </Card>
-      </div>
       {releases.length > 0 && (
         <Card title="Releases" sub={`${releases.length} published`} flush>
           <div class="table-wrap result-scroll">

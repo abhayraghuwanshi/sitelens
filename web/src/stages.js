@@ -44,7 +44,7 @@ export const STAGES = [
     key: 'payoff', step: 5, label: 'Pay off', icon: 'target', question: 'Did it work, and did they come back?',
     tabs: [
       { section: 'outcomes', label: 'Outcomes', siteParam: true },
-      { section: 'extensions', label: 'Extensions', siteParam: true },
+      { section: 'extensions', label: 'Stores', siteParam: true },
     ],
   },
 ];

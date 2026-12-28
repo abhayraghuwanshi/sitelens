@@ -26,7 +26,7 @@ const kept = () => { try { return JSON.parse(localStorage.getItem('kauzl-phone')
 const keep = (v) => { try { localStorage.setItem('kauzl-phone', JSON.stringify(v)); } catch { /* fine without it */ } };
 
 // "Went live" reads as "26 went live"; a name like "GA signup" keeps its capitals.
-const lower = (s = '') => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const lower = (s = '') => (/^(?!App Store)[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const q = (o) => new URLSearchParams(o).toString();
 
 export function Phone() {
@@ -190,9 +190,10 @@ function Timeline({ site, metric, range, numbers, first, pick, ask }) {
 // An installs goal that's set but can't be read: what's in the way, and what to do.
 function Blocked({ why }) {
   const [title, text] = {
-    access: ['Sign in to see your installs', `Google only shares these with the account that publishes your extension. Open ${DESK} on your computer, go to Extensions, and choose Sign in with Google. Installs show up here after that.`],
+    access: ['Sign in to see your installs', `Google only shares these with the account that publishes your extension. Open ${DESK} on your computer, go to Stores, and choose Sign in with Google. Installs show up here after that.`],
     off: ['Turn on install counts', 'In the Chrome Web Store Developer Dashboard, open your extension, then Store listing, and turn on Google Analytics. Installs are counted from that day.'],
-    unlinked: ['No extension linked to this site', `Open ${DESK} on your computer, go to this site’s settings, and tick your extension under Distribution.`],
+    appkey: ['Add a key to see downloads', `Apple shares these only with a key from App Store Connect. Open ${DESK} on your computer, go to Connections, and choose App Store Connect.`],
+    unlinked: ['No app or extension linked to this site', `Open ${DESK} on your computer, go to this site’s settings, and tick it under Distribution.`],
   }[why];
   return <section class="sheet blocked"><h2>{title}</h2><p>{text}</p></section>;
 }

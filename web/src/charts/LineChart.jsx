@@ -11,11 +11,13 @@ export { kindColor };
 // annotations (optional): [{ date: 'YYYY-MM-DD', label, kind, url? }] drawn as
 // vertical markers at the matching entry of `dates` (aligned with labels;
 // 'YYYY-MM-DD', 'YYYYMMDD' or 'YYYYMMDDHH' — hourly charts mark the day's first hour).
+// bars="auto": one series that is zero on most days is drawn as a bar per day, since a
+// line through a few deploys or pull requests only draws spikes.
 // onSelect (optional): called with the hovered index on click, e.g. to explain that day.
 // onRange (optional): called with (from, to) indexes when the pointer drags across
 // days; `selected` ([from, to]) shades a stretch that's open. With onSelect, the
 // chart takes focus and ← → move between days, Enter opens one.
-export function LineChart({ series, labels, height = 240, format = String, area = true, tooltipTitle, annotations = [], dates = [], onSelect, onRange, selected, hint }) {
+export function LineChart({ series, labels, height = 240, format = String, area = true, bars = '', tooltipTitle, annotations = [], dates = [], onSelect, onRange, selected, hint }) {
   const [ref, width] = useElementWidth();
   const [hover, setHover] = useState(null);
   const [drag, setDrag] = useState(null); // [start, current] while the pointer is down
@@ -32,13 +34,25 @@ export function LineChart({ series, labels, height = 240, format = String, area 
   const y = (v) => h - (v / max) * h;
   const ticks = integral
     ? Array.from({ length: max / (max <= 6 ? 1 : 2) + 1 }, (_, i) => i * (max <= 6 ? 1 : 2))
-    : [0, 0.25, 0.5, 0.75, 1].map((t) => t * max);
+    // Counts get whole numbers up the side: 10, 20, 30, not 12.5 rounded to 13.
+    : (finite.every(Number.isInteger) && max % 4 && max % 5 === 0 ? [0, 0.2, 0.4, 0.6, 0.8, 1] : [0, 0.25, 0.5, 0.75, 1]).map((t) => t * max);
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(w / 72))));
   const markers = placeAnnotations(annotations, dates);
   const hoverNotes = hover === null ? [] : markers.find((m) => m.i === hover)?.items || [];
 
   const line = (values) =>
     values.map((v, i) => (Number.isFinite(v) ? `${i === 0 || !Number.isFinite(values[i - 1]) ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}` : '')).join('');
+
+  // The shading under a line, one piece per run of known days, so a gap isn't shaded.
+  const shadeUnder = (values) => {
+    const runs = [];
+    values.forEach((v, i) => {
+      if (!Number.isFinite(v)) return;
+      if (i > 0 && Number.isFinite(values[i - 1])) runs.at(-1).push(i);
+      else runs.push([i]);
+    });
+    return runs.map((run) => `M${x(run[0])},${h}${run.map((i) => `L${x(i).toFixed(1)},${y(values[i]).toFixed(1)}`).join('')}L${x(run.at(-1))},${h}Z`).join('');
+  };
 
   const indexAt = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -77,7 +91,10 @@ export function LineChart({ series, labels, height = 240, format = String, area 
   const primary = series[0];
   const colorOf = (s, k) => s.color || (k === 0 ? 'var(--series-1)' : 'var(--series-muted)');
   const dashed = (s, k) => !s.color && k > 0;
-  const showArea = area && series.length === 1;
+  const days = series.length === 1 ? finite : [];
+  const asBars = bars === 'auto' && area && days.some((v) => v > 0) && days.filter((v) => !v).length >= days.length / 2;
+  const showArea = area && series.length === 1 && !asBars;
+  const barW = Math.max(2, Math.min(14, (w / Math.max(1, n)) * 0.6));
   return (
     <div class="chart" ref={ref}>
       {width > 0 && (
@@ -104,15 +121,17 @@ export function LineChart({ series, labels, height = 240, format = String, area 
               )}
             </g>
             {showArea && primary && n > 1 && (
-              <path d={`${line(primary.values)}L${x(n - 1)},${h}L${x(0)},${h}Z`} fill="var(--series-1)" opacity="0.08" />
+              <path d={shadeUnder(primary.values)} fill="var(--series-1)" opacity="0.08" />
             )}
             {/* Draw back to front so series[0] sits on top. */}
-            {series.map((s, k) => ({ s, k })).reverse().map(({ s, k }) => (
+            {asBars && primary.values.map((v, i) => (v > 0
+              ? <rect key={i} x={Math.max(0, Math.min(w - barW, x(i) - barW / 2))} y={y(v)} width={barW} height={h - y(v)} rx="2" fill={colorOf(primary, 0)} /> : null))}
+            {!asBars && series.map((s, k) => ({ s, k })).reverse().map(({ s, k }) => (
               <path key={k} d={line(s.values)} fill="none" stroke={colorOf(s, k)} stroke-width="2"
                 stroke-dasharray={dashed(s, k) ? '4 4' : undefined} stroke-linejoin="round" stroke-linecap="round" />
             ))}
             {/* A point with no finite neighbour draws no line segment; show it as a dot. */}
-            {series.map((s, k) => s.values.map((v, i) =>
+            {!asBars && series.map((s, k) => s.values.map((v, i) =>
               Number.isFinite(v) && !Number.isFinite(s.values[i - 1]) && !Number.isFinite(s.values[i + 1])
                 ? <circle key={`${k}:${i}`} cx={x(i)} cy={y(v)} r={2.5} fill={colorOf(s, k)} />
                 : null,

@@ -768,7 +768,8 @@ export function createCalendar({ store, history, annotations, extensions = null,
           for (const goal of g.goals) {
             const key = multi ? `${s.label} ${goal.key}` : goal.key;
             cur.set(key, cur.get(key) || 0);
-            goalMeta.set(key, { role: goal.role, ...(goal.sparse ? { sparse: true } : {}) });
+            // `late`: a day with no number hasn't been reported yet, rather than being zero.
+            goalMeta.set(key, { role: goal.role, ...(goal.sparse ? { sparse: true } : {}), ...(goal.late ? { late: true } : {}) });
           }
           if (daily && customMetrics && !s.demo) {
             const days = (Date.parse(r.to) - Date.parse(prevFrom)) / DAY_MS + 1;
@@ -825,7 +826,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const dates = [];
     if (daily) {
       for (let d = r.from; d <= r.to; d = addDays(d, 1)) dates.push(d);
-      for (const row of rows) row.days = dates.map((d) => perDay.get(row.key)?.get(d) ?? ((by === 'citation' && !citationDates.has(d)) || row.sparse || (row.summary && row.summary !== 'sum') ? null : 0));
+      for (const row of rows) row.days = dates.map((d) => perDay.get(row.key)?.get(d) ?? ((by === 'citation' && !citationDates.has(d)) || row.sparse || row.late || (row.summary && row.summary !== 'sum') ? null : 0));
     }
     return {
       from: r.from, to: r.to, previous: { from: prevFrom, to: addDays(r.from, -1) }, site: sc.key, by,

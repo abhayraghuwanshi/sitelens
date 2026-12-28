@@ -2391,6 +2391,7 @@ table.data.tl-sched .tl-sched-group th { padding: 10px 16px; background: var(--s
   --brand-netlify: #00AD9F;
   --brand-plausible: #5850EC;
   --brand-posthog: #F54E00;
+  --brand-appstore: #1577F2;
 }
 .tl-sched-id, .tl-jp-id { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .tl-sched-id > div, .tl-jp-id > div { display: grid; gap: 2px; min-width: 0; }

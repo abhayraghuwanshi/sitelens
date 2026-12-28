@@ -138,6 +138,8 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .thing-to .main { flex-basis: 100%; background: var(--ink); color: #fff; }
 .did { margin-top: 26px; }
 .did:first-child { margin-top: 0; }
+/* The Ask button sits at the top right; a long goal name wraps beside it. */
+.did:first-child > .note { padding-right: 88px; }
 .settings h1 { margin-top: 10px; font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -.02em; }
 .settings h2:not(:first-child) { margin-top: 32px; }
 .settings .note { margin-top: 4px; font-size: 15px; line-height: 21px; }

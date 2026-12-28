@@ -151,6 +151,10 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   else if (view === 'health') body = <Page title="Site health"><Health sites={sites} params={route.params} /></Page>;
   else if (WIDE[view] && (site || view !== 'hosting')) {
     const View = WIDE[view];
+    const wideRange = (view === 'github' || view === 'extensions') && state.ranges.history.some((r) => r.key === siteRange) ? siteRange : '28d';
+    // One item's page goes back to the list it's in.
+    const itemOpen = Boolean(route.params.get('repo') || route.params.get('item'));
+    const toList = itemOpen && { href: `#/${site ? `site/${site.id}/` : ''}${view}`, label: view === 'github' ? 'All repos' : 'All stores' };
     const props = { id: route.parts[1], params: route.params, onChange: () => {}, sync: state.sources?.github, onSynced: () => {} };
     if (site?.shared) body = <ErrorState error={{ message: `Only ${site.shared.by}, who shared ${site.label}, can see this.` }} />;
     else if (site) {
@@ -161,13 +165,14 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
       const range = ranges.some((r) => r.key === siteRange) ? siteRange : '28d';
       body = (
         <Page title={VIEWS.find((v) => v.key === view)?.label || view} sub={site.label}
-          back={route.params.get('repo') ? null : backFrom({ href: hrefFor(site.id, 'timeline'), label: 'Trends' })}
+          back={toList || backFrom({ href: hrefFor(site.id, 'timeline'), label: 'Trends' })}
           time={<Segmented label="Date range" value={range} options={ranges} onChange={setSiteRange} />}>
-          {!site.demo && !route.params.get('repo') && <SectionGoals key={`${site.id}:${view}`} site={site} view={view} />}
+          {!site.demo && !itemOpen && <SectionGoals key={`${site.id}:${view}`} site={site} view={view} />}
           <View {...props} range={range} params={params} />
         </Page>
       );
-    } else body = <Page title={view === 'github' ? 'GitHub' : view[0].toUpperCase() + view.slice(1)} back={route.params.get('repo') ? null : backFrom({ href: '#/', label: 'Home' })}><View {...props} range={route.params.get('range') || '28d'} /></Page>;
+    } else body = <Page title={VIEWS.find((v) => v.key === view)?.label || view[0].toUpperCase() + view.slice(1)} back={toList || backFrom({ href: '#/', label: 'Home' })}
+      time={view === 'github' || (view === 'extensions' && !route.params.has('add')) ? <Segmented label="Date range" value={wideRange} options={state.ranges.history} onChange={setSiteRange} /> : null}><View {...props} range={route.params.get('range') || wideRange} /></Page>;
   } else body = <ErrorState error={{ message: 'There’s nothing at this address.' }} />;
 
   // Inside an existing site's settings: its config file (goals, funnels, search, alerts).

@@ -205,7 +205,7 @@ test('an installs goal that can’t be read is reported with the reason, not as 
     store: { sites: async () => [site] },
     products: { list: async () => [{ id: 'p', siteId: 's1', repos: [], extensionIds }] },
     auth: { installsToken: async () => 't' },
-    listingProperty: async () => { throw Object.assign(new Error('no'), { kind }); },
+    installDays: async () => { throw Object.assign(new Error('no'), { kind }); },
     siteConfig: { applied: async () => ({ goals: [{ label: 'Extension installs', source: 'installs', role: 'outcome' }] }) },
   }).goalDays(site, '2026-12-01', '2026-12-02');
   const denied = await run('permission');

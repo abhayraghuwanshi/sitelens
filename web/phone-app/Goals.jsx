@@ -41,7 +41,7 @@ function Site({ site, done }) {
   if (!config.data || !products.data) return <p class="note" role="status">Loading</p>;
   if (site.id === 'demo') return <Sample goals={results(config.data.config?.goals || [])} />;
   const product = products.data.products.find((p) => p.siteId === site.id);
-  return <Edit site={site} file={config.data} store={Boolean(product?.extensionIds?.length)} repos={Boolean(product?.repos?.length)} done={done} />;
+  return <Edit site={site} file={config.data} store={product?.extensionIds || []} repos={Boolean(product?.repos?.length)} done={done} />;
 }
 
 // The built-in sample site: its goals show what one looks like, and can't be changed.
@@ -61,7 +61,7 @@ function Edit({ site, file, store, repos, done }) {
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const sent = useData(`/outcomes/goals?${new URLSearchParams({ site: site.id, store: store ? '1' : '', repos: repos ? '1' : '' })}`);
+  const sent = useData(`/outcomes/goals?${new URLSearchParams({ site: site.id, store: store.length ? '1' : '', repos: repos ? '1' : '' })}`);
   const list = results(goals);
   const more = choices({ goals, events: sent.data?.events, suggested: sent.data?.suggested, store, repos, hosted: sent.data?.hosted });
   const full = goals.length >= MOST;
@@ -85,7 +85,7 @@ function Edit({ site, file, store, repos, done }) {
             {sent.data && !more.length && <p class="note">Nothing else is tracked on this site yet. You can count visits to a page.</p>}
             <ul>{(all ? more : more.slice(0, FEW)).map((g) => <li key={g.source + g.match}><span class="grow"><span class="one">{g.label}</span><small class="one">{g.source === 'event' ? `${g.people.toLocaleString('en-US')} ${g.people === 1 ? 'person' : 'people'} in 28 days` : says(g)}</small></span><button type="button" class="round" aria-label={`Add ${g.label}`} onClick={() => put(g)}><Glyph d={ICON.plus} size={18} /></button></li>)}</ul>
             {!all && more.length > FEW && <button type="button" class="more" onClick={() => setAll(true)}>Show {more.length - FEW} more</button>}
-            {!store && <p class="note">Have a Chrome extension? Link it to this site on the web and its installs can be a goal here.</p>}
+            {!store.length && <p class="note">Have an app or extension? Link it to this site on the web and its downloads can be a goal here.</p>}
             <form class="page-goal" onSubmit={(e) => { e.preventDefault(); if (path) { put({ source: 'page', match: path, label: `Visited ${path}`.slice(0, 60) }); setPage(''); } }}>
               <input type="text" inputmode="url" autocapitalize="off" autocomplete="off" aria-label="A page to count visits to" placeholder="Or a page, like /pricing" value={page} onInput={(e) => setPage(e.currentTarget.value)} maxLength={200} />
               <button type="submit" class="round" aria-label="Add this page" disabled={!path}><Glyph d={ICON.plus} size={20} /></button>

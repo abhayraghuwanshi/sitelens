@@ -284,6 +284,14 @@ test('goal breakdown: people per goal per day, every goal listed even on days wi
   assert.deepEqual(asked, [['a', '2026-10-10', '2026-10-15']]);
 });
 
+test('a day a goal’s source hasn’t reported yet is a gap, not a zero', async () => {
+  const site = { id: 'a', label: 'Site A', host: 'a.com' };
+  const goalDays = async () => ({ goals: [{ key: 'App Store downloads', late: true }], rows: [{ date: '2026-10-13', key: 'App Store downloads', value: 0 }, { date: '2026-10-14', key: 'App Store downloads', value: 4 }] });
+  const calendar = createCalendar({ store: memoryStore({ sites: [site] }), history: null, annotations: { list: async () => [] }, goalDays, now: () => NOW });
+  const out = await calendar.breakdown({ from: '2026-10-13', to: '2026-10-15', site: 'a', by: 'goal', daily: true });
+  assert.deepEqual(out.rows.map((r) => r.days), [[0, 4, null]]);
+});
+
 test('Timeline goals include product counts and preserve gaps in database averages', async () => {
   const site = { id: 'a', label: 'Site A', host: 'a.com' };
   const goalDays = async () => ({

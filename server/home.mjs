@@ -88,7 +88,7 @@ const AGENT = {
 const HUB_IN = [
   ['Traffic', [['analytics', 'Google Analytics 4'], ['plausible', 'Plausible'], ['posthog', 'PostHog'], ['cloudflare', 'Cloudflare Web Analytics'], ['vercel', 'Vercel Web Analytics'], ['firebase', 'Firebase Hosting'], ['bigquery', 'BigQuery']]],
   ['Search', [['search', 'Search Console'], ['bing', 'Bing Webmaster Tools'], ['pagespeed', 'PageSpeed & CrUX']]],
-  ['What you ship', [['github', 'GitHub'], ['vercel', 'Vercel deploys'], ['netlify', 'Netlify'], ['fly', 'Fly.io'], ['extensions', 'Chrome Web Store']]],
+  ['What you ship', [['github', 'GitHub'], ['vercel', 'Vercel deploys'], ['netlify', 'Netlify'], ['fly', 'Fly.io'], ['extensions', 'Chrome Web Store'], ['appstore', 'App Store']]],
   ['Where people talk', [['reddit', 'Reddit, with Reddit cycles'], ['hn', 'Hacker News'], ['producthunt', 'Product Hunt'], ['bluesky', 'Bluesky'], ['mastodon', 'Mastodon'], ['devto', 'Dev.to']]],
 ];
 // The app's own marks (shared/brand-marks.js, from BrandIcon.jsx), plus stand-ins for the three the app doesn't draw.

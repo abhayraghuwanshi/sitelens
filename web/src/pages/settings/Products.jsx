@@ -113,13 +113,13 @@ export function ProductStages({ form, set, setup, inSite = false, only = '', ski
       )}
 
       {show('distribution') && (
-      <Stage icon="puzzle" title="Distribution" sub="Chrome Web Store listings: installs, users, rating and version changes." done={form.extensionIds.length > 0}>
+      <Stage icon="puzzle" title="Distribution" sub="Your app or extension on its store: downloads, rating and version changes." done={form.extensionIds.length > 0}>
         {options.extensions.length ? options.extensions.map((x) => (
           <label class="check" key={x.id}>
             <input type="checkbox" checked={form.extensionIds.includes(x.id)}
               onChange={(e) => set({ extensionIds: e.currentTarget.checked ? [...form.extensionIds, x.id] : form.extensionIds.filter((v) => v !== x.id) })} /> {x.label}
           </label>
-        )) : <small class="muted">Track one on the <a href="#/extensions">Extensions</a> page first.</small>}
+        )) : <small class="muted"><a href="#/extensions?add=appstore">Add an app or extension</a> first, then tick it here.</small>}
       </Stage>
       )}
 

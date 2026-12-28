@@ -113,6 +113,18 @@ const GROUPS = [
     ],
   },
   {
+    title: 'Apps',
+    items: [
+      {
+        key: 'appstore', brand: 'appstore', name: 'App Store Connect', icon: 'rocket', panel: 'appstore',
+        desc: 'Daily downloads by country, updates and sales for your apps. Ratings need no key.',
+        status: ({ appStore: a }) => (a?.source
+          ? { on: !a.error, text: a.error || (a.apps ? `${a.apps} ${a.apps === 1 ? 'app' : 'apps'} · key saved` : 'Key saved · add your app next'), warn: Boolean(a.error) }
+          : { on: false, text: 'Needs a key' }),
+      },
+    ],
+  },
+  {
     title: 'AI answer checks',
     items: [
       {
@@ -181,6 +193,7 @@ const HERO = {
   plausible: { tagline: 'Visitors, pageviews, bounce rate and goals from Plausible, hosted or self-hosted.', link: { label: 'Plausible API keys', href: 'https://plausible.io/settings/api-keys' } },
   posthog: { tagline: 'Product & traffic analytics: visitors, pageviews, sessions, bounce rate, top pages, referrers and conversions.', link: { label: 'PostHog API keys', href: 'https://us.posthog.com/settings/user-api-keys' } },
   cloudflare: { tagline: 'Visits, pageviews, top pages, referrers and countries from Cloudflare Web Analytics, no cookies needed.', link: { label: 'Cloudflare API tokens', href: 'https://dash.cloudflare.com/profile/api-tokens' } },
+  appstore: { tagline: 'Daily downloads by country, updates and sales from Apple’s own reports.', link: { label: 'App Store Connect', href: 'https://appstoreconnect.apple.com' } },
   bing: { tagline: 'Bing search clicks, queries and crawl health. Bing also feeds DuckDuckGo, Copilot and ChatGPT search.', link: { label: 'Bing Webmaster Tools', href: 'https://www.bing.com/webmasters' } },
   anthropic: { tagline: 'Asks Claude, with live web search, the questions your customers ask, and tracks whether the answers name and cite you.', link: { label: 'Claude Console', href: 'https://console.anthropic.com/settings/keys' } },
   openrouter: { tagline: 'One key to ask the same questions in ChatGPT, Gemini, Perplexity and Grok.', link: { label: 'OpenRouter', href: 'https://openrouter.ai/keys' } },
@@ -289,34 +302,35 @@ function DataSources({ metrics: m }) {
   );
 }
 
-// Browser extensions, one row each, from whichever store lists them. A row and
-// Add both go to the Extensions page, where they're tracked and added.
+// Apps and browser extensions, one row each, from whichever store lists them. A
+// row goes to the Stores page, where they're tracked.
 function ExtensionStores({ extensions: e }) {
   const go = () => navigate('/extensions');
+  const add = () => navigate('/extensions?add=appstore');
   const fmt = (n) => (n === null ? '' : new Intl.NumberFormat('en', { notation: n >= 10_000 ? 'compact' : 'standard' }).format(n));
   return (
-    <section class="nx-block" aria-label="Extensions">
+    <section class="nx-block" aria-label="Store listings">
       <div class="nx-head-row">
-        <h2 class="nx-h2">Extensions</h2>
-        <button class="btn" type="button" onClick={go}><Icon name="plus" size={14} /> Add extension</button>
+        <h2 class="nx-h2">Store listings</h2>
+        <button class="btn" type="button" onClick={add}><Icon name="plus" size={14} /> Add app or extension</button>
       </div>
       <div class="card card-plain nx-tight nx-conn-list">
         {e.list.map((x) => {
-          const text = [x.store, x.users !== null && `${fmt(x.users)} users`].filter(Boolean).join(' · ');
+          const text = [x.store, x.users !== null && `${fmt(x.users)} users`, x.users === null && x.rating && `${x.rating.toFixed(1)}★`].filter(Boolean).join(' · ');
           return (
             <button key={x.id} type="button" class="nx-conn-row" onClick={go} aria-label={`${x.name}: ${text}. Manage`}>
               <BrandIcon name={x.storeKey === 'chrome' ? 'extensions' : x.storeKey} title={x.store} />
               <span class="nx-ob"><b>{x.name}</b><small class="muted"><span class="dot on" /> {text}</small></span>
-              <span class="nx-conn-desc muted small">{x.version ? `v${x.version} · ` : ''}users, rating and version, checked daily</span>
+              <span class="nx-conn-desc muted small">{x.version ? `v${x.version} · ` : ''}{x.storeKey === 'appstore' ? '' : 'users, '}rating and version, checked daily</span>
               <span class="btn ghost" aria-hidden="true">Manage</span>
             </button>
           );
         })}
         {!e.list.length && (
-          <button type="button" class="nx-conn-row" onClick={go} aria-label="Add an extension">
+          <button type="button" class="nx-conn-row" onClick={add} aria-label="Add an app or extension">
             <span class="nx-hk"><Icon name="puzzle" size={15} /></span>
-            <span class="nx-ob"><b>Your extension</b><small class="muted"><span class="dot" /> None tracked yet</small></span>
-            <span class="nx-conn-desc muted small">Chrome Web Store, Edge Add-ons or Firefox Add-ons: users, rating and version, checked daily.</span>
+            <span class="nx-ob"><b>Your app or extension</b><small class="muted"><span class="dot" /> None tracked yet</small></span>
+            <span class="nx-conn-desc muted small">App Store, Chrome Web Store, Edge Add-ons or Firefox Add-ons: rating and version, checked daily.</span>
             <span class="btn" aria-hidden="true">Connect</span>
           </button>
         )}

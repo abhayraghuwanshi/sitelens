@@ -192,7 +192,8 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
       const stuck = !rows.length && (res.blocked || []).find((b) => goalName(b.key, list) === metric.slice(5));
       if (stuck) return { days: [], errors: res.errors || [], blocked: { why: stuck.why } };
       if (!rows.length) throw new ValidationError('That number isn’t set up for this site.');
-      return { days: res.dates.map((date, i) => ({ date, v: sum(rows.map((r) => r.days[i])) })), errors: res.errors || [] };
+      const unknown = (i) => rows.some((r) => r.late) && rows.every((r) => r.days[i] === null);
+      return { days: res.dates.map((date, i) => ({ date, v: unknown(i) ? null : sum(rows.map((r) => r.days[i])) })), errors: res.errors || [] };
     }
     const field = { visits: 'sessions', search: 'clicks', spent: 'spent', earned: 'earned' }[metric];
     if (!field) throw new ValidationError('Unknown number.');

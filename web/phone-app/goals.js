@@ -1,3 +1,5 @@
+import { installsLabel } from '../../shared/stores.js';
+
 // A goal is a result: the final number a site is for. These turn what a site sends into goals.
 
 // Everyday names for the events most sites send.
@@ -11,12 +13,12 @@ const same = (a, b) => a.source === b.source && (a.match || '') === (b.match || 
 export const results = (goals) => goals.filter((g) => g.role !== 'step');
 
 // What this site could count and doesn't yet: its store and releases first, then likely events, then the rest.
-export function choices({ goals, events = [], suggested = [], store = false, repos = false, hosted = false }) {
+export function choices({ goals, events = [], suggested = [], store = [], repos = false, hosted = false }) {
   const people = new Map(events.map((e) => [e.name, e.users]));
   const likely = suggested.filter((g) => g.source === 'event' && g.role !== 'step').map((g) => g.match);
   const names = [...new Set([...likely, ...events.map((e) => e.name)])];
   const all = [
-    ...(store ? [{ source: 'installs', label: 'Extension installs' }] : []),
+    ...(store.length ? [{ source: 'installs', label: installsLabel(store) }] : []),
     ...(repos ? [{ source: 'downloads', label: 'App downloads' }, { source: 'stars', label: 'GitHub stars' }, { source: 'pulls', label: 'Pull requests' }] : []),
     ...(hosted ? [{ source: 'deploys', label: 'Deploys' }] : []),
     ...names.map((match) => ({ source: 'event', match, label: nameOf(match), people: people.get(match) || 0 })),

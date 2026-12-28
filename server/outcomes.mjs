@@ -8,7 +8,8 @@
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { baseDomain } from '../shared/sitelens/site.js';
-import { listingAnalytics, listingInstallDays } from './cws-ga.mjs';
+import { listingAnalytics } from './cws-ga.mjs';
+import { installsLabel, isApp } from '../shared/stores.js';
 import { githubRepoSeries, historyRange, SourceError } from './github.mjs';
 import { sourceFamily, pctChange, formatPct } from './journey.mjs';
 import { createCache } from './cache.mjs';
@@ -20,6 +21,8 @@ const STALE_FOR = DAY;
 // After a partial failure (often a GA4 rate limit), wait this long before asking again.
 const RETRY_AFTER = 60_000;
 const n = (v) => Number(v) || 0;
+// A guessed store goal says which store when it's only the App Store.
+const storeLabel = (product) => (product?.extensionIds?.length && product.extensionIds.every(isApp) ? installsLabel(product.extensionIds) : 'Store installs');
 const sum = (list) => list.reduce((a, b) => a + (b || 0), 0);
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 const addDays = (date, d) => isoDay(Date.parse(`${date}T00:00:00Z`) + d * DAY);
@@ -28,9 +31,9 @@ const pct = (v) => `${(v * 100).toFixed(v < 0.1 && v > 0 ? 1 : 0)}%`;
 const fmt = (v) => Math.round(v).toLocaleString('en-US');
 const plural = (count, word) => `${fmt(count)} ${word}${count === 1 ? '' : 's'}`;
 // "Traffic up" → "traffic up", but "GA4 counts" stays.
-const lowerFirst = (text) => (/^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
+const lowerFirst = (text) => (/^(?!App Store)[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 // "Store installs" → "store installs", but "GitHub stars" and "GA4" keep their case.
-export const lowerWord = (text) => (/^[A-Z][a-z]+\b/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
+export const lowerWord = (text) => (/^(?!App Store)[A-Z][a-z]+\b/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 const shortDate = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 // ---------- goal detection ----------
@@ -60,14 +63,14 @@ export function classifyEvents(events = []) {
 // section and the top click as steps, store installs and release downloads as
 // outcomes. A site download event is a step when release downloads are already
 // counted, so the same download isn't an outcome twice.
-export function autoGoals(classified, { hasStore = false, hasRepos = false } = {}) {
+export function autoGoals(classified, { hasStore = false, hasRepos = false, storeLabel = 'Store installs' } = {}) {
   const goals = [];
   const event = (e, label, role) => goals.push({ id: `auto-${e.name}`, label, source: 'event', match: e.name, role });
   if (classified.section) event(classified.section, 'Saw the downloads section', 'step');
   if (classified.intents[0]) event(classified.intents[0], 'Clicked to download or install', 'step');
   const done = classified.completions[0];
   if (done) event(done, done.name === 'file_download' ? 'Started a download' : humanize(done.name), hasRepos ? 'step' : 'outcome');
-  if (hasStore) goals.push({ id: 'auto-installs', label: 'Store installs', source: 'installs', role: 'outcome' });
+  if (hasStore) goals.push({ id: 'auto-installs', label: storeLabel, source: 'installs', role: 'outcome' });
   if (hasRepos) goals.push({ id: 'auto-downloads', label: 'Desktop downloads', source: 'downloads', role: 'outcome' });
   return goals;
 }
@@ -384,7 +387,7 @@ export function rollup(measured) {
 // Goals counted from a product's repos.
 const REPO_SOURCES = ['downloads', 'stars', 'pulls'];
 
-export function createOutcomes({ store, products, auth, listingProperty, githubDbPath = () => null, siteConfig = null, hosting = null, cacheDb = null, now = Date.now }) {
+export function createOutcomes({ store, products, auth, listingProperty, installDays: readInstalls = null, githubDbPath = () => null, siteConfig = null, hosting = null, cacheDb = null, now = Date.now }) {
   // Whole results, saved to disk so a restart doesn't send every report again.
   const cache = createCache({ db: cacheDb, name: 'outcomes', staleFor: cacheDb ? STALE_FOR : 0, now });
   // Each part that loaded, so a retry after a partial failure only asks for what failed.
@@ -495,7 +498,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
     const [view, siteBase, listings] = await Promise.all([
       product.siteOnly ? null : safely('product', () => products.get(id, rangeKey)),
       live ? safely('site', () => siteEvents(site, range)) : null,
-      Promise.all(product.extensionIds.map((ext) => safely(`listing:${ext}`, async () => listingAnalytics({ token: await auth.installsToken(), propertyId: await listingProperty(ext), range })))),
+      Promise.all(product.extensionIds.filter((ext) => !isApp(ext)).map((ext) => safely(`listing:${ext}`, async () => listingAnalytics({ token: await auth.installsToken(), propertyId: await listingProperty(ext), range })))),
     ]);
 
     // The site's .sitelens.yml, else Studio's guess from event names and linked sources.
@@ -504,7 +507,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
     // Where that file is, so the page can open it (GitHub link, or a local path).
     const fileSource = goalsFrom === 'file' && siteConfig?.get ? (await siteConfig.get(site).catch(() => null))?.source || null : null;
     const custom = goalsFrom !== 'auto';
-    const goals = custom ? fileGoals : autoGoals(classifyEvents(siteBase?.events || []), { hasStore: product.extensionIds.length > 0, hasRepos: product.repos.length > 0 });
+    const goals = custom ? fileGoals : autoGoals(classifyEvents(siteBase?.events || []), { hasStore: product.extensionIds.length > 0, hasRepos: product.repos.length > 0, storeLabel: storeLabel(product) });
 
     const kpis = Object.fromEntries((view?.kpis || []).map((k) => [k.key, k]));
     const series = view?.series || {};
@@ -635,13 +638,14 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
 
   // The site's events with the goals Studio would suggest, for the goal editor.
   async function suggest({ siteId, hasStore, hasRepos, rangeKey = '28d' }) {
+    const product = hasStore && siteId ? (await products.list()).find((p) => p.siteId === siteId) : null;
     const site = siteId ? (await store.sites()).find((s) => s.id === siteId) : null;
     const live = site && !site.demo && site.propertyId;
     const base = live ? await siteEvents(site, historyRange(rangeKey, now())) : null;
     const events = base?.events || [];
     return {
       events: events.filter((e) => !NOT_GOAL.test(e.name)).slice(0, 60).map((e) => ({ name: e.name, users: e.users })),
-      suggested: autoGoals(classifyEvents(events), { hasStore, hasRepos }).map(({ id, ...g }) => g),
+      suggested: autoGoals(classifyEvents(events), { hasStore, hasRepos, storeLabel: storeLabel(product) }).map(({ id, ...g }) => g),
       siteLinked: Boolean(live),
       hosted: Boolean(site && (await hosting?.look(site).catch(() => null))?.hosts.length),
     };
@@ -675,7 +679,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
     const fileGoals = (await siteConfig?.applied(site))?.goals || null;
     if (fileGoals?.length) return fileGoals;
     const base = site.propertyId ? await pieces.wrap(`${site.id}:28d:${historyRange('28d', now()).end}:site`, TTL, false, () => siteEvents(site, historyRange('28d', now()))).catch(() => null) : null;
-    return autoGoals(classifyEvents(base?.events || []), { hasStore: Boolean(product?.extensionIds?.length), hasRepos: Boolean(product?.repos?.length) });
+    return autoGoals(classifyEvents(base?.events || []), { hasStore: Boolean(product?.extensionIds?.length), hasRepos: Boolean(product?.repos?.length), storeLabel: storeLabel(product) });
   }
 
   // Two products can share an extension or a repo. Across several sites each one counts for
@@ -711,7 +715,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
   // The same for a product without a site: its installs, downloads and stars.
   const productDays = (product, from, to) => countDays({
     site: { id: `product-${product.id}`, label: product.label }, product,
-    configured: [...(product.extensionIds?.length ? [{ source: 'installs', label: 'Extension installs' }] : []), ...(product.repos?.length ? [{ source: 'downloads', label: 'Downloads' }, { source: 'stars', label: 'New stars' }] : [])],
+    configured: [...(product.extensionIds?.length ? [{ source: 'installs', label: installsLabel(product.extensionIds) }] : []), ...(product.repos?.length ? [{ source: 'downloads', label: 'Downloads' }, { source: 'stars', label: 'New stars' }] : [])],
   }, from, to);
 
   async function countDays({ site, product, configured, mine = () => true }, from, to) {
@@ -721,7 +725,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
     const elsewhere = linked.length > 0 && !installs.length; // counted with another site
     const installGoals = elsewhere ? [] : configured.filter((g) => g.source === 'installs');
     const chosen = [...installGoals];
-    if (installs.length && !installGoals.length) installGoals.push({ source: 'installs', label: 'Extension installs' });
+    if (installs.length && !installGoals.length) installGoals.push({ source: 'installs', label: installsLabel(installs) });
     const label = (g) => g.label || g.match;
     const repos = product?.repos || [];
     const repoGoals = configured.filter((g) => ['downloads', 'stars', 'pulls'].includes(g.source));
@@ -741,13 +745,12 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
           return await fn();
         } catch (err) {
           errors.push(`${name}: ${err.message}`);
-          if (name === 'Extension installs') refused ||= { permission: 'access', 'installs-auth': 'access', 'needs-listing-ga': 'off' }[err.kind] || 'later';
+          if (name === 'Extension installs' || name === 'App Store downloads') refused ||= { permission: 'access', 'installs-auth': 'access', 'needs-listing-ga': 'off', 'needs-app-store': 'appkey', 'appstore-auth': 'appkey' }[err.kind] || 'later';
           return null;
         }
       };
       const [installDays, eventRows, ...pageRows] = await Promise.all([
-        Promise.all(installs.map((id) => read('Extension installs', async () =>
-          listingInstallDays({ token: await auth.installsToken(), propertyId: await listingProperty(id), range: { start: from, end: to, dates } })))),
+        Promise.all(installs.map((id) => read(installsLabel([id]), () => readInstalls(id, dates)))),
         events.length ? read('Event goals', () => report(site, { dateRanges, dimensions: [{ name: 'date' }, { name: 'eventName' }], metrics: [{ name: 'totalUsers' }], dimensionFilter: eventIn(events.map((g) => g.match)), limit: 10_000 })) : [],
         ...pages.map((g) => read(label(g), () => report(site, { dateRanges, dimensions: [{ name: 'date' }], metrics: [{ name: 'totalUsers' }], dimensionFilter: pageIs(g.match), limit: 1000 }))),
       ]);
@@ -759,9 +762,12 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
       const measured = [...(eventRows ? events : []), ...pages.filter((_, i) => pageRows[i])];
       const knownInstalls = installDays.filter(Boolean);
       if (knownInstalls.length) {
-        measured.push(...installGoals);
+        // Apple's report for a day comes the day after; until then that day is unknown, not zero.
+        const days = dates.map((_, i) => knownInstalls.map((list) => list[i]).filter(Number.isFinite));
+        const late = days.some((v) => !v.length);
         for (const goal of installGoals) {
-          dates.forEach((date, i) => rows.push({ date, key: label(goal), value: sum(knownInstalls.map((days) => days[i])) }));
+          measured.push(late ? { ...goal, late } : goal);
+          dates.forEach((date, i) => { if (days[i].length) rows.push({ date, key: label(goal), value: sum(days[i]) }); });
         }
       }
       const path = repos.length && repoGoals.length ? githubDbPath() : null;
@@ -791,7 +797,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
           for (const date of dates) if (date >= got.from) rows.push({ date, key: label(goal), value: got.days.get(date) || 0 });
         }
       }
-      return { goals: measured.map((g) => ({ key: label(g), source: g.source, match: g.match, role: g.role === 'step' ? 'step' : 'outcome', ...(g.sparse ? { sparse: true } : {}) })), rows, errors,
+      return { goals: measured.map((g) => ({ key: label(g), source: g.source, match: g.match, role: g.role === 'step' ? 'step' : 'outcome', ...(g.sparse ? { sparse: true } : {}), ...(g.late ? { late: true } : {}) })), rows, errors,
         blocked: knownInstalls.length ? [] : chosen.map((g) => ({ key: label(g), why: refused || 'unlinked' })) };
     });
     if (result.errors.length) pieces.clear(key);

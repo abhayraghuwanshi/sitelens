@@ -1,5 +1,6 @@
-// Extension store stats: Chrome Web Store, Microsoft Edge Add-ons and Firefox
-// Add-ons. None has an analytics API for listings, so Studio builds its own
+// Store listings: browser extensions on Chrome Web Store, Microsoft Edge Add-ons
+// and Firefox Add-ons, and apps on Apple's App Store. No extension store has an
+// analytics API for listings, so Studio builds its own
 // history: each listing's users, rating and version, snapshotted once a day.
 // Chrome also takes CSV exports from its developer dashboard (installs,
 // uninstalls, weekly users…). Any "date + numeric columns" CSV works.
@@ -8,15 +9,18 @@
 //  - chrome: the public listing page (HTML, parsed).
 //  - edge: the store's own JSON for a listing, by its 32-letter ID.
 //  - firefox: addons.mozilla.org's public API (v5), by slug or numeric ID.
+//  - appstore: Apple's public lookup, per country. It has no user count;
+//    downloads come from App Store Connect (app-store.mjs).
 //
 // IDs: Chrome and Edge use the 32-letter extension ID; a Firefox add-on is
-// `firefox-<numeric id>`, which stays put when its slug changes.
+// `firefox-<numeric id>`, which stays put when its slug changes; an App Store
+// app is `ios-<Apple ID>`.
 
 import { SourceError } from './github.mjs';
 
 const ID_RE = /^[a-p]{32}$/;
 // Every ID an extension can have here, for routes and product links.
-export const EXTENSION_ID_RE = /^(?:[a-p]{32}|firefox-\d{1,12})$/;
+export const EXTENSION_ID_RE = /^(?:[a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})$/;
 const LISTING = (id) => `https://chromewebstore.google.com/detail/${id}?hl=en`;
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
 
@@ -24,6 +28,7 @@ export const STORES = {
   chrome: { label: 'Chrome Web Store', url: (id) => `https://chromewebstore.google.com/detail/${id}` },
   edge: { label: 'Edge Add-ons', url: (id) => `https://microsoftedge.microsoft.com/addons/detail/${id}` },
   firefox: { label: 'Firefox Add-ons', url: (id) => `https://addons.mozilla.org/firefox/addon/${id.replace(/^firefox-/, '')}/` },
+  appstore: { label: 'App Store', url: (id, country = 'us') => `https://apps.apple.com/${country}/app/id${id.replace(/^ios-/, '')}` },
 };
 
 // Accepts a bare ID or any Web Store URL containing one.
@@ -37,6 +42,10 @@ export function parseExtensionId(input) {
 // the 32-letter ID for Chrome and Edge, a slug or numeric ID for Firefox.
 export function parseExtensionInput(input, storeHint = '') {
   const text = String(input || '').trim();
+  if (/testflight\.apple\.com/i.test(text)) throw new SourceError('That’s a TestFlight link. An app has a public listing once it’s on the App Store; paste that link then.', { kind: 'validation' });
+  const apple = text.match(/(?:apps|itunes)\.apple\.com\/(?:([a-z]{2})\/)?\S*?\bid(\d{5,12})\b/i) || (/^ios-\d{5,12}$/.test(text) || storeHint === 'appstore' ? text.match(/^()(?:ios-|id)?(\d{5,12})$/i) : null);
+  if (apple) return { store: 'appstore', ref: apple[2], country: (apple[1] || 'us').toLowerCase() };
+  if (storeHint === 'appstore' && !/^https?:|\.\w+\//i.test(text)) throw new SourceError('Paste an App Store link, like apps.apple.com/us/app/your-app/id123456789.', { kind: 'validation' });
   const amo = text.match(/addons\.mozilla\.org\/(?:[\w-]+\/)?(?:firefox|android)\/addon\/([^/?#\s]+)/i);
   if (amo) return { store: 'firefox', ref: decodeURIComponent(amo[1]) };
   if (/microsoftedge\.microsoft\.com/i.test(text)) return { store: 'edge', ref: parseExtensionId(text) };
@@ -47,7 +56,7 @@ export function parseExtensionInput(input, storeHint = '') {
     return { store: 'firefox', ref: text };
   }
   if (ID_RE.test(text)) return { store: storeHint === 'edge' ? 'edge' : 'chrome', ref: text };
-  throw new SourceError('Paste a Chrome Web Store, Edge Add-ons or Firefox Add-ons link.', { kind: 'validation' });
+  throw new SourceError('Paste a link from the App Store, Chrome Web Store, Edge Add-ons or Firefox Add-ons.', { kind: 'validation' });
 }
 
 function decode(text) {
@@ -147,8 +156,32 @@ export function parseFirefoxListing(j) {
   };
 }
 
+// Apple's lookup answer; an app that isn't in that country's store has no results.
+export function parseAppStoreListing(j) {
+  const a = j?.results?.[0];
+  if (!a?.trackName) return null;
+  const count = Number.isFinite(a.userRatingCount) ? a.userRatingCount : null;
+  return {
+    title: String(a.trackName),
+    users: null,
+    usersPlus: false,
+    // An unrated app answers 0, which isn't a rating.
+    rating: count && Number.isFinite(a.averageUserRating) ? Math.round(a.averageUserRating * 10) / 10 : null,
+    ratings: count,
+    version: String(a.version || ''),
+    updated: dayText(Date.parse(a.currentVersionReleaseDate)),
+    icon: a.artworkUrl100 || a.artworkUrl60 || '',
+  };
+}
+
 // One listing from any store. For Firefox, `ref` may be a slug or numeric ID.
-export async function fetchStoreListing(store, ref, fetchImpl = fetch) {
+export async function fetchStoreListing(store, ref, fetchImpl = fetch, { country = 'us' } = {}) {
+  if (store === 'appstore') {
+    const id = String(ref).replace(/^ios-/, '');
+    const listing = parseAppStoreListing(await getJson(`https://itunes.apple.com/lookup?id=${id}&country=${country}`, fetchImpl, 'the App Store'));
+    if (!listing) throw new SourceError(`No app with ID ${id} in the ${country.toUpperCase()} App Store.`, { kind: 'notfound', hint: 'Check the link. An app that’s only on TestFlight, or not sold in that country, has no listing there.' });
+    return listing;
+  }
   if (store === 'edge') {
     const j = await getJson(`https://microsoftedge.microsoft.com/addons/getproductdetailsbycrxid/${ref}?hl=en-US&gl=US`, fetchImpl, 'Edge Add-ons');
     const listing = parseEdgeListing(j);
@@ -244,7 +277,7 @@ export function createExtensionTracker({ store, fetchImpl = fetch, log = console
 
   async function snapshot(id) {
     const known = (await list()).find((e) => e.id === id);
-    const listing = await fetchStoreListing(known?.store || 'chrome', id, fetchImpl);
+    const listing = await fetchStoreListing(known?.store || 'chrome', id, fetchImpl, { country: known?.country });
     await store.update((s) => {
       const ext = (s.extensions ||= []).find((e) => e.id === id);
       if (!ext) return;
@@ -261,13 +294,13 @@ export function createExtensionTracker({ store, fetchImpl = fetch, log = console
   return {
     list,
     async add(input, label = '', storeHint = '') {
-      const { store: where, ref } = parseExtensionInput(input, storeHint);
-      const listing = await fetchStoreListing(where, ref, fetchImpl);
-      const id = where === 'firefox' ? `firefox-${listing.amoId}` : ref;
+      const { store: where, ref, country } = parseExtensionInput(input, storeHint);
+      const listing = await fetchStoreListing(where, ref, fetchImpl, { country });
+      const id = where === 'firefox' ? `firefox-${listing.amoId}` : where === 'appstore' ? `ios-${ref}` : ref;
       await store.update((s) => {
         s.extensions ||= [];
         if (!s.extensions.some((e) => e.id === id)) {
-          s.extensions.push({ id, ...(where === 'chrome' ? {} : { store: where }), label: String(label).slice(0, 80), history: [], imports: {} });
+          s.extensions.push({ id, ...(where === 'chrome' ? {} : { store: where }), ...(country ? { country } : {}), label: String(label).slice(0, 80), history: [], imports: {} });
         }
       });
       await snapshot(id);
@@ -327,13 +360,14 @@ export function extensionView(ext, range) {
     id: ext.id,
     store: where,
     storeLabel: STORES[where].label,
+    ...(ext.country ? { country: ext.country } : {}),
     label: ext.label || ext.title || ext.id,
     title: ext.title || '',
     icon: ext.icon || '',
     version: ext.version || '',
     updated: ext.updated || '',
     checkedAt: ext.checkedAt || 0,
-    url: STORES[where].url(ext.id),
+    url: STORES[where].url(ext.id, ext.country),
     latest,
     usersChange: latest && baseline && latest.users !== null && baseline.users !== null && baseline !== latest ? latest.users - baseline.users : null,
     trackedSince: ext.history?.[0]?.date || '',
