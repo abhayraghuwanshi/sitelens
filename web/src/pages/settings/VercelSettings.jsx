@@ -37,6 +37,7 @@ export function VercelSettings() {
           'Production deploys as moments in each site’s Trends',
           'Web Analytics for projects hosted on Vercel',
           'A deploy lined up with the traffic change that followed it',
+          'What each project was charged, by day and by service, on paid plans',
         ]} />
       </Section>
 

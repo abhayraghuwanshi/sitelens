@@ -6,7 +6,11 @@
 //    *.fly.dev name and certificate hostnames, for matching sites), releases
 //    and machines.
 //  - Prometheus at api.fly.io/prometheus/<org>/api/v1: edge request counts,
-//    5xx and response times per app (fly_edge_http_* series).
+//    5xx and response times per app (fly_edge_http_* series), and each day's
+//    memory and disk use (fly_instance_* series). Fly keeps about 15 days, so
+//    one reading a day is saved here (fly.usage) and the history grows.
+//  - Machines API at api.machines.dev/v1: machine sizes and volumes. Fly has no
+//    API for the bill, so the cost is worked out from its list prices.
 //
 // Token: Settings, else FLY_API_TOKEN in .env. `fly tokens create readonly`
 // (or `fly auth token`) makes one. Macaroon tokens ("FlyV1 fm2_…") go in the
@@ -20,7 +24,9 @@ import { createCache } from './cache.mjs';
 
 const GRAPHQL = 'https://api.fly.io/graphql';
 const PROM = (org) => `https://api.fly.io/prometheus/${encodeURIComponent(org)}/api/v1`;
+const MACHINES = 'https://api.machines.dev/v1';
 const DAY = 86_400_000;
+const KEEP_DAYS = 400;
 const APP_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -220,6 +226,72 @@ export function createFly({ store, env = process.env, cacheDb = null, fetchImpl 
     });
   }
 
+  async function rest(path, token) {
+    let res;
+    try {
+      res = await fetchImpl(`${MACHINES}${path}`, { headers: { Authorization: flyAuthHeader(token) }, signal: AbortSignal.timeout(25_000) });
+    } catch (err) {
+      throw new EngineError(`Couldn’t reach Fly: ${err.message}`, { status: 502, kind: 'fly' });
+    }
+    const data = await res.json().catch(() => null);
+    if (res.status === 401 || res.status === 403) throw authError(data?.error || `machines returned ${res.status}`);
+    if (!res.ok || !Array.isArray(data)) throw new EngineError(`Fly: ${data?.error || `returned ${res.status}`}`, { status: 502, kind: 'fly' });
+    return data;
+  }
+
+  // What an app runs on, and what that costs for 30 days at list price.
+  async function cost(appName, { fresh = false } = {}) {
+    if (!APP_NAME.test(appName)) throw new EngineError('That isn’t a Fly app name.', { kind: 'validation' });
+    const t = await token();
+    return cache.wrap(`cost:${appName}`, 60 * 60_000, fresh, async () => {
+      const [machineList, volumeList] = await Promise.all([rest(`/apps/${appName}/machines`, t), rest(`/apps/${appName}/volumes`, t)]);
+      return flyCost(
+        machineList.map((m) => ({ region: m.region || '', state: m.state || '', kind: m.config?.guest?.cpu_kind || '', cpus: Number(m.config?.guest?.cpus) || 0, memoryMb: Number(m.config?.guest?.memory_mb) || 0 })),
+        volumeList.filter((v) => !/destroy/.test(v.state || '')).map((v) => ({ region: v.region || '', sizeGb: Number(v.size_gb) || 0 })),
+      );
+    });
+  }
+
+  // Each day's requests, most memory in use and disk in use, for as long as Kauzl has read them:
+  // Map(date → { requests, memory, memoryTotal, disk, diskTotal }), sizes in bytes.
+  async function usage(appName, org, { fresh = false } = {}) {
+    if (!APP_NAME.test(appName)) throw new EngineError('That isn’t a Fly app name.', { kind: 'validation' });
+    const t = await token();
+    const read = await cache.wrap(`usage:${org}:${appName}`, 10 * 60_000, fresh, async () => {
+      const sel = `app="${appName}"`;
+      const disk = `${sel},mount!="/"`;
+      const size = `fly_instance_filesystem_block_size{${disk}}`;
+      const queries = {
+        requests: (w) => `sum(increase(fly_edge_http_responses_count{${sel}}[${w}]))`,
+        memory: (w) => `max(max_over_time((fly_instance_memory_mem_total{${sel}} - fly_instance_memory_mem_available{${sel}})[${w}:5m]))`,
+        memoryTotal: (w) => `max(max_over_time(fly_instance_memory_mem_total{${sel}}[${w}]))`,
+        disk: (w) => `max_over_time(sum((fly_instance_filesystem_blocks{${disk}} - fly_instance_filesystem_blocks_free{${disk}}) * ${size})[${w}:1h])`,
+        diskTotal: (w) => `max_over_time(sum(fly_instance_filesystem_blocks{${disk}} * ${size})[${w}:1h])`,
+      };
+      const at = Math.floor(now() / 1000);
+      const midnight = at - (at % 86_400);
+      const days = {};
+      const put = (date, key, v) => { if (Number.isFinite(v)) (days[date] ||= {})[key] = Math.round(v); };
+      await Promise.all(Object.entries(queries).flatMap(([key, q]) => [
+        // A value at midnight covers the day before it.
+        prom(org, 'query_range', { query: q('1d'), start: midnight - 13 * 86_400, end: midnight, step: 86_400 }, t)
+          .then((d) => { for (const [ts, v] of d.result?.[0]?.values || []) put(isoDay(ts * 1000 - DAY), key, Number(v)); }),
+        // Today so far.
+        prom(org, 'query', { query: q(`${Math.max(3600, at - midnight)}s`), time: at }, t)
+          .then((d) => { const v = d.result?.[0]?.value?.[1]; if (v !== undefined) put(isoDay(now()), key, Number(v)); }),
+      ]));
+      return days;
+    });
+    const saved = (await store.get()).fly?.usage?.[appName] || {};
+    const all = mergeUsage(saved, read);
+    if (JSON.stringify(all) !== JSON.stringify(saved)) {
+      await store.update((s) => {
+        s.fly = { ...(s.fly || {}), usage: { ...(s.fly?.usage || {}), [appName]: mergeUsage(s.fly?.usage?.[appName] || {}, read) } };
+      });
+    }
+    return new Map(Object.entries(all));
+  }
+
   // Finished releases as deploy moments on the matched site's Timeline.
   // Registered with annotations.registerSource('fly', …).
   async function annotations({ from = '', to = '', scopes = null } = {}) {
@@ -251,7 +323,56 @@ export function createFly({ store, env = process.env, cacheDb = null, fetchImpl 
     who = null;
   };
 
-  return { status, verify, saveToken, reset, apps, matches, setMatch, releases, machines, traffic, annotations };
+  return { status, verify, saveToken, reset, apps, matches, setMatch, releases, machines, traffic, cost, usage, annotations };
+}
+
+// A later reading of the same day covers more of it, so the larger number stands.
+function mergeUsage(saved, read) {
+  const out = { ...saved };
+  for (const [date, r] of Object.entries(read)) {
+    const old = out[date] || {};
+    const day = { ...old, ...r };
+    for (const key of ['requests', 'memory', 'disk']) if (Number.isFinite(old[key]) && Number.isFinite(r[key])) day[key] = Math.max(old[key], r[key]);
+    out[date] = day;
+  }
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-KEEP_DAYS));
+}
+
+// Fly's list prices in US dollars for 30 days (fly.io/pricing, read 2026-12-28): a CPU comes with
+// some memory, more memory is per GB, and a region multiplies both. Disks cost the same everywhere.
+const PRICES = {
+  cpu: { shared: { price: 2.194, memoryMb: 256 }, performance: { price: 33, memoryMb: 2048 } },
+  memoryGb: 6,
+  diskGb: 0.15,
+  region: { iad: 1, lhr: 1.135, fra: 1.154, sjc: 1.192, sin: 1.269, nrt: 1.308 },
+};
+const REGION = { iad: 'Ashburn', lhr: 'London', fra: 'Frankfurt', sjc: 'San Jose', sin: 'Singapore', nrt: 'Tokyo' };
+const gb = (mb) => (mb >= 1024 ? `${Number((mb / 1024).toFixed(1))} GB` : `${mb} MB`);
+const cents = (n) => Math.round(n * 100) / 100;
+
+// { amount, parts: [{ name, amount, note }], unpriced }. A size or region without a list price
+// is named in `unpriced`, and there's no total, so the cost never looks lower than it is.
+export function flyCost(machines, volumes) {
+  const parts = new Map();
+  const unpriced = new Set();
+  const add = (name, note, amount) => {
+    const p = parts.get(name + note) || { name, note, amount: 0, count: 0 };
+    p.amount += amount;
+    p.count += 1;
+    parts.set(name + note, p);
+  };
+  let stopped = 0;
+  for (const m of machines) {
+    if (m.state !== 'started') { stopped += 1; continue; }
+    const cpu = PRICES.cpu[m.kind];
+    const by = PRICES.region[m.region];
+    if (!cpu || !by || !m.cpus) { unpriced.add(REGION[m.region] || m.region || m.kind || 'a machine'); continue; }
+    const extra = Math.max(0, m.memoryMb - cpu.memoryMb * m.cpus) / 1024;
+    add(`${gb(m.memoryMb)} machine`, REGION[m.region], (cpu.price * m.cpus + PRICES.memoryGb * extra) * by);
+  }
+  for (const v of volumes) add(`${v.sizeGb} GB disk`, REGION[v.region] || v.region, v.sizeGb * PRICES.diskGb);
+  const list = [...parts.values()].map((p) => ({ name: p.count > 1 ? `${p.count} × ${p.name}` : p.name, note: p.note, amount: cents(p.amount) }));
+  return { amount: unpriced.size ? null : cents(list.reduce((a, p) => a + p.amount, 0)), currency: 'USD', parts: list, stopped, unpriced: [...unpriced] };
 }
 
 export function publicApp(a) {

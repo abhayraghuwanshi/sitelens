@@ -96,7 +96,7 @@ test('sites are cached and a fresh read goes back to Netlify', async () => {
     assert.equal(first.length, 3);
     assert.deepEqual(first[0], {
       id: 's1', name: 'shop-site', url: 'https://shop-site.netlify.app',
-      customDomain: 'www.shop.example', domains: ['beta.shop.example'], netlifyDomain: 'shop-site.netlify.app',
+      customDomain: 'www.shop.example', domains: ['beta.shop.example'], netlifyDomain: 'shop-site.netlify.app', account: '',
     });
     await netlify.sites();
     assert.equal(calls.filter((c) => c.path === '/sites').length, 1, 'the second read uses the cache');

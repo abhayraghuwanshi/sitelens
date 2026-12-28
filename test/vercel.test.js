@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore } from '../server/store.mjs';
-import { createVercel, matchSites, publicProject, publicDeployment, daily } from '../server/vercel.mjs';
+import { createVercel, chargedProject, matchSites, publicProject, publicDeployment, daily } from '../server/vercel.mjs';
 
 const NOW = Date.parse('2026-10-30T12:00:00Z');
 const TEAM = 'team_abcdefghij';
@@ -158,6 +158,23 @@ test('saveToken verifies before storing; a bad token is a clear error', async ()
     await assert.rejects(vercel.saveToken('', 'nope'), (err) => err.kind === 'validation');
     await vercel.setMatch('desk', 'prj_kazekit01');
     assert.equal((await vercel.matches(await store.sites())).desk.projectId, 'prj_kazekit01');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('charges: one project’s share of the team’s bill, by day and by service', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vercel-'));
+  const line = (project, day, service, cost) => JSON.stringify({ BilledCost: cost, BillingCurrency: 'USD', ServiceName: service, ChargePeriodStart: `${day}T07:00:00.000Z`, Tags: { ProjectId: project } });
+  const answers = [[line('prj_mine01', '2026-10-20', 'Builds', '0.5'), line('prj_mine01', '2026-10-20', 'Data', '1'), line('prj_mine01', '2026-10-21', 'Data', '2'), line('prj_other1', '2026-10-21', 'Data', '9'), 'not json', ''].join('\n'), ''];
+  try {
+    const store = createStore(dir);
+    await store.update((s) => { s.sources = { vercelToken: 'good' }; s.vercel = { via: 'oauth' }; });
+    const make = (text) => createVercel({ store, env: {}, now: () => Date.parse('2026-10-22T12:00:00Z'), fetchImpl: async () => ({ ok: true, status: 200, text: async () => text }) });
+    const c = await make(answers[0]).charges('prj_mine01', '7d');
+    assert.deepEqual([c.amount, [...c.days], c.parts, c.tagged, c.any], [3.5, [['2026-10-20', 1.5], ['2026-10-21', 2]], [{ name: 'Data', amount: 3 }, { name: 'Builds', amount: 0.5 }], true, true]);
+    assert.equal((await make(answers[1]).charges('prj_mine01', '7d')).any, false);
+    assert.deepEqual([chargedProject('{"ProjectId":"p"}'), chargedProject([{ key: 'ProjectId', value: 'p' }]), chargedProject('[object Object]'), chargedProject(null)], ['p', 'p', '', '']);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

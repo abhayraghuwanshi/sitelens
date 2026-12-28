@@ -117,6 +117,17 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     });
   }
 
+  // The name of the plan a site's team is on. Netlify has no API for what a site costs.
+  async function plan(accountSlug, { fresh = false } = {}) {
+    if (!accountSlug) return '';
+    const t = await token();
+    const accounts = await cache.wrap(`accounts:${t.slice(-6)}`, 60 * 60_000, fresh, async () => {
+      const list = await call('/accounts', t);
+      return (Array.isArray(list) ? list : []).map((a) => ({ slug: a.slug || '', plan: String(a.type_name || '') }));
+    });
+    return accounts.find((a) => a.slug === accountSlug)?.plan || '';
+  }
+
   async function matches(sitesToMatch, opts = {}) {
     const cfg = await config();
     if (!cfg.token) return {};
@@ -177,7 +188,7 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     who = null;
   };
 
-  return { status, verify, saveToken, reset, sites, matches, setMatch, deploys, annotations };
+  return { status, verify, saveToken, reset, sites, plan, matches, setMatch, deploys, annotations };
 }
 
 // Only the fields worth showing; Netlify's /sites also carries build hooks and
@@ -191,6 +202,7 @@ export function publicSite(s) {
     customDomain: s.custom_domain || '',
     domains: (s.domain_aliases || []).filter(Boolean),
     netlifyDomain,
+    account: s.account_slug || '',
   };
 }
 

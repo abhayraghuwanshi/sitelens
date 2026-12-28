@@ -14,6 +14,7 @@ const FLY_OK = /^(complete|succeeded|successful)$/;
 const FLY_FAILED = /^(failed|interrupted|errored)$/;
 
 export function createHosting({ store, vercel, netlify, fly, firebase, env = process.env, now = Date.now }) {
+  const connected = async (host) => Boolean((await host.status()).tokenSource);
   const found = new Map(); // site id → { at, sig, hosts }
 
   // What decides the answer: the saved keys and links. A change looks again at once.
@@ -35,7 +36,6 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
         return null;
       }
     };
-    const connected = async (host) => Boolean((await host.status()).tokenSource);
     const hosts = (await Promise.all([
       ask('vercel', async () => {
         if (!(await connected(vercel))) return null;
@@ -47,7 +47,7 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
         if (!(await connected(netlify))) return null;
         const id = (await netlify.matches([site]))[site.id]?.siteId;
         const p = id && (await netlify.sites()).find((x) => x.id === id);
-        return p ? { key: 'netlify', id, project: p.name } : null;
+        return p ? { key: 'netlify', id, project: p.name, account: p.account } : null;
       }),
       ask('fly', async () => {
         if (!(await connected(fly))) return null;
@@ -105,35 +105,127 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
     return { from: first > from ? first : from, list: list.map((d) => ({ id: d.id, at: startOf(d.date), label: d.label.replace(/^Deploy: /, ''), url: d.url, ok: true })) };
   }
 
-  // What the host itself counted: up to four numbers and one chart. Null where the host counts nothing.
+  // What the host itself counted, as { numbers, lists, note }. A number with `days` (one value a day,
+  // null for a day the host can't tell) can be charted.
   async function trafficOf(host, site, range) {
     if (host.key === 'vercel') {
-      if (!host.analytics) return { numbers: [], chart: null, note: 'Turn on Web Analytics for this project in Vercel to see its visitors here.' };
+      if (!host.analytics) return { numbers: [], lists: [], note: 'Turn on Web Analytics for this project in Vercel to see its visitors here.' };
       const a = await vercel.analytics(host.id, range.key);
       return {
-        numbers: [{ label: 'Visitors', value: a.totals.visitors }, { label: 'Page views', value: a.totals.pageviews }],
-        chart: { title: 'Visitors a day', dates: a.range.dates, values: a.series.visitors },
+        numbers: [{ key: 'visitors', label: 'Visitors', value: a.totals.visitors, days: a.series.visitors }, { key: 'views', label: 'Page views', value: a.totals.pageviews, days: a.series.pageviews }],
+        lists: [
+          { key: 'pages', label: 'Pages', rows: (a.pages || []).map((r) => ({ name: r.path, value: r.views })) },
+          { key: 'sources', label: 'Sources', rows: (a.referrers || []).filter((r) => r.host).map((r) => ({ name: r.host, value: r.views })) },
+        ],
         note: a.dataStart > range.start ? `Your Vercel plan keeps visitors from ${a.dataStart}.` : '',
       };
     }
     if (host.key === 'fly') {
-      const t = await fly.traffic(host.id, host.org);
-      const by = new Map(t.days.map((d) => [d.date, d.requests]));
+      // Each day's use is extra: without it the last day's traffic still shows.
+      const [t, use] = await Promise.all([fly.traffic(host.id, host.org), useOf(host)]);
+      const days = (key) => range.dates.map((d) => use.days.get(d)?.[key] ?? null);
+      const last = (key) => [...use.days.values()].findLast((d) => Number.isFinite(d[key]))?.[key] ?? null;
+      const size = (key, label, note) => (last(key) === null ? [] : [{ key, label, value: last(key), unit: 'bytes', of: last(`${key}Total`), meta: note, days: days(key) }]);
       return {
-        numbers: [{ label: 'Requests', value: t.requests, meta: 'last 24 hours' }, { label: 'Failed requests', value: t.errors, meta: 'last 24 hours' }, { label: 'Slowest 5%', value: t.p95ms, unit: 'ms', meta: 'last 24 hours' }],
-        chart: t.days.length ? { title: 'Requests a day', dates: range.dates.slice(-7), values: range.dates.slice(-7).map((d) => by.get(d) ?? null) } : null,
-        note: '',
+        numbers: [
+          { key: 'requests', label: 'Requests', value: t.requests, meta: `last 24 hours${t.errors ? ` · ${t.errors} failed` : ''}`, days: days('requests') },
+          { key: 'speed', label: 'Slowest 5%', value: t.p95ms, unit: 'ms', meta: 'last 24 hours' },
+          ...size('memory', 'Memory', 'most today'),
+          ...size('disk', 'Disk', ''),
+        ],
+        lists: [],
+        note: use.error ? `Couldn’t read memory and disk: ${use.error}` : '',
       };
     }
     if (host.key === 'firebase') {
       const o = await firebase.overview(site.id, range.key);
       return {
-        numbers: [{ label: 'Pages opened by people', value: o.totals.human }, { label: 'Pages read by AI bots', value: o.totals.ai }, { label: 'Failed requests', value: o.totals.errors5xx }, { label: 'Slowest 5%', value: o.totals.p95, unit: 'ms' }],
-        chart: { title: 'Pages opened by people a day', dates: o.range.dates, values: o.series.human },
+        numbers: [
+          { key: 'people', label: 'Pages opened by people', value: o.totals.human, days: o.series.human },
+          { key: 'ai', label: 'Pages read by AI bots', value: o.totals.ai, days: o.series.ai },
+          { key: 'errors', label: 'Failed requests', value: o.totals.errors5xx, days: o.series.errors5xx },
+          { key: 'speed', label: 'Slowest 5%', value: o.totals.p95, unit: 'ms' },
+        ],
+        lists: [
+          { key: 'pages', label: 'Pages', rows: (o.humanPaths || []).map((r) => ({ name: r.path, value: r.hits })) },
+          { key: 'sources', label: 'Sources', rows: (o.referrers || []).map((r) => ({ name: r.host, value: r.hits })) },
+        ],
         note: o.syncError || '',
       };
     }
-    return { numbers: [], chart: null, note: '' };
+    return { numbers: [], lists: [], note: '' };
+  }
+
+  const useOf = async (host) => {
+    try {
+      return { days: await fly.usage(host.id, host.org), error: '' };
+    } catch (err) {
+      return { days: new Map(), error: err.message };
+    }
+  };
+
+  // The answer, or the error itself: a cost that can't be read is a note, not a broken page.
+  const attempt = async (fn) => {
+    try {
+      return await fn();
+    } catch (err) {
+      return err;
+    }
+  };
+
+  // What a host costs, as far as it says: { amount, currency, kind, parts, days, note, url }.
+  // kind 'estimate' is 30 days at list price, 'charged' is what was billed in the period, and
+  // 'none' means the host doesn't share it. amount is null when it can't be told.
+  async function costOf(host, range) {
+    const none = (note, url = '') => ({ amount: null, currency: 'USD', kind: 'none', parts: [], days: null, note, url });
+    if (host.key === 'fly') {
+      const url = `https://fly.io/apps/${host.id}`;
+      const c = await attempt(() => fly.cost(host.id));
+      if (c instanceof Error) return none(`Couldn’t work out the cost: ${c.message}`, url);
+      const note = c.unpriced.length ? `Fly doesn’t list a price for ${c.unpriced.join(' and ')}, so there’s no total.`
+        : `The cost is an estimate: what’s running now, for 30 days at Fly’s list prices. Data transfer isn’t in it${c.stopped ? `, and neither ${c.stopped === 1 ? 'is a stopped machine' : `are ${c.stopped} stopped machines`}` : ''}.`;
+      return { amount: c.amount, currency: c.currency, kind: 'estimate', parts: c.parts, days: null, note, url };
+    }
+    if (host.key === 'vercel') {
+      const url = 'https://vercel.com/dashboard/usage';
+      const c = await attempt(() => vercel.charges(host.id, range.key));
+      if (c instanceof Error) return none(`Vercel didn’t share this project’s charges: ${c.message}`, url);
+      if (!c.any) return none('Vercel has no charges for this period. Free plans have none.', url);
+      if (!c.tagged) return none('Vercel’s charges don’t say which project they’re for.', url);
+      return { amount: c.amount, currency: c.currency, kind: 'charged', parts: c.parts, days: range.dates.map((d) => c.days.get(d) || 0), note: 'The cost is what Vercel charged for this project. A plan’s own fee may not be in it.', url };
+    }
+    if (host.key === 'netlify') return none('Netlify doesn’t share what a site costs. Your bill is in Netlify.', 'https://app.netlify.com');
+    return none('Google doesn’t share what one app costs. Your bill is in Google Cloud.', 'https://console.cloud.google.com/billing');
+  }
+
+  // Everything about one host of a site, for its page.
+  async function pageOf(host, site, range) {
+    const problems = [];
+    const read = async (fn) => {
+      try {
+        return await fn();
+      } catch (err) {
+        problems.push(err.message);
+        return null;
+      }
+    };
+    const [deploys, traffic, cost, plan] = await Promise.all([
+      read(() => deploysOf(host, site, range.start, range.end)),
+      read(() => trafficOf(host, site, range)),
+      costOf(host, range),
+      host.key === 'netlify' ? attempt(() => netlify.plan(host.account)).then((p) => (p instanceof Error ? '' : p)) : '',
+    ]);
+    const good = deploys?.list.filter((d) => d.ok) || [];
+    const perDay = new Map();
+    for (const d of good) perDay.set(isoDay(d.at), (perDay.get(isoDay(d.at)) || 0) + 1);
+    return {
+      item: `${host.key}:${host.id}`, key: host.key, name: host.name, project: host.project, plan, console: host.console || '', problems, cost, traffic,
+      site: { id: site.id, label: site.label || site.host || site.id },
+      deploys: deploys && {
+        count: good.length, failed: deploys.list.length - good.length, from: deploys.from, latest: deploys.list.slice(0, 10),
+        days: range.dates.map((d) => (d < deploys.from ? null : perDay.get(d) || 0)),
+      },
+    };
   }
 
   return {
@@ -148,21 +240,31 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
     async overview(site, rangeKey) {
       const range = historyRange(rangeKey, now());
       const { hosts, errors } = await look(site);
-      return {
-        range,
-        errors,
-        hosts: await Promise.all(hosts.map(async (host) => {
-          const problems = [];
-          const read = (fn) => fn().catch((err) => { problems.push(err.message); return null; });
-          const [deploys, traffic] = await Promise.all([read(() => deploysOf(host, site, range.start, range.end)), read(() => trafficOf(host, site, range))]);
-          const good = deploys?.list.filter((d) => d.ok) || [];
-          return {
-            key: host.key, name: host.name, project: host.project, console: host.console || '', problems,
-            deploys: deploys && { count: good.length, failed: deploys.list.length - good.length, from: deploys.from, latest: deploys.list.slice(0, 10) },
-            traffic,
-          };
-        })),
+      return { range, errors, hosts: await Promise.all(hosts.map((host) => pageOf(host, site, range))) };
+    },
+    // Every site's hosts. A project that serves two sites is listed once, under the first.
+    async all(rangeKey) {
+      const range = historyRange(rangeKey, now());
+      const errors = new Map();
+      const jobs = new Map();
+      for (const site of await store.sites()) {
+        const got = await look(site);
+        for (const e of got.errors) errors.set(e.key, e);
+        for (const host of got.hosts) if (!jobs.has(`${host.key}:${host.id}`)) jobs.set(`${host.key}:${host.id}`, [host, site]);
+      }
+      return { range, errors: [...errors.values()], hosts: await Promise.all([...jobs.values()].map(([host, site]) => pageOf(host, site, range))) };
+    },
+    // Fly forgets each day after about two weeks, so it's read twice a day whether or not anyone looks.
+    start() {
+      const run = async () => {
+        if (!(await connected(fly))) return;
+        for (const site of await store.sites()) for (const host of (await look(site)).hosts) if (host.key === 'fly') await useOf(host);
       };
+      const quietly = () => run().catch(() => {});
+      quietly();
+      const timer = setInterval(quietly, DAY / 2);
+      timer.unref();
+      return () => clearInterval(timer);
     },
     // Successful production deploys a day, for a "deploys" goal: { days: Map(date → n), from }. Null when the site has no host.
     async deployDays(site, from, to) {
@@ -181,6 +283,7 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
 
 export function hostingRoutes({ hosting, siteOr404 }) {
   return [
+    ['GET', /^\/api\/hosting$/, async ({ query }) => hosting.all(query.get('range') || '28d')],
     ['GET', /^\/api\/hosting\/([\w-]+)$/, async ({ match, query }) => hosting.overview(await siteOr404(match[1]), query.get('range') || '28d')],
   ];
 }

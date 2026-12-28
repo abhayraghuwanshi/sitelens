@@ -147,7 +147,7 @@ export const DOCS = [
   },
   {
     key: 'vercel', group: 'What you ship', brand: 'vercel', title: 'Vercel',
-    intro: 'Every production deploy, on the day it shipped.',
+    intro: 'Every production deploy, and what each project was charged.',
     steps: [
       { title: 'Use Connect Vercel if you see it', body: 'Pick the account or team that owns your projects. Otherwise, make a token.' },
       { title: 'Create an access token', body: 'Set its scope to the team that owns your projects.', href: 'https://vercel.com/account/settings/tokens', cta: 'Vercel tokens' },
@@ -164,7 +164,7 @@ export const DOCS = [
   },
   {
     key: 'fly', group: 'What you ship', brand: 'fly', title: 'Fly.io',
-    intro: 'Releases, requests and errors for each app.',
+    intro: 'Releases, requests, memory, disk and an estimated cost for each app.',
     steps: [
       { title: 'Create a read-only token', body: <>In a terminal, run <code>fly tokens create readonly personal</code>. Use your organisation’s name in place of “personal” if you have one.</>, href: 'https://fly.io/dashboard/personal/tokens', cta: 'Fly tokens' },
       { title: 'Paste it in Kauzl', body: 'Kauzl lists your apps and matches them to your sites by domain.' },

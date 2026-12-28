@@ -62,3 +62,39 @@ test('deploys can be a goal: a day without one is zero, a host that fails is an 
   assert.deepEqual([bad.goals, bad.errors], [[], ['Deploys: down']]);
   assert.equal((await run(make()).suggest({ siteId: 's1' })).hosted, true);
 });
+
+test('cost: Fly is worked out from list prices, Vercel is what was charged, the rest say they don’t share it', async () => {
+  const fly = {
+    status: async () => ({ tokenSource: 'env' }), matches: async () => ({ s1: { app: 'a' } }), apps: async () => [{ name: 'a', org: 'o' }], releases: async () => [],
+    traffic: async () => ({ requests: 200, errors: 3, p95ms: 235, days: [] }),
+    cost: async () => ({ amount: 8.95, currency: 'USD', parts: [{ name: '1 GB machine', note: 'Singapore', amount: 8.5 }], stopped: 1, unpriced: [] }),
+    usage: async () => new Map([['2026-12-27', { memory: 300, memoryTotal: 1000, disk: 40, diskTotal: 3000, requests: 90 }], ['2026-12-28', { requests: 50 }]]),
+  };
+  const charged = { ...vercel, charges: async () => ({ amount: 3, currency: 'USD', days: new Map([['2026-12-27', 3]]), parts: [{ name: 'Builds', amount: 3 }], tagged: true, any: true }) };
+  const netlify = { status: async () => ({ tokenSource: 'env' }), matches: async () => ({ s1: { siteId: 'n1' } }), sites: async () => [{ id: 'n1', name: 'n', account: 'me' }], deploys: async () => [], plan: async (a) => (a === 'me' ? 'Pro' : '') };
+  const o = await make({ vercel: charged, netlify, fly }).overview(site, '7d');
+  const [v, n, f] = ['vercel', 'netlify', 'fly'].map((k) => o.hosts.find((h) => h.key === k));
+  assert.deepEqual([f.cost.kind, f.cost.amount], ['estimate', 8.95]);
+  assert.match(f.cost.note, /estimate.*neither is a stopped machine/);
+  assert.deepEqual([v.cost.kind, v.cost.amount, v.cost.days.at(-2)], ['charged', 3, 3]);
+  assert.deepEqual([n.cost.kind, n.cost.amount, n.plan], ['none', null, 'Pro']);
+  const memory = f.traffic.numbers.find((x) => x.key === 'memory');
+  assert.deepEqual([memory.value, memory.of, memory.days.slice(-2)], [300, 1000, [300, null]]);
+  assert.deepEqual(v.deploys.days.slice(-2), [1, 0]);
+  assert.deepEqual([f.item, f.problems, n.problems], ['fly:a', [], []]);
+});
+
+test('memory, disk or cost that can’t be read never hides the rest of a host', async () => {
+  const fail = async () => { throw new Error('no metrics'); };
+  const fly = { status: async () => ({ tokenSource: 'env' }), matches: async () => ({ s1: { app: 'a' } }), apps: async () => [{ name: 'a', org: 'o' }], releases: async () => [], traffic: async () => ({ requests: 200, errors: 0, p95ms: 235, days: [] }), cost: fail, usage: fail };
+  const f = (await make({ vercel: off, fly }).overview(site, '7d')).hosts[0];
+  assert.equal(f.traffic.numbers[0].value, 200);
+  assert.match(f.traffic.note, /no metrics/);
+  assert.match(f.cost.note, /no metrics/);
+});
+
+test('all hosting: a project two sites share is listed once', async () => {
+  const two = { ...store, sites: async () => [site, { id: 's2', host: 'b.com', label: 'B' }] };
+  const o = await make({ store: two, vercel: { ...vercel, matches: async () => ({ s1: { projectId: 'prj_1' }, s2: { projectId: 'prj_1' } }), charges: async () => ({ amount: 0, currency: 'USD', days: new Map(), parts: [], tagged: true, any: false }) } }).all('28d');
+  assert.deepEqual(o.hosts.map((h) => [h.item, h.site.label, h.cost.amount]), [['vercel:prj_1', 'A', null]]);
+});

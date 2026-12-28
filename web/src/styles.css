@@ -316,6 +316,7 @@ table.data tr.selected td { background: var(--accent-soft); }
 .pp-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 4px; margin: -4px -10px 16px; }
 .pp-num { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px; border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; text-align: left; }
 button.pp-num { cursor: pointer; }
+.pp-num:only-child { max-width: 240px; }
 button.pp-num:hover { background: var(--surface-hover); }
 button.pp-num[aria-pressed="true"] { background: var(--accent-soft); }
 .pp-num .label { font-size: var(--text-sm); font-weight: 500; color: var(--text-2); }

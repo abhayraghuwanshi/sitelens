@@ -8,6 +8,8 @@
 //    unique/visitor_id). It isn't in the REST reference yet, so errors are
 //    surfaced as-is. Hobby plans can only query the latest 31 days; a request
 //    past that is clamped and retried once.
+//  - Charges: GET /v1/billing/charges, one JSON line per charge (FOCUS format),
+//    with the project in Tags.
 //
 // Vercel's visitor_id is a hash with a daily salt, so "visitors" over a range is
 // closer to a sum of daily visitors than to GA4's users. The GA4 comparison
@@ -46,7 +48,7 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     };
   }
 
-  async function call(path, { token, teamId, method = 'GET', body, query = {} } = {}) {
+  async function call(path, { token, teamId, method = 'GET', body, query = {}, lines = false } = {}) {
     const url = new URL(path, API);
     for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
     if (teamId) url.searchParams.set('teamId', teamId);
@@ -61,6 +63,7 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     } catch (err) {
       throw new EngineError(`Couldn’t reach Vercel: ${err.message}`, { status: 502, kind: 'vercel' });
     }
+    if (res.ok && lines) return parseLines(await res.text());
     const data = await res.json().catch(() => ({}));
     if (res.ok) return data;
     const message = data.error?.message || data.message || `Vercel returned ${res.status}.`;
@@ -185,6 +188,27 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     });
   }
 
+  // What Vercel charged for one project in a period: { amount, currency, days: Map(date → amount),
+  // parts: [{ name, amount }], tagged }. `tagged` is false when charges don't name their project.
+  async function charges(projectId, rangeKey = '28d', { fresh = false } = {}) {
+    if (!PROJECT_ID.test(projectId)) throw new EngineError('That isn’t a Vercel project ID.', { kind: 'validation' });
+    const ctx = await context();
+    const range = historyRange(rangeKey, now());
+    const all = await cache.wrap(`charges:${ctx.teamId}:${range.key}:${range.end}`, 60 * 60_000, fresh, async () =>
+      (await call('/v1/billing/charges', { ...ctx, lines: true, query: { from: `${range.start}T00:00:00.000Z`, to: new Date(now()).toISOString() } }))
+        .map((c) => ({ project: chargedProject(c.Tags), date: String(c.ChargePeriodStart || '').slice(0, 10), service: String(c.ServiceName || 'Other'), amount: Number(c.BilledCost) || 0, currency: c.BillingCurrency || 'USD' })));
+    const own = all.filter((c) => c.project === projectId);
+    const sumBy = (key) => own.reduce((m, c) => m.set(c[key], (m.get(c[key]) || 0) + c.amount), new Map());
+    return {
+      amount: own.reduce((a, c) => a + c.amount, 0),
+      currency: own[0]?.currency || all[0]?.currency || 'USD',
+      days: sumBy('date'),
+      parts: [...sumBy('service')].map(([name, amount]) => ({ name, amount })).filter((p) => p.amount > 0).sort((a, b) => b.amount - a.amount),
+      tagged: !all.length || all.some((c) => c.project),
+      any: all.length > 0,
+    };
+  }
+
   async function query(ctx, body) {
     return call('/v2/observability/query', { ...ctx, method: 'POST', body });
   }
@@ -301,7 +325,7 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     who = null;
   };
 
-  return { status, verify, saveToken, reset, projects, matches, repoFor, setMatch, deployments, analytics, compare, annotations };
+  return { status, verify, saveToken, reset, projects, matches, repoFor, setMatch, deployments, charges, analytics, compare, annotations };
 }
 
 // Project fields Studio shows. The API also returns env vars — never pass those on.
@@ -386,4 +410,28 @@ export function vercelRoutes({ vercel, store, siteOr404, auth }) {
       return vercel.compare({ site, projectId, rangeKey: query.get('range') || '28d', gaToken: await auth.token() });
     }],
   ];
+}
+
+function parseLines(text) {
+  return String(text).split('\n').filter((l) => l.trim()).flatMap((l) => {
+    try {
+      return [JSON.parse(l)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+// Tags is documented as an object; it's also read as JSON text or a list of { key, value }.
+export function chargedProject(tags) {
+  let t = tags;
+  if (typeof t === 'string') {
+    try {
+      t = JSON.parse(t);
+    } catch {
+      return '';
+    }
+  }
+  if (Array.isArray(t)) t = Object.fromEntries(t.map((x) => [x?.key ?? x?.Key, x?.value ?? x?.Value]));
+  return String(t?.ProjectId || t?.projectId || '');
 }

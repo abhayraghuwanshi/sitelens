@@ -149,12 +149,12 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   else if (SECTIONS[view] && (view === 'journeys' || view === 'raw') && !hasWarehouse(site)) body = <Page title={SECTIONS[view].label}><p class="muted">{view === 'raw' ? 'Raw data' : 'Journeys'} need the site’s GA4 BigQuery export. Connect it in the <a href={editHref(site)}>site’s settings</a>.</p></Page>;
   else if (SECTIONS[view]) body = <Section key={`${site.id}:${view}`} view={view} tab={tab} site={site} params={route.params} auth={auth} ranges={state.ranges} />;
   else if (view === 'health') body = <Page title="Site health"><Health sites={sites} params={route.params} /></Page>;
-  else if (WIDE[view] && (site || view !== 'hosting')) {
+  else if (WIDE[view]) {
     const View = WIDE[view];
-    const wideRange = (view === 'github' || view === 'extensions') && state.ranges.history.some((r) => r.key === siteRange) ? siteRange : '28d';
+    const wideRange = ['github', 'extensions', 'hosting'].includes(view) && state.ranges.history.some((r) => r.key === siteRange) ? siteRange : '28d';
     // One item's page goes back to the list it's in.
     const itemOpen = Boolean(route.params.get('repo') || route.params.get('item'));
-    const toList = itemOpen && { href: `#/${site ? `site/${site.id}/` : ''}${view}`, label: view === 'github' ? 'All repos' : 'All stores' };
+    const toList = itemOpen && { href: `#/${site ? `site/${site.id}/` : ''}${view}`, label: { github: 'All repos', hosting: 'All hosting' }[view] || 'All stores' };
     const props = { id: route.parts[1], params: route.params, onChange: () => {}, sync: state.sources?.github, onSynced: () => {} };
     if (site?.shared) body = <ErrorState error={{ message: `Only ${site.shared.by}, who shared ${site.label}, can see this.` }} />;
     else if (site) {
@@ -172,7 +172,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         </Page>
       );
     } else body = <Page title={VIEWS.find((v) => v.key === view)?.label || view[0].toUpperCase() + view.slice(1)} back={toList || backFrom({ href: '#/', label: 'Home' })}
-      time={view === 'github' || (view === 'extensions' && !route.params.has('add')) ? <Segmented label="Date range" value={wideRange} options={state.ranges.history} onChange={setSiteRange} /> : null}><View {...props} range={route.params.get('range') || wideRange} /></Page>;
+      time={view === 'github' || view === 'hosting' || (view === 'extensions' && !route.params.has('add')) ? <Segmented label="Date range" value={wideRange} options={state.ranges.history} onChange={setSiteRange} /> : null}><View {...props} range={route.params.get('range') || wideRange} /></Page>;
   } else body = <ErrorState error={{ message: 'There’s nothing at this address.' }} />;
 
   // Inside an existing site's settings: its config file (goals, funnels, search, alerts).

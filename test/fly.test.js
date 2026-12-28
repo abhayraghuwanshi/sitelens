@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore } from '../server/store.mjs';
-import { createFly, flyAuthHeader, matchFlySites, publicApp } from '../server/fly.mjs';
+import { createFly, flyAuthHeader, flyCost, matchFlySites, publicApp } from '../server/fly.mjs';
 
 const NOW = Date.parse('2026-11-27T12:00:00Z');
 
@@ -106,4 +106,35 @@ test('traffic reads Fly’s Prometheus for the app’s org', async () => {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('cost: list prices by size and region, and no total when one has no price', () => {
+  const small = { region: 'sin', state: 'started', kind: 'shared', cpus: 1, memoryMb: 1024 };
+  const c = flyCost([small, { ...small, state: 'stopped' }], [{ region: 'sin', sizeGb: 3 }]);
+  assert.deepEqual([c.amount, c.stopped, c.parts.map((p) => [p.name, p.note, p.amount])], [8.94, 1, [['1 GB machine', 'Singapore', 8.49], ['3 GB disk', 'Singapore', 0.45]]]);
+  assert.equal(flyCost([{ ...small, memoryMb: 256 }], []).amount, 2.78);
+  assert.equal(flyCost([{ region: 'sin', state: 'started', kind: 'performance', cpus: 1, memoryMb: 2048 }], []).amount, 41.88);
+  assert.deepEqual([flyCost([small, small], []).parts[0].name], ['2 × 1 GB machine']);
+  const odd = flyCost([small, { ...small, region: 'xyz' }], []);
+  assert.deepEqual([odd.amount, odd.unpriced], [null, ['xyz']]);
+});
+
+test('usage: a reading a day, kept after Fly forgets it, and the fuller reading stands', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'studio-fly-'));
+  const store = createStore(dir);
+  await store.update((s) => { s.sources = { flyToken: 'good' }; s.fly = { appMap: { x: 'y' }, usage: { a: { '2026-10-01': { memory: 5 }, '2026-11-26': { requests: 900 } } } }; });
+  const asked = [];
+  const fetchImpl = async (u) => {
+    const q = new URL(u).searchParams;
+    asked.push(q);
+    const v = q.get('query').includes('mem_available') ? '300.4' : q.get('query').includes('edge_http') ? '120' : null;
+    const at = NOW / 1000 - (NOW / 1000 % 86_400);
+    return { ok: true, status: 200, json: async () => ({ status: 'success', data: { result: v === null ? [] : q.has('step') ? [{ values: [[at, v]] }] : [{ value: [NOW / 1000, v] }] } }) };
+  };
+  const days = await createFly({ store, env: {}, fetchImpl, now: () => NOW }).usage('a', 'personal');
+  assert.deepEqual([...days], [['2026-10-01', { memory: 5 }], ['2026-11-26', { requests: 900, memory: 300 }], ['2026-11-27', { requests: 120, memory: 300 }]]);
+  const saved = (await store.get()).fly;
+  assert.deepEqual([saved.usage.a, saved.appMap], [Object.fromEntries(days), { x: 'y' }]);
+  assert.ok(asked.filter((q) => q.has('step')).every((q) => Number(q.get('end')) % 86_400 === 0));
+  await rm(dir, { recursive: true, force: true });
 });

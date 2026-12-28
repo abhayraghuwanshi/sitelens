@@ -9,7 +9,7 @@ import { Card, ErrorState, Segmented } from './ui.jsx';
 //
 // numbers: [{ key, label, value, change?, meta?, series?, note?, area?, format? }]. One with a
 //   `series` ([{ label, values }], null for a day that isn't known) can be pressed to chart it.
-// lists: [{ key, label, rows: [{ name, value, note? }], empty, note? }].
+// lists: [{ key, label, rows: [{ name, value, note? }], empty, note?, format? }].
 // aside: replaces the lists, e.g. to ask for a sign-in. blocked: replaces the chart and lists.
 export function ProductPage({ icon, name, sub, actions, numbers, dates, labels, annotations, lists = [], aside, blocked, empty, foot, error, children }) {
   const [picked, setPicked] = useState('');
@@ -80,7 +80,7 @@ function Side({ lists }) {
         : <p class="pp-cap">{list.label}</p>}
       {rows.length ? (
         <ol class="pp-list">
-          {rows.map((r) => <li key={r.name} title={r.name}><span>{r.name}{r.note && <small>{r.note}</small>}</span><b>{formatNumber(r.value)}</b></li>)}
+          {rows.map((r) => <li key={r.name} title={r.name}><span>{r.name}{r.note && <small>{r.note}</small>}</span><b>{(list.format || formatNumber)(r.value)}</b></li>)}
         </ol>
       ) : <p class="muted small m-0">{list.empty}</p>}
       {list.rows.length > rows.length && <button type="button" class="btn ghost" onClick={() => setAll(true)}>Show {list.rows.length - rows.length} more</button>}

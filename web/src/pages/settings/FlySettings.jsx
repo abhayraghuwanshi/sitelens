@@ -25,6 +25,7 @@ export function FlySettings() {
           'Every release as a moment in the site’s Trends, so a deploy sits next to the traffic change after it',
           'Edge requests, 5xx errors and response time per app, from Fly’s own metrics',
           'Machines per region and their state, at a glance',
+          'Memory and disk use each day, and what the app costs a month at Fly’s list prices',
         ]} />
       </Section>
 
@@ -40,8 +41,8 @@ export function FlySettings() {
         <Facts items={[
           { label: 'Signed in as', value: s.login },
           { label: 'Organizations', value: s.orgs?.length ? s.orgs.map((o) => o.name || o.slug).join(', ') : '' },
-          { label: 'Reads', value: 'Apps, releases, machines and edge metrics. Kauzl never deploys, scales or changes anything on Fly.' },
-          { label: 'Metrics', value: 'Fly keeps edge metrics for a limited time, so traffic here covers recent days only.' },
+          { label: 'Reads', value: 'Apps, releases, machines, disks and metrics. Not your bill, which Fly doesn’t share. Kauzl never deploys, scales or changes anything on Fly.' },
+          { label: 'Metrics', value: 'Fly keeps about two weeks. Kauzl saves one reading a day for sites linked to an app, so the history grows.' },
         ]} />
       </Section>
     </>

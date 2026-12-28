@@ -52,7 +52,7 @@ export function NetlifySettings() {
       <Section title="Good to know">
         <Facts items={[
           { label: 'Signed in as', value: s.login },
-          { label: 'Reads', value: 'Your user, sites and deploys. Kauzl never builds, publishes or changes anything on Netlify.' },
+          { label: 'Reads', value: 'Your user, sites, deploys and the name of your plan. Netlify doesn’t share what a site costs. Kauzl never builds, publishes or changes anything on Netlify.' },
           { label: 'Deploys', value: 'Only production deploys show in Trends. Previews and branch deploys stay out.' },
           { label: 'Token', value: 'Saved in Kauzl, or read from NETLIFY_TOKEN in .env when no token is saved.' },
         ]} />

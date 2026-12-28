@@ -26,7 +26,9 @@ export function LineChart({ series, labels, height = 240, format = String, area 
   const h = height - pad.top - pad.bottom;
   const n = labels.length;
   const finite = series.flatMap((s) => s.values.filter(Number.isFinite));
-  const peak = Math.max(1, ...finite);
+  // Whole counts reach at least 1; money under a dollar gets its own scale.
+  const top = Math.max(0, ...finite);
+  const peak = top === 0 || finite.every(Number.isInteger) ? Math.max(1, top) : top;
   // Small whole-number data (daily installs…) gets whole-number gridlines, never 1.25 rounded to "1".
   const integral = finite.every(Number.isInteger) && peak <= 10;
   const max = integral ? (peak <= 4 ? 4 : peak <= 6 ? 6 : peak <= 8 ? 8 : 10) : niceMax(peak);
