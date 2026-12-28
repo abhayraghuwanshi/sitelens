@@ -4,7 +4,7 @@ import { useAsync } from '../../hooks.js';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 
-// Settings → Sites & products → Goals: what a product counts as progress (steps) and
+// A site's goals: what it counts as progress (steps) and
 // as a result (outcomes). Empty means Studio guesses from the site's event names.
 const TYPES = [
   { key: 'event', label: 'Site event', needs: 'site' },
@@ -37,10 +37,9 @@ const KIND = {
 const money = (v) => (v == null || v === '' ? '' : `$${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })} each`);
 const alertWords = (a) => (a ? `Alerts if it ${a.when === 'spike' ? 'jumps' : a.when === 'both' ? 'drops or jumps' : 'drops'} ${Math.round(a.pct * 100)}%` : '');
 
-// `fromFile`: the rows are the site's .sitelens.yml goals, so the note pointing there is left out
-// and each event or page result can carry its alert (only the file sets those).
+// The rows are the site's .sitelens.yml goals; each event or page result can carry its alert.
 // Results and steps are two lists; a goal reads as a sentence and opens to edit, one at a time.
-export function GoalsEditor({ goals, onChange, siteId, hasStore, hasRepos, fromFile = false }) {
+export function GoalsEditor({ goals, onChange, siteId, hasStore, hasRepos }) {
   const info = useAsync(() => api.get(`/outcomes/goals${qs({ site: siteId, store: hasStore, repos: hasRepos })}`), [siteId, hasStore, hasRepos]);
   const has = { site: Boolean(siteId), store: hasStore, repos: hasRepos };
   const events = info.data?.events || [];
@@ -54,8 +53,6 @@ export function GoalsEditor({ goals, onChange, siteId, hasStore, hasRepos, fromF
   };
   const remove = (i) => { onChange(goals.filter((_, j) => j !== i)); setOpen(-1); };
   const unusedEvents = events.filter((e) => !goals.some((g) => g.source === 'event' && g.match === e.name)).slice(0, 8);
-  const config = useAsync(() => (siteId ? api.get(`/sites/${siteId}/config`) : null), [siteId]);
-  const fileGoals = config.data?.config?.goals?.length || 0;
   const presets = PRESETS.filter((p) => has[p.needs] && !goals.some((g) => same(g, p)));
 
   const list = (role) => goals.map((g, i) => ({ g, i })).filter(({ g }) => (g.role === 'step' ? 'step' : 'outcome') === role);
@@ -69,7 +66,7 @@ export function GoalsEditor({ goals, onChange, siteId, hasStore, hasRepos, fromF
     if (open === i) {
       return (
         <li key={i} class="gl-item gl-open">
-          <GoalForm g={g} events={events} has={has} fromFile={fromFile} onChange={(patch) => update(i, patch)} />
+          <GoalForm g={g} events={events} has={has} onChange={(patch) => update(i, patch)} />
           {warn && <small class="goal-warn">{warn}</small>}
           <div class="gl-form-foot">
             <button class="btn" type="button" onClick={() => setOpen(-1)}>Done</button>
@@ -102,12 +99,6 @@ export function GoalsEditor({ goals, onChange, siteId, hasStore, hasRepos, fromF
 
   return (
     <div class="gl">
-      {fileGoals > 0 && !fromFile && (
-        <p class="note m-0">
-          <b>The site’s repo file sets {fileGoals} goal{fileGoals === 1 ? '' : 's'}</b>, and those are the ones measured; the goals here aren’t used while it does.{' '}
-          <a href={`#/account?tab=sites&edit=${encodeURIComponent(siteId)}&part=config`}>Open the config file</a>
-        </p>
-      )}
       {!goals.length && (
         <div class="goal-auto">
           <p class="note m-0">
@@ -151,7 +142,7 @@ export function GoalsEditor({ goals, onChange, siteId, hasStore, hasRepos, fromF
 }
 
 // One goal, opened: its name, what counts, result or step, worth, and its alert.
-function GoalForm({ g, events, has, fromFile, onChange }) {
+function GoalForm({ g, events, has, onChange }) {
   return (
     <div class="gl-form">
       <label class="field">Name<input value={g.label} placeholder="Sign-up" autoFocus={!g.label} onInput={(e) => onChange({ label: e.currentTarget.value })} /></label>
@@ -198,7 +189,7 @@ function GoalForm({ g, events, has, fromFile, onChange }) {
           <small>Events that carry a GA4 value, like purchase, use that instead.</small>
         </label>
       </div>
-      {fromFile && (g.source === 'event' || g.source === 'page') && (g.role !== 'step' || g.alert) && <GoalAlert alert={g.alert} onChange={(alert) => onChange({ alert })} />}
+      {(g.source === 'event' || g.source === 'page') && (g.role !== 'step' || g.alert) && <GoalAlert alert={g.alert} onChange={(alert) => onChange({ alert })} />}
     </div>
   );
 }

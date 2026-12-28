@@ -205,16 +205,16 @@ function FileLink({ file, site, short = false }) {
 export function GoalsMeasured({ d, site, onRefresh, refreshing, noEdit = false }) {
   const g = d.goals;
   const fromFile = g.from === 'file';
-  const edit = fromFile ? `#/site/${site.id}/setup` : `#/site/${site.id}/goals?edit=1`;
+  const edit = `#/site/${site.id}/goals?edit=1`;
   return (
     <details class={`card card-plain nx-goals${noEdit ? ' slim' : ''}`}>
       <summary>
         <span><b>Measured against {g.list.length} goal{g.list.length === 1 ? '' : 's'}</b>
-          <span class="muted"> · {fromFile ? <>from <FileLink file={g.file} site={site} short={noEdit} /></> : g.custom ? 'set by you' : 'guessed by Kauzl until you set your own'}</span></span>
+          <span class="muted"> · {fromFile ? <>from <FileLink file={g.file} site={site} short={noEdit} /></> : 'guessed by Kauzl until you set your own'}</span></span>
         {/* On the Goals page, Edit goals is in the header and the numbers reload with the page: no buttons here. */}
         {!noEdit && (
           <span class="nx-action-row">
-            <a class="btn" href={edit}><Icon name="target" size={13} /> {fromFile ? 'Edit goals' : g.custom ? 'Edit goals' : 'Set goals'}</a>
+            <a class="btn" href={edit}><Icon name="target" size={13} /> {fromFile ? 'Edit goals' : 'Set goals'}</a>
             <button class="btn" type="button" disabled={refreshing} onClick={(e) => { e.preventDefault(); onRefresh(); }}><Icon name="refresh" size={13} /> Refresh</button>
           </span>
         )}

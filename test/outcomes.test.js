@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyEvents, autoGoals, buildFunnel, goalRates, byFamily, listingFamilies, RULES, insights, headline, rollup, lowerWord, createOutcomes } from '../server/outcomes.mjs';
-import { normalizeGoals } from '../server/products.mjs';
+import { normalizeGoals, normalizeProduct } from '../server/products.mjs';
 
 const EVENTS = [
   { name: 'page_view', events: 900, users: 480 },
@@ -174,6 +174,11 @@ test('a site without a product measures the goals in its .sitelens.yml', async (
   ]);
   // No product is read (or invented) on the way.
   assert.equal(productCalls, 0);
+});
+
+test('goals live only in the site file: a product never keeps its own', () => {
+  const p = normalizeProduct({ label: 'Cooldesk', siteId: 's1', goals: [{ source: 'event', match: 'sign_up' }] });
+  assert.equal('goals' in p, false);
 });
 
 test('normalizeGoals validates types, event names and paths', () => {

@@ -54,6 +54,8 @@ let opened = false; // the line walks in once, when the app opens
 
 export function Line({ line, color, money, currency, tip, onTip, label }) {
   const box = useRef(null);
+  const hold = useRef(0);
+  const from = useRef(null);
   const first = useRef(!opened);
   opened = true;
   const walk = useOnce(first.current, 1250);
@@ -89,10 +91,20 @@ export function Line({ line, color, money, currency, tip, onTip, label }) {
     all.forEach((p, i) => { if (Math.abs(p.at - to) < Math.abs(all[best].at - to)) best = i; });
     if (best !== tip) onTip(best);
   };
-  const stop = () => onTip(null);
+  const stop = () => { clearTimeout(hold.current); delete box.current.dataset.reading; onTip(null); };
+  // A finger that rests on the graph reads it; one that moves at once swipes to the next number.
+  const down = (e) => {
+    if (e.pointerType !== 'touch') { box.current.dataset.reading = '1'; move(e); return; }
+    from.current = [e.clientX, e.clientY];
+    hold.current = setTimeout(() => { if (!box.current) return; box.current.dataset.reading = '1'; move(e); }, 170);
+  };
+  const drag = (e) => {
+    if (e.pointerType !== 'touch' || box.current.dataset.reading) move(e);
+    else if (from.current && Math.hypot(e.clientX - from.current[0], e.clientY - from.current[1]) > 6) clearTimeout(hold.current);
+  };
 
   return (
-    <div ref={box} class="line" role="img" aria-label={label} onPointerDown={move} onPointerMove={move} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}>
+    <div ref={box} class="line" role="img" aria-label={label} onPointerDown={down} onPointerMove={drag} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}>
       <svg viewBox={`0 0 ${W} ${H}`} fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         {marks.map((m) => <path key={m.v} class="rule" d={`M${f(left - EDGE)} ${f(y(m.v))}H${W}`} />)}
         <path class="hair" style={{ opacity: touched ? 1 : 0 }} d={`M${f(dot[0])} ${TOP - 4}V${FLOOR}`} stroke="#a3a8b3" stroke-width="1.500" />

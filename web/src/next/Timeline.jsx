@@ -11,7 +11,6 @@ import { TimelineAdd } from '../pages/Calendar.jsx';
 import { TimelineCreate } from './TimelineCreate.jsx';
 import { Page, OptionsSheet } from './Page.jsx';
 import { pushPanel } from './Panel.jsx';
-import { useSiteProduct } from '../product.js';
 import { People, REGION, SOURCE_NAME } from './Live.jsx';
 import { DayMap, dayPlaces } from './DayMap.jsx';
 import { DayLine } from './DayLine.jsx';
@@ -1547,12 +1546,11 @@ const WAREHOUSE_LINKS = { 'needs-warehouse': '#/settings?tab=sites', auth: '#/se
 function useDayActivity(site, scope, date) {
   const single = scope !== 'all';
   const config = useAsync(() => (single ? api.get(`/sites/${scope}/config`) : null), [scope]);
-  const product = useSiteProduct(site || { id: '', demo: true });
-  const goals = config.data?.config?.goals?.length ? config.data.config.goals : product.data?.goals || [];
+  const goals = config.data?.config?.goals || [];
   const tracked = goals.filter((g) => (g.source === 'event' || g.source === 'page') && g.match)
     .map((g) => ({ ...g, key: `${g.source}:${g.match}` }));
   const keys = [...new Set(tracked.map((g) => g.key))].join(',');
-  const ready = !config.loading && !product.loading;
+  const ready = !config.loading;
   const day = useAsync(
     () => (single && ready ? api.get(`/sites/${scope}/warehouse/day-summary${qs({ date, goals: keys })}`) : null),
     [scope, date, ready, keys],
@@ -1564,8 +1562,8 @@ function useDayActivity(site, scope, date) {
   );
   return {
     single, goals, tracked, summary, funnels: config.data?.config?.funnels || [], people: visits.data?.people || null, visitsError: visits.error,
-    error: config.error || product.error || day.error, loading: single && (!ready || day.loading || !summary),
-    reload: () => { config.reload(); product.reload(); day.reload(); },
+    error: config.error || day.error, loading: single && (!ready || day.loading || !summary),
+    reload: () => { config.reload(); day.reload(); },
   };
 }
 

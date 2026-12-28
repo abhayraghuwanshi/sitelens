@@ -1,18 +1,22 @@
+import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../src/api.js';
 import { Ask, AskButton } from './Ask.jsx';
 import { useData, warm } from './data.js';
+import { Goals } from './Goals.jsx';
 import { Badge, Glyph, HUE, ICON, kindOf, Owl, skyOf } from './looks.jsx';
 import { Line, liveLine } from './Line.jsx';
 import { looksFor, Looked, Posts, Tabs } from './Look.jsx';
 import { Roll, Rows, Slide, useLeaving } from './motion.jsx';
-import { swipeHandlers } from './swipe.js';
+import { usePager } from './pager.js';
 import { ago, gap, say } from './words.js';
 
 const RANGES = [['today', 'Today'], ['7d', '7 days'], ['28d', '28 days'], ['90d', '3 months'], ['1y', '1 year']];
 const LIVE_EVERY = 30_000;
 // On kauzl.com there is no computer to keep running.
 const HOSTED = location.protocol === 'https:';
+// `npm run phone` over Wi-Fi only lets a phone look and add to the timeline (server/phone-door.mjs).
+const CAN_SET = HOSTED || ['127.0.0.1', 'localhost'].includes(location.hostname);
 const DESK = HOSTED ? 'kauzl.com' : 'Kauzl';
 
 // The last view, so the app opens where you left it. Private windows may refuse storage.
@@ -27,6 +31,7 @@ export function Phone() {
   const [view, setView] = useState(() => ({ site: 'all', metric: '', range: 'today', tab: 'home', ...kept() }));
   const [panel, setPanel] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [goaling, setGoaling] = useState(false);
   const [asking, setAsking] = useState(null);
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
@@ -40,7 +45,7 @@ export function Phone() {
   const sites = menu.data?.sites || last?.sites || [];
   // Opens on what matters: your first goal, else visits.
   const metric = numbers.some((n) => n.id === view.metric) ? view.metric
-    : (numbers.find((n) => n.id.startsWith('goal:')) || numbers.find((n) => n.id === 'visits') || numbers[0])?.id || '';
+    : (numbers.find((n) => n.id.startsWith('goal:') && !n.quiet) || numbers.find((n) => n.id === 'visits') || numbers[0])?.id || '';
   const [top, low, ink] = skyOf(metric);
   const lens = metric === 'live' ? (numbers.find((n) => n.id === 'visits')?.id || metric) : metric;
   useEffect(() => {
@@ -50,6 +55,7 @@ export function Phone() {
   }, [lens, view.site, view.tab]);
   const panelIs = useLeaving(panel, 180);
   const addIs = useLeaving(adding, 260);
+  const goalsIs = useLeaving(goaling, 260);
   const askIs = useLeaving(Boolean(asking), 260);
   const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab }); setPanel(false); };
   useEffect(() => { document.querySelector('meta[name=theme-color]')?.setAttribute('content', top); }, [top]);
@@ -73,7 +79,10 @@ export function Phone() {
           {view.tab === 'home' && metric !== 'live' && (
             <div class="ranges"><Slide on={view.range} />{RANGES.map(([id, label]) => <button type="button" key={id} aria-pressed={view.range === id} onClick={() => set({ range: id })}>{label}</button>)}</div>
           )}
-          <button type="button" class="to-settings" onClick={() => go('settings')}><Glyph d={ICON.settings} size={22} width={1.6} />Settings</button>
+          <div class="panel-end">
+            <button type="button" class="to-settings" onClick={() => go('settings')}><Glyph d={ICON.settings} size={22} width={1.6} />Settings</button>
+            {CAN_SET && sites.length > 0 && <button type="button" class="to-settings" onClick={() => { setPanel(false); setGoaling(true); }}><Glyph d={ICON.goal} size={22} width={1.6} />Goals</button>}
+          </div>
         </div>
       )}
       <nav class="bar" aria-label="Main">
@@ -85,6 +94,7 @@ export function Phone() {
         {view.tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates, or open settings`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>}
       </nav>
       {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
+      {goalsIs && <Goals is={goalsIs} sites={sites} site={site} close={() => setGoaling(false)} saved={menu.retry} />}
       {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
     </div>
   );
@@ -106,16 +116,21 @@ function Names({ numbers, metric, pick }) {
 
 // Home is one number and its line. Whatever you pick, they change in place.
 function Home({ site, metric, range, numbers, pick, ask }) {
-  const path = metric === 'live' ? `/phone/live?${q({ site })}` : `/phone/number?${q({ site, metric, range })}`;
+  const pathOf = (id) => (id === 'live' ? `/phone/live?${q({ site })}` : `/phone/number?${q({ site, metric: id, range })}`);
+  const path = pathOf(metric);
   const got = useData(path, { every: metric === 'live' ? LIVE_EVERY : 0 });
   const [tip, setTip] = useState(null);
   const [look, setLook] = useState('why');
   useEffect(() => setTip(null), [path]);
   const { data, error, waiting, retry } = got;
   const live = got.of.startsWith('/phone/live');
-  // Swiping sideways goes to the next number, and stops at the first and last.
-  const touch = useRef(null);
-  const swipe = swipeHandlers(touch, (way) => { const next = numbers[numbers.findIndex((n) => n.id === metric) + way]; if (next) pick(next.id); });
+  const { root, page, turn } = usePager({ tabs: numbers.map((n) => n.id), on: metric, pick });
+  // The numbers on either side load early, so a swipe has something to show.
+  const near = numbers.findIndex((n) => n.id === metric);
+  useEffect(() => {
+    const id = setTimeout(() => [numbers[near + 1], numbers[near - 1]].forEach((n) => n && warm(pathOf(n.id))), 500);
+    return () => clearTimeout(id);
+  }, [site, metric, range, numbers.length]);
   const body = () => {
     if (error) return <Trouble error={error} retry={retry} />;
     if (!data) return <div class="wait" role="status" aria-label="Loading" />;
@@ -150,9 +165,9 @@ function Home({ site, metric, range, numbers, pick, ask }) {
     );
   };
   return (
-    <main class="home" {...swipe}>
+    <main class="home" ref={root}>
       <Names numbers={numbers} metric={metric} pick={pick} />
-      {body()}
+      <div class="page" ref={page}><Fragment key={turn}>{body()}</Fragment></div>
     </main>
   );
 }

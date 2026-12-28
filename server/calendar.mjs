@@ -766,7 +766,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
           for (const goal of g.goals) {
             const key = multi ? `${s.label} ${goal.key}` : goal.key;
             cur.set(key, cur.get(key) || 0);
-            if (goal.sparse) goalMeta.set(key, { sparse: true });
+            goalMeta.set(key, { role: goal.role, ...(goal.sparse ? { sparse: true } : {}) });
           }
           if (daily && customMetrics && !s.demo) {
             const days = (Date.parse(r.to) - Date.parse(prevFrom)) / DAY_MS + 1;

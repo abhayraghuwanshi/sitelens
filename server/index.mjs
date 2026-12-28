@@ -302,20 +302,19 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         if (site.demo || site.bq) return new Set((await engines.events(site, '28d')).events.map((e) => e.name));
         return null;
       },
-      // A starting file: the product's goals (or Studio's guesses) and suggested funnels.
+      // A starting file: goals Studio guesses from the site's events, and suggested funnels.
       async draftInputs(site) {
         const product = ((await store.get()).products || []).find((p) => p.siteId === site.id);
         const hasStore = Boolean(product?.extensionIds?.length);
         const hasRepos = Boolean(product?.repos?.length);
-        const guessed = !product?.goals?.length;
-        const goals = guessed ? (await outcomes.suggest({ siteId: site.id, hasStore, hasRepos }).catch(() => ({ suggested: [] }))).suggested : product.goals;
+        const goals = (await outcomes.suggest({ siteId: site.id, hasStore, hasRepos }).catch(() => ({ suggested: [] }))).suggested;
         const funnels = site.demo || site.bq ? (await funnelSuggest.suggest(site, '28d').catch(() => ({ funnels: [] }))).funnels.slice(0, 3) : [];
         // What's set up by hand today: query groups become topics, saved AI
         // questions stay questions, and the product's name is the brand.
         const topics = (site.searchGroups || []).map((g) => ({ name: g.name, match: g.pattern }));
         const asked = await aiSearch.promptsFor(site).catch(() => null);
         const brand = topics.some((t) => /^brand$/i.test(t.name)) ? [] : [...new Set([product?.label, site.label].filter((x) => x && x.length >= 2))];
-        return { goals, funnels, guessed, search: { brand, competitors: [], topics, ask_ai: asked?.from === 'auto' ? [] : asked?.prompts || [] } };
+        return { goals, funnels, guessed: true, search: { brand, competitors: [], topics, ask_ai: asked?.from === 'auto' ? [] : asked?.prompts || [] } };
       },
       // What each section falls back to when the file doesn't set it.
       async studioSetup(site) {
@@ -325,9 +324,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         const groups = site.searchGroups || [];
         const pct = (r) => (r.enabled ? `±${Math.round(r.pct * 100)}%` : 'off');
         return {
-          goals: product?.goals?.length
-            ? { from: 'studio', items: product.goals.map((g) => `${g.label}${g.role === 'step' ? ' (step)' : ''}`), edit: `#/settings?tab=sites&edit=${site.id}&focus=goals` }
-            : { from: 'auto', items: ['Guessed from the events the site sends'], edit: `#/settings?tab=sites&edit=${site.id}&focus=goals` },
+          goals: { from: 'auto', items: ['Guessed from the events the site sends'], edit: `#/site/${site.id}/goals?edit=1` },
           funnels: { from: 'auto', items: ['Suggested from the site’s events and code'], edit: `#/site/${site.id}/funnels` },
           search: {
             from: groups.length || asked?.from === 'settings' ? 'studio' : 'auto',

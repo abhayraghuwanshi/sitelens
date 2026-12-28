@@ -166,13 +166,15 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     if (list.some((s) => s.demo || s.propertyId)) numbers.push({ id: 'live', name: 'Live' });
     if (metrics.totals.sessions !== null) numbers.push({ id: 'visits', name: 'Visits' });
     if (metrics.totals.clicks !== null) numbers.push({ id: 'search', name: 'Search' });
-    // Only goals something has counted lately: an empty one is just another button.
+    // Goals are the results, not the steps on the way. One site shows all of them, even at zero, so
+    // a goal you just set is there; across all sites, only those something has counted lately.
     const seen = new Set();
     for (const g of goals.rows) {
       const key = goalName(g.key, list);
-      if (seen.has(key) || !(g.value || g.previous)) continue;
+      const counted = Boolean(g.value || g.previous);
+      if (g.role === 'step' || seen.has(key) || (!counted && list.length > 1)) continue;
       seen.add(key);
-      numbers.push({ id: `goal:${key}`, name: goalName(g.label || g.key, list) });
+      numbers.push({ id: `goal:${key}`, name: goalName(g.label || g.key, list), ...(counted ? {} : { quiet: true }) });
     }
     if (metrics.days.some((d) => d.earned !== null)) numbers.push({ id: 'earned', name: 'Ad income' });
     if (metrics.days.some((d) => d.spent !== null)) numbers.push({ id: 'spent', name: 'Ad spend' });

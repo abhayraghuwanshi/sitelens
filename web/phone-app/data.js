@@ -8,6 +8,9 @@ const known = (path) => { const hit = recent.get(path); return hit && Date.now()
 // Asks early for a screen you may open next.
 export const warm = (path) => { if (!known(path)) api.get(path).then((data) => recent.set(path, { data, at: Date.now() })).catch(() => {}); };
 
+// For something about to be edited: the next screen waits for the answer of now.
+export const forget = (path) => recent.delete(path);
+
 // Loads a path. Until the answer is here, `data` is still the last one and `waiting` is true,
 // so the screen changes from one thing to the next instead of going blank between them.
 export function useData(path, { every = 0 } = {}) {
@@ -30,5 +33,8 @@ export function useData(path, { every = 0 } = {}) {
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
   }, [load, every]);
   const here = state.path === path;
+  // Already known: shown at once, not after one more draw of the last one.
+  const ready = here ? null : known(path);
+  if (ready) return { data: ready, of: path, waiting: false, error: null, retry: () => load(false) };
   return { data: state.data, of: state.path, waiting: !here, error: here ? state.error : null, retry: () => load(false) };
 }

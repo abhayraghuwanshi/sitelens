@@ -78,7 +78,7 @@ export function Ask({ is, topic, site, name, close }) {
 }
 
 // On an iPhone the keyboard covers fixed things: the height that is left, or 0 when it is closed.
-function useKeyboard() {
+export function useKeyboard() {
   const [height, set] = useState(0);
   useEffect(() => {
     const v = window.visualViewport;

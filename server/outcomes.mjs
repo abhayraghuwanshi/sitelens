@@ -56,7 +56,7 @@ export function classifyEvents(events = []) {
   return { completions: completions.sort(byUsers), intents: intents.sort(byUsers), section };
 }
 
-// What Studio guesses when a product has no goals of its own: the downloads
+// What Studio guesses when a site has no goals of its own: the downloads
 // section and the top click as steps, store installs and release downloads as
 // outcomes. A site download event is a step when release downloads are already
 // counted, so the same download isn't an outcome twice.
@@ -495,14 +495,13 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
       Promise.all(product.extensionIds.map((ext) => safely(`listing:${ext}`, async () => listingAnalytics({ token: await auth.token(), propertyId: await listingProperty(ext), range })))),
     ]);
 
-    // The site's .sitelens.yml, else the product's own goals, else Studio's guess
-    // from event names and linked sources.
+    // The site's .sitelens.yml, else Studio's guess from event names and linked sources.
     const fileGoals = (await siteConfig?.applied(site))?.goals || null;
-    const goalsFrom = fileGoals?.length ? 'file' : product.goals?.length ? 'settings' : 'auto';
+    const goalsFrom = fileGoals?.length ? 'file' : 'auto';
     // Where that file is, so the page can open it (GitHub link, or a local path).
     const fileSource = goalsFrom === 'file' && siteConfig?.get ? (await siteConfig.get(site).catch(() => null))?.source || null : null;
     const custom = goalsFrom !== 'auto';
-    const goals = goalsFrom === 'file' ? fileGoals : custom ? product.goals : autoGoals(classifyEvents(siteBase?.events || []), { hasStore: product.extensionIds.length > 0, hasRepos: product.repos.length > 0 });
+    const goals = custom ? fileGoals : autoGoals(classifyEvents(siteBase?.events || []), { hasStore: product.extensionIds.length > 0, hasRepos: product.repos.length > 0 });
 
     const kpis = Object.fromEntries((view?.kpis || []).map((k) => [k.key, k]));
     const series = view?.series || {};
@@ -648,11 +647,10 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
   }
 
   // The goals a site is measured by, as the Goals page picks them: its .sitelens.yml,
-  // else its product's goals, else a guess from the events it sends.
+  // else a guess from the events it sends.
   async function siteGoals(site, product) {
     const fileGoals = (await siteConfig?.applied(site))?.goals || null;
     if (fileGoals?.length) return fileGoals;
-    if (product?.goals?.length) return product.goals;
     const base = site.propertyId ? await pieces.wrap(`${site.id}:28d:${historyRange('28d', now()).end}:site`, TTL, false, () => siteEvents(site, historyRange('28d', now()))).catch(() => null) : null;
     return autoGoals(classifyEvents(base?.events || []), { hasStore: Boolean(product?.extensionIds?.length), hasRepos: Boolean(product?.repos?.length) });
   }
@@ -722,7 +720,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
           });
         }
       }
-      return { goals: measured.map((g) => ({ key: label(g), source: g.source, match: g.match, ...(g.sparse ? { sparse: true } : {}) })), rows, errors };
+      return { goals: measured.map((g) => ({ key: label(g), source: g.source, match: g.match, role: g.role === 'step' ? 'step' : 'outcome', ...(g.sparse ? { sparse: true } : {}) })), rows, errors };
     });
     if (result.errors.length) pieces.clear(key);
     return result;

@@ -1,70 +1,26 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { GoalsEditor } from '../pages/settings/Goals.jsx';
-import { productFormState } from '../pages/settings/Products.jsx';
 
-// Just a site's goals, on their own screen (Goals → Edit goals), instead of the whole
-// site form. Goals live on the site's product, so saving writes that product back with
-// only its goals changed, the same way the site form does.
+// A site's goals, on their own screen (Goals → Edit goals). They live in one place, the
+// site's .sitelens.yml: a site without one starts empty, and saving makes Kauzl's own copy.
 export function GoalsEdit({ site, done }) {
   const setup = useAsync(() => api.get('/products/setup'), []);
-  // A repo's .sitelens.yml overrides goals set here: point to it instead of an editor that wouldn't count.
-  const config = useAsync(() => api.get(`/sites/${site.id}/config`).catch(() => null), [site.id]);
-  const existing = setup.data?.products.find((p) => p.siteId === site.id) || null;
-  const [form, setForm] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  useEffect(() => {
-    if (setup.data && !form) setForm(productFormState(existing || { siteId: site.id }, setup.data));
-  }, [setup.data]);
-
-  if (setup.error) return <ErrorState error={setup.error} onRetry={setup.reload} />;
-  if (!form || config.loading) return <Loading height={240} />;
-  const fileGoals = config.data?.config?.goals;
-  if (fileGoals?.length) return <FileGoalsEdit site={site} initial={fileGoals} file={config.data} form={form} done={done} />;
-
-  async function save(e) {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    try {
-      await api.post('/products/setup', {
-        ...form,
-        siteId: site.id,
-        label: existing?.label || site.label,
-        id: existing?.id,
-        previousId: existing?.id,
-        domains: form.domains.length ? form.domains : [{ name: String(site.host || '').replace(/^www\./, '') }],
-      });
-      done({ saved: true });
-    } catch (err) {
-      setError(err);
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form class="stack nx-goals-edit" onSubmit={save}>
-      <section class="card card-plain">
-        <GoalsEditor goals={form.goals} onChange={(goals) => setForm((f) => ({ ...f, goals }))} siteId={site.id}
-          hasStore={form.extensionIds.length > 0} hasRepos={form.repos.length > 0} />
-      </section>
-      {error && <ErrorState error={error} />}
-      <div class="row">
-        <button class="btn primary" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save goals'}</button>
-        <button class="btn ghost" type="button" onClick={done}>Cancel</button>
-      </div>
-    </form>
-  );
+  const config = useAsync(() => api.get(`/sites/${site.id}/config`), [site.id]);
+  const failed = setup.error || config.error;
+  if (failed) return <ErrorState error={failed} onRetry={() => { setup.reload(); config.reload(); }} />;
+  if (!setup.data || !config.data) return <Loading height={240} />;
+  const product = setup.data.products.find((p) => p.siteId === site.id);
+  return <FileGoalsEdit site={site} initial={config.data.config?.goals || []} file={config.data} product={product} done={done} />;
 }
 
 // The goals in the site's .sitelens.yml, as the same form. Saving rewrites just the file's
 // goals: part (each goal keeps its comment). By default it goes into Kauzl's own copy of the
 // file, which applies right away; a file read from GitHub can instead get a pull request.
-function FileGoalsEdit({ site, initial, file, form, done }) {
+function FileGoalsEdit({ site, initial, file, product, done }) {
   const [goals, setGoals] = useState(initial);
   const [saving, setSaving] = useState('');
   const [error, setError] = useState(null);
@@ -104,9 +60,9 @@ function FileGoalsEdit({ site, initial, file, form, done }) {
         {' '}<a href={yamlHref}>Edit as YAML</a>
       </p>
       <section class="card card-plain">
-        <GoalsEditor goals={goals} onChange={setGoals} siteId={site.id} fromFile
-          hasStore={form.extensionIds.length > 0 || goals.some((g) => g.source === 'installs')}
-          hasRepos={form.repos.length > 0 || goals.some((g) => g.source === 'downloads' || g.source === 'stars')} />
+        <GoalsEditor goals={goals} onChange={setGoals} siteId={site.id}
+          hasStore={product?.extensionIds?.length > 0 || goals.some((g) => g.source === 'installs')}
+          hasRepos={product?.repos?.length > 0 || goals.some((g) => g.source === 'downloads' || g.source === 'stars')} />
       </section>
       {error && <ErrorState error={error} />}
       <div class="row">

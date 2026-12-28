@@ -1,0 +1,27 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { add, choices, nameOf, pageOf, remove, results } from '../web/phone-app/goals.js';
+
+const step = { source: 'event', match: 'sign_up', label: 'Clicked sign up', role: 'step' };
+const stars = { source: 'stars', label: 'GitHub stars', role: 'outcome', value: 2 };
+
+test('offers what a site tracks and does not count yet, likely results first', () => {
+  const list = choices({ goals: [stars], repos: true, events: [{ name: 'open_menu', users: 90 }, { name: 'sign_up', users: 4 }], suggested: [{ source: 'event', match: 'sign_up', role: 'outcome' }] });
+  assert.deepEqual(list.map((c) => c.label), ['App downloads', 'Sign-ups', 'Open menu']);
+  assert.equal(list[1].people, 4);
+});
+
+test('a step can be picked as a result, and is not counted twice; other goals are left as they are', () => {
+  const next = add([step, stars], { source: 'event', match: 'sign_up', label: 'Sign-ups', people: 4 });
+  assert.deepEqual(next, [stars, { source: 'event', match: 'sign_up', label: 'Sign-ups', role: 'outcome' }]);
+  assert.deepEqual(remove(next, next[1]), [stars]);
+  assert.deepEqual(results([step, stars]), [stars]);
+});
+
+test('names and pages read as people write them', () => {
+  assert.equal(nameOf('go_live'), 'Go live');
+  assert.equal(pageOf('https://www.site.com/pricing'), '/pricing');
+  assert.equal(pageOf('pricing'), '/pricing');
+  assert.equal(pageOf('  '), '');
+  assert.equal(pageOf('two words'), '');
+});

@@ -35,11 +35,10 @@ export function journeyFromPaths(paths, path, { top = 8 } = {}) {
 export function createPageJourney({ engines, outcomes, store, auth, cacheDb = null }) {
   const cache = createCache({ db: cacheDb, name: 'page-journey', staleFor: cacheDb ? 86_400_000 : 0 });
 
-  // The site's event goals, outcomes first (from the product's goals in Outcomes).
+  // The site's event goals, outcomes first (from Outcomes).
   async function goalsFor(site) {
     const product = ((await store.get()).products || []).find((p) => p.siteId === site.id);
-    if (!product) return [];
-    const out = await outcomes.get(product.id, '28d').catch(() => null);
+    const out = await (product ? outcomes.get(product.id, '28d') : outcomes.getSite(site.id, '28d')).catch(() => null);
     return (out?.goals?.list || [])
       .filter((g) => g.source === 'event' && g.match)
       .sort((a, b) => (a.role === 'outcome' ? 0 : 1) - (b.role === 'outcome' ? 0 : 1))

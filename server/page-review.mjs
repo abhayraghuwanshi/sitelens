@@ -258,7 +258,8 @@ export function createPageReview({ articles, bing, store, outcomes = null, cache
       articles.list(site, key, { all: true, fresh, waitForTitles: false, waitForCode: false }),
       // Bing keeps days, not "today" or "this week": those read its last 7 days.
       site.demo ? null : bing.overview(site, PERIODS[key].bing).catch(() => null),
-      product && outcomes ? outcomes.get(product.id, key).catch(() => null) : null,
+      // Goals are the site's own, so a site with no product is measured too.
+      goals && outcomes && !site.demo ? (product ? outcomes.get(product.id, key) : outcomes.getSite(site.id, key)).catch(() => null) : null,
     ]);
     // Which landing pages lead to the product's outcome goals, and the site's rate.
     const conversions = (out?.pages || []).map((p) => ({ path: String(p.key || '').split('?')[0].replace(/(.)\/$/, '$1') || '/', visitors: p.visitors, goalUsers: p.goalUsers, rate: p.rate }));

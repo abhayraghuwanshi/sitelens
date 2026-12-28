@@ -73,6 +73,7 @@ function normalizeHosting(input) {
 }
 // Business goals: what counts as a step towards a result, and what counts as the
 // result itself. Site goals are measured from GA4; the rest from synced sources.
+// They are kept in one place, the site's .sitelens.yml (site-config.mjs), never on the product.
 export const GOAL_SOURCES = {
   event: { label: 'Site event', site: true },
   page: { label: 'Page visited', site: true },
@@ -144,14 +145,11 @@ export function normalizeProduct(input = {}) {
   const bad2 = keywords.find((k) => k.length < 4 || k.length > 60);
   if (bad2) throw new ValidationError(`Keyword “${bad2}” must be 4–60 characters.`);
   if (!siteId && !repos.length && !extensionIds.length && !domains.length) throw new ValidationError('Pick at least a domain, a site, a repo or an extension.');
-  const goals = normalizeGoals(input.goals);
-  if (goals.some((g) => GOAL_SOURCES[g.source].site) && !siteId) throw new ValidationError('Site event and page goals need the GA4 site picked under Analytics.');
   return {
     id, label, siteId, repos, extensionIds,
     ...(domains.length ? { domains } : {}),
     ...(hosting ? { hosting } : {}),
     ...(keywords.length ? { keywords } : {}),
-    ...(goals.length ? { goals } : {}),
   };
 }
 

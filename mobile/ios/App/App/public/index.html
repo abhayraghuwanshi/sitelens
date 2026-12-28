@@ -10,7 +10,23 @@
 html { color-scheme: light; }
 body { margin: 0; min-height: 100vh; min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 24px) 28px calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; justify-content: center; background: linear-gradient(#c6ddfb, #ebf3fe) fixed; color: #16181d; font: 17px/24px 'SN Pro', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
-svg { display: block; margin-bottom: 14px; }
+/* Opens as iPhone's launch screen does: this colour, and the owl in the middle at this size. */
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: #c6ddfb; transition: opacity .4s ease-out; }
+body.shown::before { opacity: 0; }
+svg { display: block; width: 52px; height: 52px; margin-bottom: 14px; }
+svg.mid { position: fixed; inset: 0; margin: auto; width: 10.54vmax; height: 10.93vmax; }
+.eyes { transform-origin: 32px 34px; }
+.mid .eyes { animation: blink 2.6s .7s ease-in-out infinite; }
+@keyframes blink { 0%, 6%, 100% { transform: none; } 3% { transform: scaleY(.08); } }
+section > * { animation: rise .55s cubic-bezier(.32, .72, 0, 1) backwards; }
+section > :nth-child(1) { animation-delay: .12s; }
+section > :nth-child(2) { animation-delay: .18s; }
+section > :nth-child(n+3) { animation-delay: .24s; }
+@keyframes rise { from { transform: translateY(26px); opacity: 0; } }
+section.leaving { opacity: 0; transition: opacity .2s; }
+button { transition: transform .18s cubic-bezier(.32, .72, 0, 1); }
+button:active { transform: scale(.97); }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 section { display: flex; flex-direction: column; gap: 14px; }
 h1, p { margin: 0; }
 h1 { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
@@ -23,7 +39,7 @@ button:disabled { background: #8a91a0; }
 </style>
 </head>
 <body>
-<svg width="52" height="52" viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" fill="#16181d"/><circle cx="22.500" cy="34" r="9.500" fill="#fff"/><circle cx="41.500" cy="34" r="9.500" fill="#fff"/><circle cx="22.500" cy="34" r="4.600" fill="#16181d"/><circle cx="41.500" cy="34" r="4.600" fill="#16181d"/></svg>
+<svg id="owl" class="mid" viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" fill="#16181d"/><g class="eyes"><circle cx="22.500" cy="34" r="9.500" fill="#fff"/><circle cx="41.500" cy="34" r="9.500" fill="#fff"/><circle cx="22.500" cy="34" r="4.600" fill="#16181d"/><circle cx="41.500" cy="34" r="4.600" fill="#16181d"/></g></svg>
 <section id="in" hidden>
   <h1>Sign in to Kauzl</h1>
   <p>Use the same Google account as on kauzl.com. Your sites and numbers are already there.</p>

@@ -11,8 +11,19 @@
     <link rel="manifest" href="/phone.webmanifest" crossorigin="use-credentials" />
     <link rel="apple-touch-icon" href="/phone-icon.png" />
     <link rel="icon" href="/phone-icon.png" />
+    <style>
+      /* The same owl, size and place as iPhone's launch screen, so opening is one picture. */
+      #splash { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; pointer-events: none; }
+      #splash::before { content: ''; position: absolute; inset: 0; background: #c6ddfb; }
+      #splash.leaving::before { opacity: 0; transition: opacity .36s ease-out; }
+      #splash svg { position: relative; width: 10.54vmax; will-change: transform; }
+      #splash .eyes { transform-origin: 32px 34px; animation: blink-wait 2.6s .7s ease-in-out infinite; }
+      @keyframes blink-wait { 0%, 6%, 100% { transform: none; } 3% { transform: scaleY(.08); } }
+      @media (prefers-reduced-motion: reduce) { #splash .eyes { animation: none; } }
+    </style>
   </head>
   <body>
+    <div id="splash"><svg viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" fill="#16181d"/><g class="eyes"><circle cx="22.500" cy="34" r="9.500" fill="#fff"/><circle cx="41.500" cy="34" r="9.500" fill="#fff"/><circle cx="22.500" cy="34" r="4.600" fill="#16181d"/><circle cx="41.500" cy="34" r="4.600" fill="#16181d"/></g></svg></div>
     <div id="phone"></div>
     <script type="module" src="/phone-app/main.jsx"></script>
   </body>

@@ -1,28 +1,15 @@
-// Which way a touch swiped: 1 for the next tab, -1 for the one before, 0 if it wasn't a swipe.
-// On the graph a slow drag reads its values, so there only a quick flick counts.
-export function swiped({ dx, dy, ms, graph = false }) {
-  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.8 || ms > (graph ? 280 : 700)) return 0;
-  return dx < 0 ? 1 : -1;
+// The decisions behind a sideways swipe. pager.js moves the page.
+
+// What a touch turned out to be: 'x' for sideways, 'y' for scrolling, '' while it is too early to say.
+export function direction(dx, dy) {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) return '';
+  return Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
 }
 
-// Touch handlers for an element whose tabs a sideways swipe moves between.
-// `start` is a ref that holds the touch while it lasts.
-export function swipeHandlers(start, onSwipe) {
-  return {
-    onTouchStart: (e) => {
-      const t = e.touches[0];
-      // Two fingers, the screen's edge (Safari's back), and rows that scroll sideways themselves are not ours.
-      const ours = e.touches.length === 1 && t.clientX > 20 && t.clientX < innerWidth - 20 && !e.target.closest('.names, .looks');
-      start.current = ours ? { x: t.clientX, y: t.clientY, at: e.timeStamp, graph: Boolean(e.target.closest('.line')) } : null;
-    },
-    onTouchEnd: (e) => {
-      const s = start.current;
-      start.current = null;
-      if (!s) return;
-      const t = e.changedTouches[0];
-      const way = swiped({ dx: t.clientX - s.x, dy: t.clientY - s.y, ms: e.timeStamp - s.at, graph: s.graph });
-      if (way) onSwipe(way);
-    },
-    onTouchCancel: () => { start.current = null; },
-  };
+// Where a let-go page lands: 1 for the next tab, -1 for the one before, 0 to fall back.
+// `v` is the finger's speed at the end, in pixels per millisecond.
+export function landing({ dx, v, width }) {
+  const way = dx < 0 ? 1 : -1;
+  if (Math.abs(v) > 0.25) return Math.sign(v) === Math.sign(dx) && Math.abs(dx) > 12 ? way : 0;
+  return Math.abs(dx) > width * 0.28 ? way : 0;
 }

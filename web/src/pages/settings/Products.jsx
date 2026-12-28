@@ -3,7 +3,6 @@ import { api, qs } from '../../api.js';
 import { useAsync, navigate } from '../../hooks.js';
 import { Card, ErrorState, Loading } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
-import { GoalsEditor } from './Goals.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 
 const HOST_BRAND = { firebase: 'firebase', vercel: 'vercel', netlify: 'netlify', fly: 'fly', 'github-pages': 'github' };
@@ -14,7 +13,7 @@ const DEPLOY_HOSTS = {
 };
 
 // Settings → Sites & products: a product is set up stage by stage, the same order as its
-// journey: domains & hosting → analytics → code & releases → distribution → community → goals.
+// journey: domains & hosting → analytics → code & releases → distribution → community. Goals are the site's, on its Goals page.
 const bareHost = (host) => String(host || '').toLowerCase().replace(/^www\./, '');
 
 // Form state for a product (or a site's product), with defaults from its site.
@@ -28,11 +27,10 @@ export function productFormState(initial, setup) {
     domains: initial.domains || (s && !s.demo && s.host ? [{ name: bareHost(s.host) }] : []),
     hosting: initial.hosting || hostingFromLinks(setup, initial.siteId),
     keywords: initial.keywords || [],
-    goals: initial.goals || [],
   };
 }
 
-// #/settings?…&focus=goals (from the Outcomes page) jumps to that section.
+// #/settings?…&focus=… jumps to that section.
 export function useFocusStage(focus, ready = true) {
   useEffect(() => {
     const el = ready && focus && document.getElementById(`stage-${focus}`);
@@ -85,9 +83,9 @@ export function ProductForm({ initial, setup, focus, onCancel, onSaved, onRemove
 }
 
 // Everything a product runs on besides its GA4 site: domains, hosting, code,
-// store listings, community and goals. `form.siteId` is the site it belongs to;
+// store listings and community. `form.siteId` is the site it belongs to;
 // `inSite` says the site editor holds them, so a site not saved yet still counts.
-// only: one stage's key (domains, hosting, code, distribution, community, goals), for editing it on its own.
+// only: one stage's key (domains, hosting, code, distribution, community), for editing it on its own.
 // `skip`: stages the caller draws itself (the site form puts Domains under the site's address).
 // `hint`: the site's address, so repos and Vercel projects that match it are suggested.
 export function ProductStages({ form, set, setup, inSite = false, only = '', skip = [], hint = '' }) {
@@ -138,11 +136,6 @@ export function ProductStages({ form, set, setup, inSite = false, only = '', ski
       </Stage>
       )}
 
-      {show('goals') && (
-      <Stage id="goals" icon="target" title="Goals" sub="What counts as progress and what counts as a result: a purchase, a sign-up, an install, a download. Outcomes measures these." done={form.goals.length > 0}>
-        <GoalsEditor goals={form.goals} onChange={(goals) => set({ goals })} siteId={form.siteId} hasStore={form.extensionIds.length > 0} hasRepos={form.repos.length > 0} />
-      </Stage>
-      )}
     </>
   );
 }

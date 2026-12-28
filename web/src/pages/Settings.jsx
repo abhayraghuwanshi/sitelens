@@ -348,6 +348,7 @@ const FOCUS_PART = { goals: 'goals', domains: 'domains', hosting: 'hosting', rep
 
 // The site's settings as a list: each part with what it's set to now; a row opens that part alone.
 function SiteParts({ site, setup, onPart, onRemove }) {
+  const config = useAsync(() => api.get(`/sites/${site.id}/config`), [site.id]);
   const p = setup?.products.find((x) => x.siteId === site.id);
   const n = (count, word) => (count ? `${count} ${word}${count > 1 ? 's' : ''}` : '');
   const hosting = setup?.hosting.find((h) => h.key === p?.hosting?.provider)?.label;
@@ -358,7 +359,7 @@ function SiteParts({ site, setup, onPart, onRemove }) {
     hosting: hosting || '',
     code: n(p?.repos?.length, 'repo'),
     distribution: n(p?.extensionIds?.length, 'extension'),
-    goals: n(p?.goals?.length, 'goal'),
+    goals: config.loading ? 'Checking…' : config.error ? 'Couldn’t be read. Open to try again' : n(config.data?.config?.goals?.length, 'goal'),
     config: '.sitelens.yml: goals, funnels, search topics and alerts in one file',
     sharing: 'People who can view this site, by email',
     leaveout: 'Bot-like visits, by country, kept out of the numbers',

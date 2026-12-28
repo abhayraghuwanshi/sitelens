@@ -5,8 +5,28 @@ import UIKit
 import WebKit
 
 class KauzlViewController: CAPBridgeViewController {
+    // The launch screen stays on top until the first page has drawn the same owl,
+    // so there is no empty moment in between.
+    private var cover: UIView?
+
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(KauzlPlugin())
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        guard let launch = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view else { return }
+        launch.frame = view.bounds
+        launch.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(launch)
+        cover = launch
+        // In case the page never says it has drawn.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.uncover() }
+    }
+
+    func uncover() {
+        cover?.removeFromSuperview()
+        cover = nil
     }
 }
 
@@ -19,6 +39,7 @@ class KauzlPlugin: CAPInstancePlugin, CAPBridgedPlugin, ASWebAuthenticationPrese
     let identifier = "KauzlPlugin"
     let jsName = "Kauzl"
     let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "drawn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "sentBack", returnType: CAPPluginReturnPromise)
@@ -35,6 +56,14 @@ class KauzlPlugin: CAPInstancePlugin, CAPBridgedPlugin, ASWebAuthenticationPrese
         #endif
         return URL(string: "https://kauzl.com")!
     }()
+
+    // The first screen is on the glass: take the launch screen away.
+    @objc func drawn(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            (self.bridge?.viewController as? KauzlViewController)?.uncover()
+            call.resolve()
+        }
+    }
 
     @objc func signIn(_ call: CAPPluginCall) {
         var bytes = [UInt8](repeating: 0, count: 32)
