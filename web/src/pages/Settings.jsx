@@ -55,7 +55,7 @@ const PANELS = {
   posthog: { title: 'PostHog', render: () => <PostHogSettings /> },
   fly: { title: 'Fly.io', render: () => <FlySettings /> },
   netlify: { title: 'Netlify', render: () => <NetlifySettings /> },
-  metrics: { title: 'Databases', render: ({ state, params }) => <CustomMetricsSettings sites={state.sites} params={params} /> },
+  metrics: { title: 'Databases', render: ({ state, params, onChange }) => <CustomMetricsSettings sites={state.sites} params={params} onChange={onChange} /> },
   mentions: { title: 'Mentions', render: () => <MentionsSettings /> },
   pagespeed: { title: 'PageSpeed & CrUX', render: () => <SiteHealthCard /> },
   bing: { title: 'Bing Webmaster Tools', render: () => <BingSettings /> },

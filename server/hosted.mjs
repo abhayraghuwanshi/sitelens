@@ -226,7 +226,7 @@ export function createGateway({
     if (!app) {
       app = createUserApp(user);
       // A browser's folder opens only while it's here, so nothing runs in the background for it.
-      if (startJobs && !user.browser) for (const job of ['extensions', 'appStore', 'github', 'vitals', 'alerts', 'mentions', 'firebase', 'hosting', 'posts', 'bing', 'aiSearch', 'redditCycles', 'history', 'timelineJobs']) app[job]?.start?.();
+      if (startJobs && !user.browser) for (const job of ['extensions', 'appStore', 'github', 'vitals', 'alerts', 'mentions', 'firebase', 'hosting', 'databases', 'posts', 'bing', 'aiSearch', 'redditCycles', 'history', 'timelineJobs']) app[job]?.start?.();
       apps.set(user.id, app);
     }
     return app;

@@ -174,6 +174,9 @@ test('charges: one project’s share of the team’s bill, by day and by service
     const c = await make(answers[0]).charges('prj_mine01', '7d');
     assert.deepEqual([c.amount, [...c.days], c.parts, c.tagged, c.any], [3.5, [['2026-10-20', 1.5], ['2026-10-21', 2]], [{ name: 'Data', amount: 3 }, { name: 'Builds', amount: 0.5 }], true, true]);
     assert.equal((await make(answers[1]).charges('prj_mine01', '7d')).any, false);
+    // A team with no charges on record gets a 404 in place of an empty list.
+    const none = createVercel({ store, env: {}, now: () => Date.parse('2026-10-22T12:00:00Z'), fetchImpl: async () => new Response(JSON.stringify({ error: { message: 'Costs not found' } }), { status: 404 }) });
+    assert.equal((await none.charges('prj_mine01', '7d')).any, false);
     assert.deepEqual([chargedProject('{"ProjectId":"p"}'), chargedProject([{ key: 'ProjectId', value: 'p' }]), chargedProject('[object Object]'), chargedProject(null)], ['p', 'p', '', '']);
   } finally {
     await rm(dir, { recursive: true, force: true });

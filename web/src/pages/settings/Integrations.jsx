@@ -4,6 +4,7 @@ import { useAsync, navigate } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
+import { TROUBLE } from '../../next/Databases.jsx';
 
 const has = (scopes, s) => (scopes || []).some((x) => x.endsWith(s) || x.endsWith('cloud-platform'));
 const via = (source, what) => (source === 'oauth' ? 'Connected' : source === 'env' ? `${what} from .env` : `${what} saved`);
@@ -18,7 +19,7 @@ export const GOOGLE_CAPS = [
 
 // Tiles: status(i) → { on, text, warn? }. `panel` opens a settings panel,
 // `href` goes to the page where that integration is managed.
-// Extensions and Data sources have rows of their own and sit after GitHub.
+// Databases have rows of their own after Hosting; extensions and apps after GitHub.
 const GROUPS = [
   {
     title: 'Analytics & search',
@@ -243,7 +244,8 @@ export function IntegrationGrid({ onOpen }) {
             })}
           </div>
         </section>
-        {group.title === 'GitHub' && <><ExtensionStores extensions={d.extensions} /><DataSources metrics={d.customMetrics} /></>}
+        {group.title === 'GitHub' && <ExtensionStores extensions={d.extensions} />}
+        {group.title === 'Hosting' && <Databases metrics={d.customMetrics} />}
         </Fragment>
       ))}
     </div>
@@ -251,24 +253,27 @@ export function IntegrationGrid({ onOpen }) {
 }
 
 // Your own databases, one row each, then the metrics read from them. A row opens
-// that source's form; Add opens the platform picker.
-function DataSources({ metrics: m }) {
+// that database's form; Add opens the platform picker.
+function Databases({ metrics: m }) {
   const go = (query) => navigate(`/settings?${new URLSearchParams({ i: 'metrics', ...query })}`);
   return (
-    <section class="nx-block" aria-label="Data sources">
+    <section class="nx-block" aria-label="Databases">
       <div class="nx-head-row">
-        <h2 class="nx-h2">Data sources</h2>
-        <button class="btn" type="button" onClick={() => go({ source: 'new' })}><Icon name="plus" size={14} /> Add data source</button>
+        <h2 class="nx-h2">Databases</h2>
+        <span class="row gap-6">
+          {m.dataSources.length > 0 && <a class="btn ghost" href="#/databases">See their pages</a>}
+          <button class="btn" type="button" onClick={() => go({ source: 'new' })}><Icon name="plus" size={14} /> Add database</button>
+        </span>
       </div>
       <div class="card card-plain nx-tight nx-conn-list">
         {m.dataSources.map((ds) => {
-          const missing = ds.secret === 'missing';
-          const text = `${ds.platform}${ds.where ? ` · ${ds.where}` : ''}${missing ? ' · needs its key' : ''}`;
+          const missing = ds.secret === 'missing' || Boolean(TROUBLE[ds.state]);
+          const text = `${ds.platform} · ${ds.secret === 'missing' ? 'needs its key' : TROUBLE[ds.state] || ds.where}`;
           return (
             <button key={ds.id} type="button" class="nx-conn-row" onClick={() => go({ source: ds.id })} aria-label={`${ds.name}: ${text}. Manage`}>
               <BrandIcon name={ds.platformKey} title={ds.platform} />
               <span class="nx-ob"><b>{ds.name}</b><small class={missing ? 'bad' : 'muted'}><span class={`dot${missing ? '' : ' on'}`} /> {text}</small></span>
-              <span class="nx-conn-desc muted small">{ds.metrics ? `${ds.metrics} ${ds.metrics === 1 ? 'metric' : 'metrics'} read from it` : 'No metrics yet'}</span>
+              <span class="nx-conn-desc muted small">{ds.metrics ? `${ds.metrics} ${ds.metrics === 1 ? 'metric' : 'metrics'} read from it` : 'Size, limits and whether it answers'}</span>
               <span class="btn ghost" aria-hidden="true">Manage</span>
             </button>
           );
@@ -287,14 +292,14 @@ function DataSources({ metrics: m }) {
           <button type="button" class="nx-conn-row" onClick={() => go({ source: 'new' })} aria-label="Add your database">
             <span class="nx-hk"><Icon name="database" size={15} /></span>
             <span class="nx-ob"><b>Your database</b><small class="muted"><span class="dot" /> None added yet</small></span>
-            <span class="nx-conn-desc muted small">Supabase, Neon, Postgres, MySQL, PlanetScale, Turso, Cloudflare D1 or SQLite.</span>
+            <span class="nx-conn-desc muted small">Supabase, Upstash, Neon, Postgres, MySQL, PlanetScale, Turso or Cloudflare D1.</span>
             <span class="btn" aria-hidden="true">Connect</span>
           </button>
         )}
         <button type="button" class="nx-conn-row" onClick={() => go({})} aria-label={`Metrics: ${m.count}. Manage`}>
           <span class="nx-hk"><Icon name="trend" size={15} /></span>
           <span class="nx-ob"><b>Metrics</b><small class="muted"><span class={`dot${m.count ? ' on' : ''}`} /> {m.count ? `${m.count} ${m.count === 1 ? 'metric' : 'metrics'}` : 'None yet'}</small></span>
-          <span class="nx-conn-desc muted small">Daily numbers queried from your data sources, charted in each site’s Trends.</span>
+          <span class="nx-conn-desc muted small">Daily numbers queried from your databases, charted in each site’s Trends.</span>
           <span class={`btn${m.count ? ' ghost' : ''}`} aria-hidden="true">{m.count ? 'Manage' : 'Add'}</span>
         </button>
       </div>

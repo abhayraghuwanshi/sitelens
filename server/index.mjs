@@ -72,6 +72,7 @@ import { createPhoneNews, phoneNewsRoutes } from './phone-news.mjs';
 import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.mjs';
 import { createAnalyst, analystRoutes } from './claude-analyst.mjs';
 import { createCustomMetrics, customMetricRoutes } from './custom-metrics.mjs';
+import { createDatabases, databaseRoutes } from './databases.mjs';
 import { createConnect, githubAccessToken } from './connect.mjs';
 import { createSiteConfig, siteConfigRoutes, searchGroups } from './site-config.mjs';
 
@@ -181,7 +182,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     return value;
   }
   // From what's saved or already looked up, so the first screen never waits on GitHub.
-  function siteSections(site, products) {
+  function siteSections(site, products, saved) {
     const own = products.filter((p) => p.siteId === site.id);
     // Repos matched by their homepage are looked up behind the scenes, for the next load.
     if (!site.demo && !siteRepoCache.has(site.id)) siteRepoScope(site).catch(() => {});
@@ -189,6 +190,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       github: own.some((p) => p.repos?.length) || Boolean(siteRepoCache.get(site.id)?.value.repos.length),
       extensions: own.some((p) => p.extensionIds?.length),
       hosting: hosting.known(site),
+      databases: databases.known(site, saved),
     };
   }
   const github = createGitHubSync({ dbPath: join(store.dir, 'github.db'), getToken: githubToken, fetchImpl });
@@ -199,7 +201,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const vitals = createVitals({ dbPath: join(store.dir, 'vitals.db'), store, env, getToken: () => auth.token(), bigquery, fetchImpl });
   const siteConfig = createSiteConfig({ dir: join(store.dir, 'config'), cacheDb, repos: async (site) => (await siteRepoScope(site)).repos, getToken: githubToken, fetchImpl });
   const mentions = createMentions({ dbPath: join(store.dir, 'mentions.db'), store, env, siteConfig, fetchImpl });
-  const alerts = createAlerts({ store, engines, github, extensions, auth, listingProperty, appStore, mentions, siteConfig, plausible, posthog, cloudflare: cloudflareAnalytics, fetchImpl });
+  const alerts = createAlerts({ store, engines, github, extensions, auth, listingProperty, appStore, mentions, siteConfig, plausible, posthog, cloudflare: cloudflareAnalytics, databases: { check: () => databases.check() }, fetchImpl });
   annotations.registerSource('vercel', (q) => vercel.annotations(q));
   annotations.registerSource('fly', (q) => fly.annotations(q));
   annotations.registerSource('netlify', (q) => netlify.annotations(q));
@@ -230,6 +232,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   // Reddit posts planned by Claude, posted by you, measured in Reddit and GA4.
   const redditCycles = createRedditCycles({ dbPath: join(store.dir, 'reddit-cycles.db'), store, auth, mentions, posts, baseUrl: `http://127.0.0.1:${port}`, env, fetchImpl, mcpFetch: hosted ? (url, init) => selfFetch(handle, url, init) : fetchImpl });
   const customMetrics = createCustomMetrics({ store, siteConfig, env, fetchImpl, hosted });
+  const databases = createDatabases({ store, metrics: customMetrics, env, fetchImpl, hosted });
   const automaticJobs = createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly, plausible, netlify });
   const timelineJobs = createTimelineJobs({ store, github, metrics: customMetrics, automaticJobs, fetchImpl });
   const connect = createConnect({ store, env, fetchImpl, baseUrl: env.STUDIO_HOST ? `https://${env.STUDIO_HOST}` : `http://127.0.0.1:${port}` });
@@ -302,6 +305,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...pageJourneyRoutes({ journey: pageJourney, siteOr404 }),
     ...vercelRoutes({ vercel, store, siteOr404, auth }),
     ...hostingRoutes({ hosting, siteOr404 }),
+    ...databaseRoutes({ databases, siteOr404 }),
     ...appStoreRoutes({ appStore }),
     ...plausibleRoutes({ plausible, store, siteOr404, auth }),
     ...posthogRoutes({ posthog, store, siteOr404, auth }),
@@ -392,8 +396,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         hosted,
         name: (await store.get()).profileName || '',
         auth: await auth.status(),
-        // sections: what else a site has besides its pages (GitHub repos, a browser extension, a host).
-        sites: (await store.sites()).map((site) => ({ ...publicSite(site), sections: siteSections(site, saved.products || []) })),
+        // sections: what else a site has besides its pages (GitHub repos, a browser extension, a host, a database).
+        sites: (await store.sites()).map((site) => ({ ...publicSite(site), sections: siteSections(site, saved.products || [], saved) })),
         ranges: { ...engines.ranges, history: HISTORY_RANGES.map(({ key, label }) => ({ key, label })) },
         sources: {
           github: {
@@ -452,7 +456,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
           count: metricStatus.metrics.length,
           // Each saved database, as its own row on Connections.
           dataSources: metricStatus.dataSources.map((ds) => ({
-            id: ds.id, name: ds.name, where: ds.where, secret: ds.secret, platformKey: ds.platform,
+            id: ds.id, name: ds.name, where: ds.where, secret: ds.secret, platformKey: ds.platform, state: saved.databases?.[ds.id]?.state?.key || '',
             platform: metricStatus.platforms.find((p) => p.key === ds.platform)?.label || ds.kind,
             metrics: metricStatus.metrics.filter((m) => m.source.dataSource === ds.id
               || (ds.kind === 'd1' && m.source.type === 'd1' && m.source.databaseId === ds.config.databaseId)).length,
@@ -868,7 +872,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     return serveStatic(url.pathname, res);
   }
 
-  return { handle, store, auth, todos, engines, extensions, appStore, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, hosting, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs };
+  return { handle, store, auth, todos, engines, extensions, appStore, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, hosting, databases, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs };
 }
 
 // Calls handle() as if over HTTP and returns a fetch Response.
@@ -996,6 +1000,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   app.mentions.start();
   app.firebase.start();
   app.hosting.start();
+  app.databases.start();
   app.posts.start();
   app.bing.start();
   app.aiSearch.start();

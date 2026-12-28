@@ -132,6 +132,12 @@ const MARKS = {
       <path d="M7.5 17V7l9 8.2V7" fill="none" stroke="var(--brand-ink)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
     </>
   ),
+  upstash: (
+    <g fill="none" stroke="var(--brand-upstash)" stroke-width="2.6" stroke-linecap="round">
+      <path d="M5 18.5a6 6 0 0 0 8.5 0 6 6 0 0 0 0-8.5 3 3 0 0 0-4.2 0" />
+      <path d="M19 5.5a6 6 0 0 0-8.5 0" />
+    </g>
+  ),
   mysql: (
     <>
       <rect x="2" y="2" width="20" height="20" rx="5" fill="var(--brand-mysql)" />

@@ -22,6 +22,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
 import { KINDS, runD1, runOn, listTables, normalizeDataSource, publicDataSource, kindsForBrowser } from './data-sources.mjs';
+import { checkSupabaseToken, readUpstash } from './databases.mjs';
 
 const DAY = 86_400_000;
 const TTL = 15 * 60_000;
@@ -172,11 +173,11 @@ export function normalizeMetric(input = {}, siteIds = [], dataSourceIds = []) {
   if (!label) throw new EngineError('Give the metric a name, like “Daily pings”.', { kind: 'validation' });
   let source;
   if (input.source?.dataSource) {
-    if (!dataSourceIds.includes(input.source.dataSource)) throw new EngineError('Pick a data source, or add one first.', { kind: 'validation' });
+    if (!dataSourceIds.includes(input.source.dataSource)) throw new EngineError('Pick a database, or add one first.', { kind: 'validation' });
     source = { dataSource: input.source.dataSource };
   } else {
     const connector = CONNECTORS[input.source?.type];
-    if (!connector) throw new EngineError('Pick a data source, or add one first.', { kind: 'validation' });
+    if (!connector) throw new EngineError('Pick a database, or add one first.', { kind: 'validation' });
     source = { type: input.source.type };
     for (const f of connector.fields) {
       const value = text(input.source[f.key]).toLowerCase();
@@ -213,7 +214,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
       throw new EngineError(`No ${secret.label} yet.`, {
         status: 409,
         kind: 'needs-metric-token',
-        hint: `Add a Cloudflare D1 data source for this database in Account → Connections → Databases, or set ${secret.env} in .env and restart Kauzl.`,
+        hint: `Add this Cloudflare D1 database in Account → Connections → Databases, or set ${secret.env} in .env and restart Kauzl.`,
       });
     }
     return value;
@@ -287,8 +288,8 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
   async function saveDataSource(input) {
     const all = await dataSources();
     const previous = input.id ? all.find((d) => d.id === input.id) : null;
-    if (input.id && !previous) throw new EngineError('That data source is gone.', { status: 404, kind: 'notfound' });
-    const ds = normalizeDataSource(input, previous, { hosted });
+    if (input.id && !previous) throw new EngineError('That database is gone.', { status: 404, kind: 'notfound' });
+    const ds = normalizeDataSource(input, previous, { hosted, siteIds: (await store.sites()).map((x) => x.id) });
     ds.id = previous?.id || newId();
     // A D1 source left without a token takes the Cloudflare token saved before data sources existed.
     if (ds.kind === 'd1' && !ds.secret) {
@@ -296,7 +297,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
       if (old) ds.secret = old;
     }
     if (all.some((d) => d.id !== ds.id && d.name.toLowerCase() === ds.name.toLowerCase())) {
-      throw new EngineError(`Another data source is already called “${ds.name}”.`, { kind: 'validation' });
+      throw new EngineError(`Another database is already called “${ds.name}”.`, { kind: 'validation' });
     }
     await store.update((s) => {
       s.dataSources = [...(s.dataSources || [])];
@@ -311,10 +312,11 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
   async function removeDataSource(id) {
     const used = (await list()).filter((m) => m.source?.dataSource === id);
     if (used.length) {
-      throw new EngineError(`${used.length === 1 ? `“${used[0].label}” uses` : `${used.length} metrics use`} this data source. Remove or move ${used.length === 1 ? 'it' : 'them'} first.`, { status: 409, kind: 'validation' });
+      throw new EngineError(`${used.length === 1 ? `“${used[0].label}” uses` : `${used.length} metrics use`} this database. Remove or move ${used.length === 1 ? 'it' : 'them'} first.`, { status: 409, kind: 'validation' });
     }
     await store.update((s) => {
       s.dataSources = (s.dataSources || []).filter((d) => d.id !== id);
+      if (s.databases) delete s.databases[id];
     });
     cache.clear();
     return { ok: true };
@@ -324,19 +326,23 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
   async function testDataSource(input) {
     const previous = input.id ? (await dataSources()).find((d) => d.id === input.id) : null;
     const ds = normalizeDataSource(input, previous, { hosted });
-    return { ok: true, tables: await listTables(ds, runOpts) };
+    // No SQL (Upstash): one reading says whether the address and token work.
+    if (KINDS[ds.kind].sql === false) return { ok: true, tables: null, keys: (await readUpstash(ds, runOpts)).values.keys ?? null };
+    const tables = await listTables(ds, runOpts);
+    if (ds.platform === 'supabase' && ds.account) await checkSupabaseToken(ds, runOpts);
+    return { ok: true, tables };
   }
 
   async function tables(id) {
     const ds = (await dataSources()).find((d) => d.id === id);
-    if (!ds) throw new EngineError('That data source is gone.', { status: 404, kind: 'notfound' });
+    if (!ds) throw new EngineError('That database is gone.', { status: 404, kind: 'notfound' });
     return { tables: await cache.wrap(`tables:${id}`, TTL, false, () => listTables(ds, runOpts)) };
   }
 
   // ----- metrics -----
 
   async function save(input) {
-    const metric = normalizeMetric(input, (await store.sites()).map((x) => x.id), (await dataSources()).map((d) => d.id));
+    const metric = normalizeMetric(input, (await store.sites()).map((x) => x.id), (await dataSources()).filter((d) => KINDS[d.kind]?.sql !== false).map((d) => d.id));
     await readOnly(metric.id);
     await store.update((s) => {
       s.metrics = [...(s.metrics || [])];
@@ -361,7 +367,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
   async function query(metric, from, to) {
     if (metric.source.dataSource) {
       const ds = (await dataSources()).find((d) => d.id === metric.source.dataSource);
-      if (!ds) throw new EngineError('This metric’s data source was removed.', { status: 409, kind: 'metric-source', hint: 'Edit the metric and pick another one.' });
+      if (!ds) throw new EngineError('This metric’s database was removed.', { status: 409, kind: 'metric-source', hint: 'Edit the metric and pick another one.' });
       const bound = bindWindow(metric.sql, { from, to }, KINDS[ds.kind].marker);
       return runOn(ds, bound.sql, bound.params, runOpts);
     }
@@ -384,7 +390,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
 
   // An unsaved definition, for the editor's Test button: the series plus a few raw rows.
   async function preview(input, rangeKey = '28d') {
-    const metric = normalizeMetric({ ...input, id: 'preview0' }, (await store.sites()).map((x) => x.id), (await dataSources()).map((d) => d.id));
+    const metric = normalizeMetric({ ...input, id: 'preview0' }, (await store.sites()).map((x) => x.id), (await dataSources()).filter((d) => KINDS[d.kind]?.sql !== false).map((d) => d.id));
     const range = metricRange(rangeKey, now());
     const raw = await query(metric, range.prevStart, range.end);
     const rows = normalizeRows(raw);

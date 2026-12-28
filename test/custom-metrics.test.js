@@ -148,8 +148,8 @@ test('validation, preview and removal', async () => {
     const def = (extra) => definition({ source: { dataSource: ds.id }, ...extra });
     await assert.rejects(metrics.save(def({ siteId: 'nope' })), /Pick the site/);
     await assert.rejects(metrics.save(def({ sql: 'DROP TABLE pings' })), /Only SELECT/);
-    await assert.rejects(metrics.save(def({ source: { dataSource: 'zzzzzzzz' } })), /Pick a data source/);
-    await assert.rejects(metrics.save(def({ source: { type: 'mongo' } })), /Pick a data source/);
+    await assert.rejects(metrics.save(def({ source: { dataSource: 'zzzzzzzz' } })), /Pick a database/);
+    await assert.rejects(metrics.save(def({ source: { type: 'mongo' } })), /Pick a database/);
 
     const p = await metrics.preview(def(), '7d');
     assert.equal(p.total, 5);
@@ -161,7 +161,7 @@ test('validation, preview and removal', async () => {
     assert.equal(status.dataSources[0].name, 'Pings');
     assert.ok(status.platforms.some((x) => x.key === 'supabase'));
     assert.equal(status.metrics[0].summary, 'latest');
-    await assert.rejects(metrics.removeDataSource(ds.id), /uses this data source/);
+    await assert.rejects(metrics.removeDataSource(ds.id), /uses this database/);
     await metrics.remove(saved.id);
     assert.equal((await metrics.list()).length, 0);
     await metrics.removeDataSource(ds.id);

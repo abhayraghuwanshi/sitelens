@@ -17,6 +17,7 @@ import { useUnreadAlerts } from '../pages/Alerts.jsx';
 import { AlertSettings } from './Alerts.jsx';
 import { GitHub } from '../pages/GitHub.jsx';
 import { Hosting } from './Hosting.jsx';
+import { Databases } from './Databases.jsx';
 import { SectionGoals } from './SectionGoals.jsx';
 import { Posts } from '../pages/Posts.jsx';
 import { Mentions } from '../pages/Mentions.jsx';
@@ -41,7 +42,7 @@ import './next.css';
 // becomes a top bar (scope, jump, account) and a tab bar (Timeline, Inbox, Pages,
 // Search, More); the scope list, More and the account menu open as sheets.
 // Routes are in nav.js; older links still land in the right place.
-const WIDE = { outcomes: Outcomes, extensions: Extensions, github: GitHub, hosting: Hosting, posts: Posts, mentions: Mentions };
+const WIDE = { outcomes: Outcomes, extensions: Extensions, github: GitHub, hosting: Hosting, databases: Databases, posts: Posts, mentions: Mentions };
 const MORE_KEYS = new Set([...MORE_VIEWS.map((v) => v.key), 'live', 'raw', 'account']);
 
 export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
@@ -151,10 +152,10 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   else if (view === 'health') body = <Page title="Site health"><Health sites={sites} params={route.params} /></Page>;
   else if (WIDE[view]) {
     const View = WIDE[view];
-    const wideRange = ['github', 'extensions', 'hosting'].includes(view) && state.ranges.history.some((r) => r.key === siteRange) ? siteRange : '28d';
+    const wideRange = ['github', 'extensions', 'hosting', 'databases'].includes(view) && state.ranges.history.some((r) => r.key === siteRange) ? siteRange : '28d';
     // One item's page goes back to the list it's in.
     const itemOpen = Boolean(route.params.get('repo') || route.params.get('item'));
-    const toList = itemOpen && { href: `#/${site ? `site/${site.id}/` : ''}${view}`, label: { github: 'All repos', hosting: 'All hosting' }[view] || 'All stores' };
+    const toList = itemOpen && { href: `#/${site ? `site/${site.id}/` : ''}${view}`, label: { github: 'All repos', hosting: 'All hosting', databases: 'All databases' }[view] || 'All stores' };
     const props = { id: route.parts[1], params: route.params, onChange: () => {}, sync: state.sources?.github, onSynced: () => {} };
     if (site?.shared) body = <ErrorState error={{ message: `Only ${site.shared.by}, who shared ${site.label}, can see this.` }} />;
     else if (site) {
@@ -172,7 +173,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         </Page>
       );
     } else body = <Page title={VIEWS.find((v) => v.key === view)?.label || view[0].toUpperCase() + view.slice(1)} back={toList || backFrom({ href: '#/', label: 'Home' })}
-      time={view === 'github' || view === 'hosting' || (view === 'extensions' && !route.params.has('add')) ? <Segmented label="Date range" value={wideRange} options={state.ranges.history} onChange={setSiteRange} /> : null}><View {...props} range={route.params.get('range') || wideRange} /></Page>;
+      time={['github', 'hosting', 'databases'].includes(view) || (view === 'extensions' && !route.params.has('add')) ? <Segmented label="Date range" value={wideRange} options={state.ranges.history} onChange={setSiteRange} /> : null}><View {...props} range={route.params.get('range') || wideRange} /></Page>;
   } else body = <ErrorState error={{ message: 'There’s nothing at this address.' }} />;
 
   // Inside an existing site's settings: its config file (goals, funnels, search, alerts).

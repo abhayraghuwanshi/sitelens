@@ -190,7 +190,7 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
       const url = 'https://vercel.com/dashboard/usage';
       const c = await attempt(() => vercel.charges(host.id, range.key));
       if (c instanceof Error) return none(`Vercel didn’t share this project’s charges: ${c.message}`, url);
-      if (!c.any) return none('Vercel has no charges for this period. Free plans have none.', url);
+      if (!c.any) return none('Vercel has no charges on record for this period. That’s usual on its free plan.', url);
       if (!c.tagged) return none('Vercel’s charges don’t say which project they’re for.', url);
       return { amount: c.amount, currency: c.currency, kind: 'charged', parts: c.parts, days: range.dates.map((d) => c.days.get(d) || 0), note: 'The cost is what Vercel charged for this project. A plan’s own fee may not be in it.', url };
     }

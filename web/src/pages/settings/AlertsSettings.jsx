@@ -13,6 +13,7 @@ const FIELDS = {
   multiple: { label: 'Usual pace ×', unit: '' },
   minNew: { label: 'New ≥', unit: '' },
   minPoints: { label: 'Points ≥', unit: '' },
+  full: { label: 'Warn at', unit: '%', scale: 100 },
 };
 
 const LABELS = {
@@ -24,6 +25,7 @@ const LABELS = {
   stars: 'GitHub stars spike',
   issues: 'New GitHub issues',
   mentions: 'New mentions (HN, Reddit, Product Hunt)',
+  databases: 'Databases nearly full, paused or not answering',
   goals: 'Goals marked to alert, per site in each site’s settings',
 };
 

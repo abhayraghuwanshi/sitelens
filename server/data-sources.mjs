@@ -10,6 +10,11 @@
 //  - turso: libSQL over HTTP (POST /v2/pipeline), no driver needed.
 //  - d1: Cloudflare's REST query endpoint.
 //  - sqlite: a local file through node:sqlite, opened read-only. Desktop only.
+//  - upstash: Redis over HTTP. It has no SQL, so metrics can't read it; only its
+//    own page (databases.mjs) does.
+//
+// Some platforms take a second, optional key for what a database can't say about
+// itself, like the plan's limits (`account`). It's kept beside the first one.
 //
 // Hosted, a database host must resolve to a public address (as fetches do, see
 // net-guard.mjs); the driver then connects to that checked address, with the
@@ -221,6 +226,15 @@ export const KINDS = {
   },
 };
 
+KINDS.upstash = {
+  label: 'Upstash Redis',
+  sql: false,
+  marker: () => '?',
+  secret: { label: 'REST token', placeholder: 'The read-only one is enough', help: 'The read-only token is best.' },
+  fields: [{ key: 'url', label: 'REST URL', placeholder: 'https://your-db.upstash.io', pattern: /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.upstash\.io\/?$/i, hint: 'https://….upstash.io, called KV_REST_API_URL or UPSTASH_REDIS_REST_URL in your project.' }],
+  where: (ds) => new URL(ds.config.url).hostname,
+};
+
 function SQLITE_TABLES(extra = '') {
   return `SELECT m.name AS "table", p.name AS "column", p.type AS "type"
     FROM sqlite_master m JOIN pragma_table_info(m.name) p
@@ -271,16 +285,22 @@ export async function runD1({ accountId, databaseId, secret, sql, params, fetchI
   return result?.results || [];
 }
 
-// ---------- platforms: what the "Add data source" picker shows ----------
+// ---------- platforms: what the "Add a database" picker shows ----------
 
 export const PLATFORMS = [
-  { key: 'supabase', note: 'Postgres, hosted', kind: 'postgres', label: 'Supabase', help: 'Project → Connect → Session pooler → URI. Swap in your database password.' },
-  { key: 'neon', note: 'Serverless Postgres', kind: 'postgres', label: 'Neon', help: 'Project dashboard → Connect → connection string.' },
+  { key: 'supabase', limitHint: 'Supabase’s free plan allows 500 MB.', note: 'Postgres, hosted', kind: 'postgres', label: 'Supabase', help: 'Project → Connect → Session pooler → URI. Swap in your database password.',
+    account: { title: 'Supabase access token', adds: 'Adds data sent out, active users, requests, invoices, and whether the project is paused.', fields: [],
+      secret: { label: 'Access token', placeholder: 'sbp_…', help: 'supabase.com/dashboard/account/tokens. Reading is enough: projects, organization, usage and billing.' } } },
+  { key: 'upstash', limitHint: 'Upstash’s free plan allows 250 MB.', note: 'Redis, hosted', kind: 'upstash', label: 'Upstash', help: 'console.upstash.com → your database → REST API: the URL and the read-only token.',
+    account: { title: 'Upstash account key', adds: 'Adds the commands used this month and your plan’s limits. Upstash doesn’t offer it for accounts made through Vercel or Fly.io.',
+      fields: [{ key: 'email', label: 'Upstash email', placeholder: 'you@example.com', pattern: /^[^\s:@]+@[^\s:@]+\.[^\s:@]+$/, hint: 'the address you sign in to Upstash with.' }],
+      secret: { label: 'API key', placeholder: 'Read-only', help: 'Account → Developer API → Create API key, and pick Read Only.' } } },
+  { key: 'neon', limitHint: 'Neon’s free plan allows 1 GB (1024) a project.', note: 'Serverless Postgres', kind: 'postgres', label: 'Neon', help: 'Project dashboard → Connect → connection string.' },
   { key: 'postgres', note: 'Railway, Render, RDS…', kind: 'postgres', label: 'PostgreSQL', help: 'Railway, Render, RDS, Fly or your own server: the postgresql:// URL.' },
   { key: 'mysql', note: 'Railway, RDS…', kind: 'mysql', label: 'MySQL', help: 'Railway, RDS, DigitalOcean or your own server: the mysql:// URL.' },
   { key: 'planetscale', note: 'MySQL, hosted', kind: 'mysql', label: 'PlanetScale', help: 'Database → Connect → General → the mysql:// URL. Add ?sslmode=verify-full.' },
   { key: 'turso', note: 'SQLite at the edge', kind: 'turso', label: 'Turso', help: '`turso db show <db> --url`, and a read-only token from `turso db tokens create <db> --read-only`.' },
-  { key: 'd1', note: 'SQLite on Cloudflare', kind: 'd1', label: 'Cloudflare D1', help: 'A token from dash.cloudflare.com/profile/api-tokens with Account → D1 → Read.' },
+  { key: 'd1', limitHint: 'Cloudflare’s free plan allows 500 MB a database.', note: 'SQLite on Cloudflare', kind: 'd1', label: 'Cloudflare D1', help: 'A token from dash.cloudflare.com/profile/api-tokens with Account → D1 → Read.' },
   { key: 'sqlite', note: 'A file on this computer', kind: 'sqlite', label: 'SQLite file', help: 'A database file on this computer, opened read-only.' },
 ];
 
@@ -288,7 +308,7 @@ export const PLATFORMS = [
 
 // A saved source from the form. `previous` keeps its secret when the form
 // leaves the secret blank (the browser never sees it).
-export function normalizeDataSource(input = {}, previous = null, { hosted = false } = {}) {
+export function normalizeDataSource(input = {}, previous = null, { hosted = false, siteIds = [] } = {}) {
   const platform = PLATFORMS.find((p) => p.key === input.platform) || PLATFORMS.find((p) => p.kind === input.kind);
   if (!platform) throw new EngineError('Pick a platform.', { kind: 'validation' });
   const kind = KINDS[platform.kind];
@@ -303,8 +323,33 @@ export function normalizeDataSource(input = {}, previous = null, { hosted = fals
   const secret = text(input.secret, 2000) || (previous?.kind === platform.kind ? previous.secret || '' : '');
   if (kind.secret && !secret && !kind.secret.optionalEnv) throw new EngineError(`Add the ${kind.secret.label.toLowerCase()}.`, { kind: 'validation' });
   const ds = { id: previous?.id || input.id, kind: platform.kind, platform: platform.key, name, config, ...(secret ? { secret } : {}) };
+  const account = normalizeAccount(platform, input.account, previous?.platform === platform.key ? previous.account : null);
+  if (account) ds.account = account;
+  // The sites that use it, and how big it may get. A form that doesn't send them keeps what's saved.
+  const used = Array.isArray(input.siteIds) ? input.siteIds.map(String) : previous?.siteIds || [];
+  const sites = [...new Set(used)].filter((id) => siteIds.includes(id));
+  if (sites.length) ds.siteIds = sites;
+  const limit = input.limitMb === undefined ? previous?.limitMb : input.limitMb;
+  if (limit !== undefined && limit !== null && limit !== '') {
+    const mb = Number(limit);
+    if (!Number.isFinite(mb) || mb <= 0 || mb > 1e9) throw new EngineError('The size limit is a number of megabytes, like 500.', { kind: 'validation' });
+    ds.limitMb = mb;
+  }
   kind.check?.(ds);
   return ds;
+}
+
+// The optional second key. Left blank it keeps the saved one; `remove` takes it out.
+function normalizeAccount(platform, input, previous) {
+  const spec = platform.account;
+  if (!spec || input?.remove) return null;
+  const secret = text(input?.secret, 2000) || previous?.secret || '';
+  const config = Object.fromEntries(spec.fields.map((f) => [f.key, text(input?.config?.[f.key], 200) || previous?.config?.[f.key] || '']));
+  const given = Boolean(secret) || Object.values(config).some(Boolean);
+  if (!given) return null;
+  if (!secret) throw new EngineError(`Add the ${spec.title} too, or leave that part empty.`, { kind: 'validation' });
+  for (const f of spec.fields) if (!f.pattern.test(config[f.key])) throw new EngineError(`${f.label} doesn’t look right: ${f.hint}`, { kind: 'validation' });
+  return { config, secret };
 }
 
 // What the browser may see about a source.
@@ -319,6 +364,9 @@ export function publicDataSource(ds, env = {}) {
     name: ds.name,
     config: ds.config,
     where: at,
+    siteIds: ds.siteIds || [],
+    limitMb: ds.limitMb ?? null,
+    account: ds.account ? { saved: true, config: ds.account.config } : { saved: false, config: {} },
     secret: !kind.secret ? 'none' : ds.secret ? 'saved' : kind.secret.optionalEnv && env[kind.secret.optionalEnv] ? 'env' : 'missing',
   };
 }
@@ -327,18 +375,21 @@ export function kindsForBrowser({ hosted = false } = {}) {
   return {
     kinds: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, {
       label: v.label,
+      sql: v.sql !== false,
       secret: v.secret ? { label: v.secret.label, placeholder: v.secret.placeholder, help: v.secret.help || '' } : null,
       fields: v.fields.map(({ key, label, placeholder, hint }) => ({ key, label, placeholder, hint })),
       placeholders: v.marker(1) === '$1' ? 'postgres' : 'sqlite',
     }])),
-    platforms: PLATFORMS.filter((p) => !(hosted && KINDS[p.kind].desktopOnly)),
+    platforms: PLATFORMS.filter((p) => !(hosted && KINDS[p.kind].desktopOnly)).map(({ account, ...p }) => ({
+      ...p, account: account ? { ...account, fields: account.fields.map(({ pattern, ...f }) => f) } : null })),
   };
 }
 
 // Runs one statement against a source. The caller has already bound the window.
 export async function runOn(ds, sql, params, { hosted = false, fetchImpl = fetch, env = {} } = {}) {
   const kind = KINDS[ds.kind];
-  if (!kind) throw fail('Unknown data source kind.');
+  if (!kind) throw fail('Unknown kind of database.');
+  if (!kind.run) throw fail(`${kind.label} has no tables to query.`, 'metric-query');
   if (kind.desktopOnly && hosted) throw fail(`${kind.label} works in the desktop app only.`);
   const secret = ds.secret || (kind.secret?.optionalEnv ? env[kind.secret.optionalEnv] : '') || '';
   if (kind.secret && !secret) throw new EngineError(`${ds.name} has no ${kind.secret.label.toLowerCase()} yet.`, { status: 409, kind: 'needs-metric-token', hint: 'Open it under Databases and add one.' });

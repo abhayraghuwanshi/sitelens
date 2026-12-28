@@ -91,7 +91,15 @@ export function createFly({ store, env = process.env, cacheDb = null, fetchImpl 
       throw new EngineError(`Couldn’t reach Fly metrics: ${err.message}`, { status: 502, kind: 'fly' });
     }
     const data = await res.json().catch(() => ({}));
-    if (res.status === 401 || res.status === 403) throw authError(data.error || `metrics returned ${res.status}`);
+    // A token can be good for apps and still not for metrics.
+    if (res.status === 403) {
+      throw new EngineError('This Fly token can’t read metrics, so traffic, memory and disk are missing. A read-only token for your organization can: save one in Account → Connections → Fly.io.', {
+        status: 502,
+        kind: 'fly-auth',
+        hint: `Make one with \`fly tokens create readonly ${org}\`.`,
+      });
+    }
+    if (res.status === 401) throw authError(data.error || 'metrics returned 401');
     if (!res.ok || data.status !== 'success') throw new EngineError(`Fly metrics: ${data.error || `returned ${res.status}`}`, { status: 502, kind: 'fly' });
     return data.data;
   }

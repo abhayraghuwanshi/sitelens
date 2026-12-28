@@ -195,7 +195,9 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     const ctx = await context();
     const range = historyRange(rangeKey, now());
     const all = await cache.wrap(`charges:${ctx.teamId}:${range.key}:${range.end}`, 60 * 60_000, fresh, async () =>
-      (await call('/v1/billing/charges', { ...ctx, lines: true, query: { from: `${range.start}T00:00:00.000Z`, to: new Date(now()).toISOString() } }))
+      (await call('/v1/billing/charges', { ...ctx, lines: true, query: { from: `${range.start}T00:00:00.000Z`, to: new Date(now()).toISOString() } })
+        // How Vercel says a team has no charges on record.
+        .catch((err) => { if (/costs not found/i.test(err.message)) return []; throw err; }))
         .map((c) => ({ project: chargedProject(c.Tags), date: String(c.ChargePeriodStart || '').slice(0, 10), service: String(c.ServiceName || 'Other'), amount: Number(c.BilledCost) || 0, currency: c.BillingCurrency || 'USD' })));
     const own = all.filter((c) => c.project === projectId);
     const sumBy = (key) => own.reduce((m, c) => m.set(c[key], (m.get(c[key]) || 0) + c.amount), new Map());

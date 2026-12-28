@@ -28,6 +28,8 @@ export const DEFAULT_RULES = Object.freeze({
   stars: { enabled: true, minGain: 3, multiple: 3 },
   issues: { enabled: true, minNew: 1 },
   mentions: { enabled: true, minPoints: 0 },
+  // `full`: how much of a limit is used before it's worth a warning.
+  databases: { enabled: true, full: 0.8 },
   // Thresholds live on each goal in the site's .sitelens.yml.
   goals: { enabled: true },
 });
@@ -51,6 +53,7 @@ export const RULE_LABELS = {
   issues: 'New GitHub issues',
   mentions: 'New mentions (HN, Reddit, Product Hunt)',
   goals: 'Goals marked alert: in .sitelens.yml',
+  databases: 'Databases nearly full, paused or not answering',
 };
 
 /* ---------- Pure helpers (unit-tested) ---------- */
@@ -264,6 +267,7 @@ export function createAlerts({
   posthog = null,
   cloudflare = null,
   cloudflareAnalytics = null,
+  databases = null,
   fetchImpl = fetch,
   now = () => Date.now(),
   notify = null,
@@ -621,6 +625,33 @@ export function createAlerts({
     return out;
   }
 
+  // A database close to a limit, or one that stopped answering. A limit warns once at the
+  // rule's share and once when it's reached, each month; trouble once each time it starts.
+  async function checkDatabases(cfg, t) {
+    const out = { alerts: [], errors: [] };
+    const rule = cfg.rules.databases;
+    if (!databases || !rule.enabled) return out;
+    for (const db of await databases.check()) {
+      const base = { rule: 'databases', direction: 'down', subject: { type: 'database', id: db.id, label: db.name }, siteId: db.siteId, link: `#/databases?item=${db.id}` };
+      const { key: state, since, times = 1, message } = db.state;
+      // One missed answer can be a blip, and one that never worked is still being set up.
+      const trouble = { paused: 'is paused', spent: 'has used up its commands', ...(db.seen && times > 1 ? { down: 'isn’t answering', locked: 'won’t let Kauzl in' } : {}) }[state];
+      if (trouble) out.alerts.push(alert(t, { ...base, key: `db:${db.id}:${state}:${since}`, title: `${db.name} ${trouble}`, detail: message || `${db.platform} stopped answering.`, value: null, baseline: null, change: null }));
+      for (const u of db.use) {
+        const share = u.value / u.of;
+        if (share < rule.full) continue;
+        const reached = share >= 1;
+        const show = (v) => (u.unit === 'bytes' ? sizeText(v) : num(v));
+        out.alerts.push(alert(t, { ...base, direction: 'up',
+          key: `db:${db.id}:${u.key}:${reached ? 'full' : 'near'}:${localDay(t).slice(0, 7)}`,
+          title: `${db.name}: ${u.label.toLowerCase()} ${reached ? 'limit reached' : `${Math.floor(share * 100)}% used`}`,
+          detail: `${show(u.value)} of ${show(u.of)} on ${db.platform}.`,
+          value: u.value, baseline: u.of, change: null }));
+      }
+    }
+    return out;
+  }
+
   /* --- orchestration --- */
 
   async function run({ daily = false, digest = false, deliverNew = true } = {}) {
@@ -647,6 +678,7 @@ export function createAlerts({
       const gh = await capture('GitHub', () => checkGitHub(cfg, t, state));
       const ext = await capture('Extensions', () => checkExtensions(cfg, t, { daily }));
       const talk = await capture('Mentions', () => checkMentions(cfg, t, state));
+      await capture('Databases', () => checkDatabases(cfg, t));
       const sites = daily ? await capture('Sites', () => checkSites(cfg, t, day)) : null;
 
       let fresh = [];
@@ -801,6 +833,8 @@ export function createAlerts({
   };
 }
 
+const sizeText = (bytes) => (bytes >= 1024 ** 3 ? `${Number((bytes / 1024 ** 3).toFixed(1))} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
+
 function change(series) {
   const avg = mean(series.slice(-8, -1));
   return avg ? (series.at(-1) - avg) / avg : null;
@@ -817,7 +851,7 @@ export function tagSites(alerts, products) {
   }
   return alerts.map((a) => {
     const sub = a.subject || {};
-    const site = sub.type === 'site' ? sub.id : owner.get(`${sub.type}:${sub.type === 'repo' ? String(sub.id).toLowerCase() : sub.id}`) || '';
+    const site = sub.type === 'site' ? sub.id : owner.get(`${sub.type}:${sub.type === 'repo' ? String(sub.id).toLowerCase() : sub.id}`) || a.siteId || '';
     return { ...a, site };
   });
 }

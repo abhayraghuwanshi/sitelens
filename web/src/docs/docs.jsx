@@ -120,19 +120,21 @@ export const DOCS = [
   },
   {
     key: 'metrics', group: 'Your numbers', icon: 'database', title: 'Your own database',
-    intro: 'Put any number you store, like sign-ups or orders, on the calendar.',
+    intro: 'See how full each database is, get warned before it runs out, and put any number you store on the calendar.',
     steps: [
       { title: 'Make a read-only user', body: 'Kauzl only needs to read. A separate user means you can cancel it later.' },
       { title: 'Copy the connection details', body: 'Where to find them for each database is listed below.' },
-      { title: 'Add it in Kauzl', body: 'Then write a query that gives one number per day.' },
+      { title: 'Add it in Kauzl', body: 'Tick the sites that use it. Each one gets a Databases page. To chart a number, write a query that gives one per day.' },
     ],
     notes: [
-      { title: 'Supabase', text: 'Project → Connect → Session pooler → URI. Put your database password in it.' },
+      { title: 'Supabase', text: 'Project → Connect → Session pooler → URI. Put your database password in it. An access token is optional: it adds data sent out, requests, invoices, and whether the project is paused.' },
+      { title: 'Upstash', text: 'Your database → REST API: the URL and the read-only token. An account key is optional: it adds commands used this month and your plan’s limits. Upstash doesn’t offer one for accounts made through Vercel or Fly.io.' },
       { title: 'Neon', text: 'Project dashboard → Connect → connection string.' },
       { title: 'PlanetScale', text: 'Database → Connect → General → the mysql:// address.' },
       { title: 'Turso', text: <>Run <code>turso db show &lt;db&gt; --url</code> for the address and <code>turso db tokens create &lt;db&gt; --read-only</code> for the token.</> },
       { title: 'Cloudflare D1', text: 'An API token with Account → D1 → Read, plus your account ID and database ID.' },
       { title: 'Railway, Render, RDS or your own server', text: 'The postgresql:// or mysql:// address from its dashboard.' },
+      { title: 'When does it warn me?', text: 'At 80% of a limit, again when the limit is reached, and when a database is paused or stops answering. You can change this in the alert settings.' },
     ],
   },
   {

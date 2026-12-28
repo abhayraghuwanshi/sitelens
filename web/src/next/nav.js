@@ -10,7 +10,7 @@ export const VIEWS = [
   // 'story' is All sites' home: the start page (Sites.jsx). A site's home is its Timeline (Story was removed 2026-11-20).
   { key: 'story', label: 'Home', icon: 'grid', allOnly: true },
   { key: 'timeline', label: 'Trends', icon: 'calendar' },
-  { key: 'jobs', label: 'Jobs', icon: 'database' },
+  { key: 'jobs', label: 'Jobs', icon: 'refresh' },
   { key: 'inbox', label: 'Inbox', icon: 'inbox' },
   { key: 'pages', label: 'Pages', icon: 'pages', report: true },
   { key: 'search', label: 'Search', icon: 'search', report: true },
@@ -18,10 +18,11 @@ export const VIEWS = [
   { key: 'journeys', label: 'Journeys', icon: 'route', report: true, warehouse: true },
   { key: 'goals', label: 'Goals', icon: 'target', report: true },
   { key: 'diagnose', label: 'Page checks', icon: 'terminal', report: true },
-  // Only on a site that has one: its repos, its app or extension, its host.
+  // Only on a site that has one: its repos, its app or extension, its host, its database.
   { key: 'github', label: 'GitHub', icon: 'github', section: true },
   { key: 'extensions', label: 'Stores', icon: 'puzzle', section: true },
   { key: 'hosting', label: 'Hosting', icon: 'cloud', section: true },
+  { key: 'databases', label: 'Databases', icon: 'database', section: true },
 ];
 
 // Each report's question and its tabs. Components are attached in Section.jsx.
@@ -88,7 +89,7 @@ export function resolve(parts, params) {
   }
   if (!section) return { scope: 'all', view: 'story', tab: '' };
   // One site's repos or extension are a section of that site.
-  if (['github', 'extensions', 'hosting'].includes(section) && params.get('site')) return { scope: params.get('site'), view: section, tab: '' };
+  if (['github', 'extensions', 'hosting', 'databases'].includes(section) && params.get('site')) return { scope: params.get('site'), view: section, tab: '' };
   if (section === 'calendar') return { scope: params.get('site') || 'all', view: 'timeline', tab: '' };
   if (section === 'todos') return { scope: 'all', view: 'inbox', tab: 'todos' };
   if (section === 'alerts') return { scope: 'all', view: params.get('view') === 'settings' ? 'alert-settings' : 'inbox', tab: 'alerts' };
@@ -117,9 +118,10 @@ export function viewsFor(site) {
 // Phone: the bar at the bottom, then More for the rest. Home is every site's, so it's there inside a site too.
 export const PHONE_TABS = ['story', 'timeline', 'inbox'];
 export const MORE_VIEWS = [
-  { key: 'jobs', icon: 'database', label: 'Jobs', fact: 'Fetch data for Trends' },
+  { key: 'jobs', icon: 'refresh', label: 'Jobs', fact: 'Fetch data for Trends' },
   { key: 'journeys', icon: 'route', label: 'Journeys', fact: 'What people do once here', warehouse: true },
   { key: 'github', icon: 'github', label: 'GitHub', fact: 'Stars, traffic, issues and pull requests', section: true },
   { key: 'extensions', icon: 'puzzle', label: 'Stores', fact: 'Downloads, users and rating', section: true },
   { key: 'hosting', icon: 'cloud', label: 'Hosting', fact: 'Deploys and what your host counted', section: true },
+  { key: 'databases', icon: 'database', label: 'Databases', fact: 'How full they are, and if they answer', section: true },
 ];

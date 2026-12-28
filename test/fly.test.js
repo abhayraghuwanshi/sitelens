@@ -138,3 +138,13 @@ test('usage: a reading a day, kept after Fly forgets it, and the fuller reading 
   assert.ok(asked.filter((q) => q.has('step')).every((q) => Number(q.get('end')) % 86_400 === 0));
   await rm(dir, { recursive: true, force: true });
 });
+
+test('a token that can’t read metrics is explained, not called rejected', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'studio-fly-'));
+  const fake = fakeFly();
+  const fly = createFly({
+    store: createStore(dir), env: { FLY_API_TOKEN: 'good' }, now: () => NOW,
+    fetchImpl: async (url, init) => (String(url).includes('/prometheus/') ? new Response('', { status: 403 }) : fake.fetchImpl(url, init)),
+  });
+  await assert.rejects(fly.traffic('shop-web', 'personal'), (err) => /can’t read metrics/.test(err.message) && /readonly personal/.test(err.hint));
+});

@@ -38,9 +38,9 @@ const blankMetric = (sites, sources, kinds) => ({
   source: { dataSource: sources[0]?.id || '' }, sql: exampleFor(kinds, sources[0]),
 });
 
-// Account → Connections → Databases. One list (data sources, then metrics) with
+// Account → Connections → Databases. One list (databases, then metrics) with
 // both Add buttons on top, or one form on its own: a form never sits under the list.
-export function CustomMetricsSettings({ sites, params }) {
+export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   const status = useAsync(() => api.get('/metrics'), []);
   const [view, setView] = useState(null); // { form: 'source' | 'metric', initial }
   const [error, setError] = useState('');
@@ -48,6 +48,8 @@ export function CustomMetricsSettings({ sites, params }) {
   if (status.error) return <ErrorState error={status.error} onRetry={status.reload} />;
   if (!status.data) return <Loading height={320} />;
   const { kinds, platforms, dataSources, metrics } = status.data;
+  // Metrics are SQL, so Upstash isn't one to read them from.
+  const readable = dataSources.filter((d) => kinds[d.kind].sql);
 
   // Links from the Timeline: ?edit=new|<metric id>&site=<id>&timeline=1|jobs.
   const edit = params.get('edit');
@@ -55,9 +57,10 @@ export function CustomMetricsSettings({ sites, params }) {
   const returnToJobs = params.get('timeline') === 'jobs' && Boolean(requestedSite);
   const fromTimeline = params.get('timeline') === '1' && Boolean(requestedSite);
   const fromLink = edit === 'new' && real.length
-    ? (dataSources.length ? { form: 'metric', initial: blankMetric(requestedSite ? [requestedSite] : real, dataSources, kinds) } : { form: 'source', initial: null, then: 'metric' })
+    ? (readable.length ? { form: 'metric', initial: blankMetric(requestedSite ? [requestedSite] : real, readable, kinds) } : { form: 'source', initial: null, then: 'metric' })
     : metrics.find((m) => m.id === edit && m.from !== 'file') ? { form: 'metric', initial: metrics.find((m) => m.id === edit) } : null;
   const sourceParam = params.get('source');
+  // ?to=page comes from the Databases page and goes back to it.
   // ?platform=d1&accountId=…&databaseId=… fills the new form (a D1 database a .sitelens.yml names).
   const preset = params.get('platform') ? { platform: params.get('platform'), config: { accountId: params.get('accountId') || '', databaseId: params.get('databaseId') || '' } } : null;
   const sourceLink = sourceParam === 'new' ? { form: 'source', initial: null, preset, back: true }
@@ -69,30 +72,36 @@ export function CustomMetricsSettings({ sites, params }) {
     if (id) query.set('f', `metric:${id}`);
     location.hash = `/site/${encodeURIComponent(siteId)}/timeline?${query}`;
   };
+  const pageOf = (id) => { location.hash = id ? `#/databases?item=${encodeURIComponent(id)}` : '#/databases'; };
   const toList = () => { setView(false); setError(''); status.reload(); };
   const siteLabel = (id) => real.find((s) => s.id === id)?.label || id;
   // A file's inline D1 source shows the saved data source for the same database, which holds its token.
-  const sourceName = (m) => (m.source.dataSource ? dataSources.find((d) => d.id === m.source.dataSource)?.name || 'Removed source'
+  const sourceName = (m) => (m.source.dataSource ? dataSources.find((d) => d.id === m.source.dataSource)?.name || 'Removed database'
     : dataSources.find((d) => d.kind === 'd1' && d.config.databaseId === m.source.databaseId)?.name || 'Cloudflare D1');
   const platformLabel = (key) => platforms.find((p) => p.key === key)?.label || kinds[key]?.label || key;
 
   if (current?.form === 'source') {
     return (
-      <DataSourceForm initial={current.initial} preset={current.preset} kinds={kinds} platforms={platforms}
+      <DataSourceForm key={current.initial?.id || 'new'} initial={current.initial} preset={current.preset} kinds={kinds} sites={real} site={requestedSite?.id}
+        platforms={current.then === 'metric' ? platforms.filter((p) => kinds[p.kind].sql) : platforms}
         onDone={async (saved) => {
-          // Came here to add a metric with no source yet: carry on to the metric form.
-          if (saved && !current.initial && (current.then === 'metric' || !metrics.length) && real.length) {
+          // A site's sidebar shows Databases once it has one.
+          if (saved) onChange();
+          // Came here to add a metric with no database yet: carry on to the metric form.
+          if (saved && current.then === 'metric' && real.length) {
             const fresh = await api.get('/metrics');
             status.reload();
-            setView({ form: 'metric', initial: { ...blankMetric(requestedSite ? [requestedSite] : real, fresh.dataSources, kinds), source: { dataSource: saved.id }, sql: exampleFor(kinds, saved) } });
-          } else if (current.back) location.hash = '#/account?tab=integrations';
+            setView({ form: 'metric', initial: { ...blankMetric(requestedSite ? [requestedSite] : real, fresh.dataSources.filter((d) => kinds[d.kind].sql), kinds), source: { dataSource: saved.id }, sql: exampleFor(kinds, saved) } });
+          } else if (saved && !current.initial) pageOf(saved.id);
+          else if (params.get('to') === 'page') pageOf(current.initial?.id);
+          else if (current.back) location.hash = '#/account?tab=integrations';
           else toList();
         }} />
     );
   }
   if (current?.form === 'metric') {
     return (
-      <MetricEditor initial={current.initial} sites={real} dataSources={dataSources} kinds={kinds}
+      <MetricEditor initial={current.initial} sites={real} dataSources={readable} kinds={kinds}
         onAddSource={() => setView({ form: 'source', initial: null, then: 'metric' })}
         onDone={(saved) => {
           if (saved && returnToJobs) location.hash = `/site/${encodeURIComponent(saved.siteId)}/jobs`;
@@ -108,6 +117,7 @@ export function CustomMetricsSettings({ sites, params }) {
     try {
       await api.del(`/data-sources/${ds.id}`);
       status.reload();
+      onChange();
     } catch (err) {
       setError(err.message);
     }
@@ -117,18 +127,18 @@ export function CustomMetricsSettings({ sites, params }) {
     <div class="stack gap-16">
       <div class="row">
         <button class="btn primary" type="button" onClick={() => setView({ form: 'source', initial: null })}>
-          <Icon name="plus" size={14} /> Add data source
+          <Icon name="plus" size={14} /> Add database
         </button>
         <button class="btn" type="button" disabled={!real.length}
           title={real.length ? undefined : 'Add a site first; each metric belongs to one site.'}
-          onClick={() => (dataSources.length ? setView({ form: 'metric', initial: blankMetric(real, dataSources, kinds) }) : setView({ form: 'source', initial: null, then: 'metric' }))}>
+          onClick={() => (readable.length ? setView({ form: 'metric', initial: blankMetric(real, readable, kinds) }) : setView({ form: 'source', initial: null, then: 'metric' }))}>
           <Icon name="plus" size={14} /> Add metric
         </button>
       </div>
       {error && <p class="nx-note-line bad m-0">{error}</p>}
 
-      <section class="nx-block" aria-label="Data sources">
-        <h2 class="nx-h2">Data sources</h2>
+      <section class="nx-block" aria-label="Databases">
+        <h2 class="nx-h2">Databases</h2>
         <div class="card card-plain nx-tight nx-conn-list">
           {dataSources.length ? dataSources.map((ds) => {
             const used = metrics.filter((m) => m.source.dataSource === ds.id || (ds.kind === 'd1' && m.source.type === 'd1' && m.source.databaseId === ds.config.databaseId)).length;
@@ -142,15 +152,16 @@ export function CustomMetricsSettings({ sites, params }) {
                     {platformLabel(ds.platform)}{ds.where ? ` · ${ds.where}` : ''}{ds.secret === 'missing' ? ` · needs its ${kinds[ds.kind].secret.label.toLowerCase()}` : ''}
                   </small>
                 </span>
-                <span class="nx-conn-desc muted small">{used ? `${used} ${used === 1 ? 'metric' : 'metrics'}` : 'No metrics yet'}</span>
+                <span class="nx-conn-desc muted small">{!kinds[ds.kind].sql ? '' : used ? `${used} ${used === 1 ? 'metric' : 'metrics'}` : 'No metrics yet'}</span>
                 <span class="row gap-6 nowrap">
+                  <a class="btn ghost" href={`#/databases?item=${ds.id}`}>Open</a>
                   <button class="btn ghost" type="button" onClick={() => setView({ form: 'source', initial: ds })}>Edit</button>
                   <button class="btn ghost danger" type="button" onClick={() => removeSource(ds)}>Remove</button>
                 </span>
               </div>
             );
           }) : (
-            <p class="muted inset m-0">No data sources yet. Add Supabase, Neon, Postgres, MySQL, PlanetScale, Turso, Cloudflare D1{platforms.some((p) => p.key === 'sqlite') ? ' or a SQLite file' : ''}.</p>
+            <p class="muted inset m-0">No databases yet. Add Supabase, Upstash, Neon, Postgres, MySQL, PlanetScale, Turso, Cloudflare D1{platforms.some((p) => p.key === 'sqlite') ? ' or a SQLite file' : ''}.</p>
           )}
         </div>
       </section>
@@ -188,23 +199,29 @@ export function CustomMetricsSettings({ sites, params }) {
 // Where each platform's connection details live, for the header's link.
 const PLATFORM_LINKS = {
   supabase: { label: 'Supabase', href: 'https://supabase.com/dashboard' },
+  upstash: { label: 'Upstash console', href: 'https://console.upstash.com' },
   neon: { label: 'Neon console', href: 'https://console.neon.tech' },
   planetscale: { label: 'PlanetScale', href: 'https://app.planetscale.com' },
   turso: { label: 'Turso', href: 'https://app.turso.tech' },
   d1: { label: 'Cloudflare', href: 'https://dash.cloudflare.com/profile/api-tokens' },
 };
 
-// Add or edit one data source: pick the platform, paste what it gives you,
-// test it (which lists its tables), save.
-function DataSourceForm({ initial, preset, kinds, platforms, onDone }) {
+// Add or edit one database: pick the platform, paste what it gives you, test it
+// (which lists its tables), say which sites use it, save.
+function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone }) {
   const [platform, setPlatform] = useState(initial?.platform || (platforms.some((x) => x.key === preset?.platform) ? preset.platform : ''));
-  const [form, setForm] = useState(() => ({ name: initial?.name || '', config: { ...(initial?.config || preset?.config || {}) }, secret: '' }));
+  const [form, setForm] = useState(() => ({ name: initial?.name || '', config: { ...(initial?.config || preset?.config || {}) }, secret: '',
+    siteIds: initial?.siteIds || (site ? [site] : sites.length === 1 ? [sites[0].id] : []), limitMb: initial?.limitMb ?? '',
+    account: { config: { ...(initial?.account?.config || {}) }, secret: '' },
+  }));
   const [test, setTest] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState('');
   const p = platforms.find((x) => x.key === platform);
   const kind = p && kinds[p.kind];
-  const body = () => ({ id: initial?.id, platform, name: form.name.trim() || p.label, config: form.config, secret: form.secret });
+  const body = () => ({ id: initial?.id, platform, name: form.name.trim() || p.label, config: form.config, secret: form.secret, siteIds: form.siteIds, limitMb: form.limitMb, ...(p.account ? { account: form.account } : {}) });
+  const hasAccount = Boolean(initial?.account?.saved);
+  const setAccount = (patch) => setForm((f) => ({ ...f, account: { ...f.account, ...patch } }));
 
   async function act(what) {
     setBusy(what);
@@ -222,7 +239,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, onDone }) {
 
   const head = (
     <div class="form-bar">
-      <b class="form-bar-title">{initial ? `Edit ${initial.name}` : p ? `Add ${p.label}` : 'Add a data source'}</b>
+      <b class="form-bar-title">{initial ? `Edit ${initial.name}` : p ? `Add ${p.label}` : 'Add a database'}</b>
       <button class="btn ghost" type="button" onClick={() => onDone()}>Cancel</button>
     </div>
   );
@@ -231,7 +248,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, onDone }) {
     return (
       <div class="stack gap-16">
         {head}
-        <p class="muted m-0">Where do your app’s numbers live? Kauzl only reads: every query runs read-only.</p>
+        <p class="muted m-0">Kauzl shows how full it is, warns you before it runs out, and can chart numbers from it. It only ever reads.</p>
         <div class="provider-grid ds-platforms">
           {platforms.map((x) => (
             <button key={x.key} type="button" class="provider" onClick={() => { setPlatform(x.key); setTest(null); setError(null); }}>
@@ -256,7 +273,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, onDone }) {
         <div class="stack">
           <label class="field">Name
             <input value={form.name} placeholder={p.label} onInput={(e) => setForm((f) => ({ ...f, name: e.currentTarget.value }))} />
-            <small>What the metric form shows, like “App database”.</small>
+            <small>Like “App database”.</small>
           </label>
           {kind.fields.map((f) => (
             <label key={f.key} class="field">{f.label}
@@ -273,11 +290,47 @@ function DataSourceForm({ initial, preset, kinds, platforms, onDone }) {
               <small>Kept on this Kauzl only, never shown again. {kind.secret.help}</small>
             </label>
           )}
+          {p.account && (
+            <fieldset class="ds-more" disabled={form.account.remove}>
+              <legend>{p.account.title} <span class="muted">· optional</span></legend>
+              <p class="small muted m-0">{p.account.adds}</p>
+              {p.account.fields.map((f) => (
+                <label key={f.key} class="field">{f.label}
+                  <input autocomplete="off" value={form.account.config[f.key] || ''} placeholder={f.placeholder}
+                    onInput={(e) => setAccount({ config: { ...form.account.config, [f.key]: e.currentTarget.value } })} />
+                </label>
+              ))}
+              <label class="field">{p.account.secret.label}
+                <input type="password" class="mono" autocomplete="off" value={form.account.secret} placeholder={hasAccount ? 'Saved · leave blank to keep it' : p.account.secret.placeholder}
+                  onInput={(e) => setAccount({ secret: e.currentTarget.value })} />
+                <small>{p.account.secret.help}</small>
+              </label>
+            </fieldset>
+          )}
+          {hasAccount && <button class="btn ghost ds-change" type="button" onClick={() => setAccount({ remove: !form.account.remove })}>{form.account.remove ? 'Keep it' : `Remove the ${p.account.title}`}</button>}
+          {sites.length > 0 && (
+            <div class="ds-sites" role="group" aria-label="Sites that use it">Sites that use it
+              <span class="row gap-6 wrap">
+                {sites.map((s) => {
+                  const on = form.siteIds.includes(s.id);
+                  return (
+                    <button key={s.id} type="button" class={`chip${on ? ' accent' : ''}`} aria-pressed={on}
+                      onClick={() => setForm((f) => ({ ...f, siteIds: on ? f.siteIds.filter((id) => id !== s.id) : [...f.siteIds, s.id] }))}>{on ? <Icon name="check" size={12} /> : '+'} {s.label}</button>
+                  );
+                })}
+              </span>
+              <small>It gets a Databases page inside each one.</small>
+            </div>
+          )}
+          <label class="field"><span class="field-label">Size limit in MB <span class="muted">· optional</span></span>
+            <input type="number" min="1" step="any" inputmode="decimal" value={form.limitMb} placeholder="500" onInput={(e) => setForm((f) => ({ ...f, limitMb: e.currentTarget.value }))} />
+            <small>Kauzl warns you when it’s nearly full. {p.limitHint}{p.account ? ' With the key above, Kauzl looks it up.' : ''}</small>
+          </label>
           {error && <ErrorState error={error} />}
           {test && (
             <div class="ds-test">
-              <p class="small m-0 text-good"><Icon name="check" size={13} /> Connected · {test.tables.length} {test.tables.length === 1 ? 'table' : 'tables'}</p>
-              {test.tables.length > 0 && <p class="small muted m-0 mono ds-test-list">{test.tables.slice(0, 40).map((t) => t.name).join(', ')}{test.tables.length > 40 ? ', …' : ''}</p>}
+              <p class="small m-0 text-good"><Icon name="check" size={13} /> Connected{test.tables ? ` · ${test.tables.length} ${test.tables.length === 1 ? 'table' : 'tables'}` : Number.isFinite(test.keys) ? ` · ${test.keys} keys` : ''}</p>
+              {test.tables?.length > 0 && <p class="small muted m-0 mono ds-test-list">{test.tables.slice(0, 40).map((t) => t.name).join(', ')}{test.tables.length > 40 ? ', …' : ''}</p>}
             </div>
           )}
           <div class="row">
@@ -342,11 +395,11 @@ function MetricEditor({ initial, sites, dataSources, kinds, onAddSource, onDone 
             {sites.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
           </select>
         </label>
-        <label class="field">Data source
+        <label class="field">Database
           {inline ? <input disabled value="Cloudflare D1 (older setup)" /> : (
             <select value={form.source.dataSource} onChange={(e) => (e.currentTarget.value === '+' ? onAddSource() : pickSource(e.currentTarget.value))}>
               {dataSources.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              <option value="+">+ Add data source…</option>
+              <option value="+">+ Add database…</option>
             </select>
           )}
         </label>
@@ -368,7 +421,7 @@ function MetricEditor({ initial, sites, dataSources, kinds, onAddSource, onDone 
         </label>
         <aside class="ds-tables" aria-label="Tables">
           <h3 class="nx-label-sm">Tables</h3>
-          {!ds ? <p class="small muted m-0">{inline ? 'Not listed for older setups.' : 'Pick a data source.'}</p>
+          {!ds ? <p class="small muted m-0">{inline ? 'Not listed for older setups.' : 'Pick a database.'}</p>
             : tables.error ? <p class="small text-bad m-0">{tables.error.message}</p>
               : !tables.data ? <p class="small muted m-0">Loading…</p>
                 : !tables.data.tables.length ? <p class="small muted m-0">No tables found.</p>
