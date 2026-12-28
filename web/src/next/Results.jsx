@@ -12,7 +12,7 @@ const short = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB'
 // on the site (GA4 goal events, steps on the way to the outcome), what got the
 // product (store installs, release downloads) and who keeps using it (custom
 // metrics). Without any of those it says what to connect instead of guessing.
-const GOT = { installs: 'Chrome Web Store', downloads: 'GitHub files, not people', stars: 'GitHub stars gained' };
+const GOT = { installs: 'Chrome Web Store', downloads: 'GitHub files, not people', stars: 'GitHub stars gained', pulls: 'Raised on GitHub', deploys: 'Went live on your host' };
 const hasHistory = (x) => x.previous !== null && x.previous !== undefined;
 
 // usage={false}: leave the app's own numbers to the page showing them as cards (Goals).

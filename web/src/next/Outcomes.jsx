@@ -15,7 +15,7 @@ const RANGES = [{ key: '7d', label: '7 days' }, { key: '28d', label: '28 days' }
 const fmt = (v) => Math.round(v || 0).toLocaleString('en-US');
 const pct = (v) => (v === null || v === undefined ? '–' : `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`);
 const short = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const SOURCE_LABEL = { event: 'Site event', page: 'Page visited', installs: 'Store installs', downloads: 'Release downloads', stars: 'GitHub stars' };
+const SOURCE_LABEL = { event: 'Site event', page: 'Page visited', installs: 'Store installs', downloads: 'Release downloads', stars: 'GitHub stars', pulls: 'Pull requests', deploys: 'Deploys' };
 
 export function OutcomesPage({ site, params, back }) {
   const [saved, setSaved] = usePersistent('outcomesRange', '28d');

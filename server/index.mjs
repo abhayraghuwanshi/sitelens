@@ -32,6 +32,7 @@ import { createArticleEditor, articleEditorRoutes } from './article-editor.mjs';
 import { productRoutes, createProducts } from './products.mjs';
 import { createJourney, journeyRoutes } from './journey.mjs';
 import { createOutcomes, outcomeRoutes } from './outcomes.mjs';
+import { createHosting, hostingRoutes } from './hosting.mjs';
 import { createCampaigns, createAdSpend, createAdDays, campaignRoutes } from './campaigns.mjs';
 import { createProductSetup, productSetupRoutes } from './product-setup.mjs';
 import { createPosts, postRoutes } from './posts.mjs';
@@ -104,10 +105,13 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     const ext = (await extensions.list()).find((e) => e.id === id);
     if (!ext) throw new SourceError('Unknown extension.', { kind: 'notfound' });
     if (ext.gaPropertyId) return ext.gaPropertyId;
-    const token = await auth.token();
-    const properties = await sourceCache.wrap('ga:properties', 30 * 60_000, false, () => listProperties(token));
+    const token = await auth.installsToken();
+    const { mode, email = '', installs } = await auth.status();
+    const properties = await sourceCache.wrap(`ga:properties:${installs?.email || email}`, 30 * 60_000, false, () => listProperties(token));
     const match = findListingProperty(properties, id);
     if (!match) {
+      // A service account is never on that property, so it can't tell whether there is one.
+      if (mode === 'service' && !installs) throw new SourceError('Google only shares this extension’s installs with your own account.', { kind: 'permission' });
       throw new SourceError('No GA4 property for this extension’s store listing.', {
         kind: 'needs-listing-ga',
         hint: 'Turn it on in the Chrome Web Store Developer Dashboard → your item → Store listing → Google Analytics. Google creates a property named after the extension ID; data starts from that day.',
@@ -161,6 +165,17 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     siteRepoCache.set(site.id, { at: Date.now(), linked: linked.join(), value });
     return value;
   }
+  // From what's saved or already looked up, so the first screen never waits on GitHub.
+  function siteSections(site, products) {
+    const own = products.filter((p) => p.siteId === site.id);
+    // Repos matched by their homepage are looked up behind the scenes, for the next load.
+    if (!site.demo && !siteRepoCache.has(site.id)) siteRepoScope(site).catch(() => {});
+    return {
+      github: own.some((p) => p.repos?.length) || Boolean(siteRepoCache.get(site.id)?.value.repos.length),
+      extensions: own.some((p) => p.extensionIds?.length),
+      hosting: hosting.known(site),
+    };
+  }
   const github = createGitHubSync({ dbPath: join(store.dir, 'github.db'), getToken: githubToken, fetchImpl });
   const funnelSuggest = createFunnelSuggest({ store, engines, getToken: githubToken, vercel, fetchImpl });
   const articles = createArticles({ auth, store, getToken: githubToken, vercel, cacheDb, fetchImpl });
@@ -180,7 +195,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const bing = createBing({ dbPath: join(store.dir, 'bing.db'), store, env, fetchImpl });
   const searchHub = createSearchHub({ engines, bing, auth, fetchImpl });
   const journey = createJourney({ store, products, vitals, firebase, mentions, annotations, auth, bing, fetchImpl });
-  const outcomes = createOutcomes({ store, products, auth, listingProperty, githubDbPath: () => (github.hasDb() ? github.dbPath : null), siteConfig, cacheDb });
+  const hosting = createHosting({ store, vercel, netlify, fly, firebase, env });
+  const outcomes = createOutcomes({ store, products, auth, listingProperty, hosting, githubDbPath: () => (github.hasDb() ? github.dbPath : null), siteConfig, cacheDb });
   const campaigns = createCampaigns({ auth, siteConfig, store });
   const adDays = createAdDays({ auth, store });
   const adSpend = createAdSpend({ store, onChange: (site) => { campaigns.forget(site); adDays.forget(site); } });
@@ -267,6 +283,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...diagnoseRoutes({ diagnose, siteOr404 }),
     ...pageJourneyRoutes({ journey: pageJourney, siteOr404 }),
     ...vercelRoutes({ vercel, store, siteOr404, auth }),
+    ...hostingRoutes({ hosting, siteOr404 }),
     ...plausibleRoutes({ plausible, store, siteOr404, auth }),
     ...posthogRoutes({ posthog, store, siteOr404, auth }),
     ...cloudflareRoutes({ cloudflareAnalytics, store, siteOr404, auth }),
@@ -348,11 +365,13 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       },
     }),
     ['GET', /^\/api\/state$/, async () => {
+      const saved = await store.get();
       return {
         hosted,
         name: (await store.get()).profileName || '',
         auth: await auth.status(),
-        sites: (await store.sites()).map(publicSite),
+        // sections: what else a site has besides its pages (GitHub repos, a browser extension, a host).
+        sites: (await store.sites()).map((site) => ({ ...publicSite(site), sections: siteSections(site, saved.products || []) })),
         ranges: { ...engines.ranges, history: HISTORY_RANGES.map(({ key, label }) => ({ key, label })) },
         sources: {
           github: {
@@ -489,7 +508,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
 
     ['GET', /^\/api\/extensions$/, async ({ query }) => {
       const range = historyRange(query.get('range') || '28d');
-      return { range, extensions: (await extensions.list()).map((e) => extensionView(e, range)) };
+      const { oauthAvailable, installs = null } = await auth.status();
+      return { range, extensions: (await extensions.list()).map((e) => extensionView(e, range)), login: { available: oauthAvailable, ...installs } };
     }],
     ['POST', /^\/api\/extensions$/, async ({ body }) => extensions.add(body.id, body.label, body.store)],
     ['DELETE', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})$/, async ({ match }) => {
@@ -500,13 +520,17 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       const range = historyRange(query.get('range') || '28d');
       const propertyId = await listingProperty(match[1]);
       return sourceCache.wrap(`listing:${propertyId}:${range.key}:${range.end}`, 10 * 60_000, query.has('fresh'), async () =>
-        ({ range, ...(await listingAnalytics({ token: await auth.token(), propertyId, range })) }));
+        ({ range, ...(await listingAnalytics({ token: await auth.installsToken(), propertyId, range })) }));
     }],
     ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})\/refresh$/, async ({ match }) => extensions.snapshot(match[1])],
     ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})\/import$/, async ({ match, body }) => extensions.importCsv(match[1], body.filename, body.csv)],
 
     ['POST', /^\/api\/auth\/token$/, async ({ body }) => auth.usePastedToken(body.token)],
     ['POST', /^\/api\/auth\/service-account$/, async ({ body }) => auth.useServiceAccount(body.key)],
+    ['POST', /^\/api\/auth\/installs\/signout$/, async () => {
+      await auth.signOutInstalls();
+      return { ok: true };
+    }],
     ['POST', /^\/api\/auth\/signout$/, async () => {
       await auth.signOut();
       return { ok: true };
@@ -732,8 +756,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
 
     if (url.pathname === '/auth/google') {
       try {
-        // ?add=bigquery,logging asks for those permissions too.
-        res.writeHead(302, { Location: auth.startUrl(String(url.searchParams.get('add') || '').split(',')) }).end();
+        // ?add=bigquery,logging asks for those permissions too; ?for=installs is the second sign-in.
+        res.writeHead(302, { Location: auth.startUrl(String(url.searchParams.get('add') || '').split(','), { installs: url.searchParams.get('for') === 'installs' }) }).end();
       } catch (err) {
         redirectWithError(res, appUrl, err.message);
       }
@@ -742,8 +766,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     if (url.pathname === '/auth/callback') {
       try {
         if (url.searchParams.get('error')) throw new AuthError(`Google sign-in was cancelled (${url.searchParams.get('error')}).`);
-        await auth.finish({ code: url.searchParams.get('code'), state: url.searchParams.get('state') });
-        res.writeHead(302, { Location: `${appUrl}#/settings?connected=1` }).end();
+        const { installs } = await auth.finish({ code: url.searchParams.get('code'), state: url.searchParams.get('state') });
+        res.writeHead(302, { Location: installs ? `${appUrl}#/extensions` : `${appUrl}#/settings?connected=1` }).end();
       } catch (err) {
         redirectWithError(res, appUrl, err.message);
       }

@@ -99,7 +99,7 @@ function parseGoal(g, i, warnings) {
   let source = given[0];
   let match = String(g[source]).trim();
   if (source === 'source') {
-    if (!GOAL_SOURCES[match] || GOAL_SOURCES[match].site) throw new ValidationError(`${path}.source must be installs, downloads or stars (use event: or page: for the site’s own goals).`);
+    if (!GOAL_SOURCES[match] || GOAL_SOURCES[match].site) throw new ValidationError(`${path}.source must be installs, downloads, stars, pulls or deploys (use event: or page: for the site’s own goals).`);
     source = match;
     match = '';
   }
@@ -111,7 +111,7 @@ function parseGoal(g, i, warnings) {
     throw err instanceof ValidationError ? new ValidationError(`${path}: ${err.message}`) : err;
   }
   const alert = goalAlert(g.alert, `${path}.alert`, warnings);
-  if (alert && !GOAL_SOURCES[goal.source].site) throw new ValidationError(`${path}.alert: alerts work on event and page goals; installs, downloads and stars have their own rules in Settings → Alerts.`);
+  if (alert && !GOAL_SOURCES[goal.source].site) throw new ValidationError(`${path}.alert: alerts work on event and page goals. See Settings → Alerts for what else can alert.`);
   return alert ? { ...goal, alert } : goal;
 }
 

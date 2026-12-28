@@ -273,10 +273,10 @@ test('posts service: one post’s traffic, landing pages and referrers', async (
   }
 });
 
-test('addToTimeline: a known post link becomes a post, anything else a note with its link', async () => {
+test('addToTimeline: a link elsewhere becomes a post, your own page or plain words a note', async () => {
   const { addToTimeline } = await import('../server/posts.mjs');
   const calls = [];
-  const posts = { addManual: async (input) => { calls.push(['post', input]); return { id: 'manual:x', platform: 'reddit' }; } };
+  const posts = { isMine: async (url) => url.startsWith('https://example.com/'), addManual: async (input) => { calls.push(['post', input]); return { id: 'manual:x', platform: 'reddit' }; } };
   const annotations = { addNote: async (input) => { calls.push(['note', input]); return { id: 'note-1' }; } };
   const post = await addToTimeline({ posts, annotations }, { url: 'https://www.reddit.com/r/SaaS/comments/abc/x/', text: 'Launch post', date: '2026-11-15', site: 's1' });
   assert.deepEqual(post, { kind: 'post', platform: 'reddit', id: 'manual:x' });
@@ -286,4 +286,35 @@ test('addToTimeline: a known post link becomes a post, anything else a note with
   assert.deepEqual(calls[1], ['note', { date: '2026-11-15', label: 'example.com/pricing', url: 'https://example.com/pricing/', body: 'New tiers', scope: 'site:s1' }]);
   await addToTimeline({ posts, annotations }, { text: 'Changed pricing', date: '2026-11-15' });
   assert.deepEqual(calls[2][1], { date: '2026-11-15', label: 'Changed pricing', url: '', body: undefined, scope: '' });
+  await addToTimeline({ posts, annotations }, { url: 'https://www.indiehackers.com/post/abc', date: '2026-11-15', site: 's1' });
+  assert.equal(calls[3][0], 'post');
+  await addToTimeline({ posts, annotations }, { url: 'https://github.com/me/app/pull/4', date: '2026-11-15', site: 's1' });
+  assert.equal(calls[4][0], 'note');
+});
+
+test('posts service: a link from any site is a post with a readable name, even for a site without a product', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'posts-'));
+  try {
+    const store = createStore(dir);
+    await store.update((s) => { s.sites = [{ id: 'tr', label: 'Tradify', host: 'tradify.app', propertyId: '1' }]; s.products = []; });
+    const fetchImpl = async () => new Response(null, { status: 302, headers: { location: 'https://www.reddit.com/r/macapps/comments/1abcde/i_made_a_thing/' } });
+    const posts = createPosts({ dbPath: join(dir, 'posts.db'), store, mentions: {}, auth: { token: async () => 'x' }, fetchImpl, log: { error() {} } });
+    const date = new Date().toISOString().slice(0, 10);
+    const reddit = await posts.addManual({ url: 'https://redd.it/1abcde', site: 'tr', date });
+    assert.deepEqual([reddit.platform, reddit.id], ['reddit', 'manual:reddit:1abcde']);
+    await posts.addManual({ url: 'https://www.indiehackers.com/post/abc?ref=1', site: 'tr', date });
+    const marks = await posts.annotations({ from: date, to: date, scopes: ['site:tr'] });
+    assert.deepEqual(marks.map((m) => m.label).sort(), ['Your Reddit post: I made a thing', 'Your indiehackers.com post: indiehackers.com/post/abc']);
+    assert.deepEqual([await posts.isMine('https://blog.tradify.app/x'), await posts.isMine('https://nottradify.app/x')], [true, false]);
+    posts.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('attribute: a site Kauzl has no name for is matched by its own address', () => {
+  const at = Date.parse('2026-10-01T12:00:00Z');
+  const post = (id, permalink) => ({ id, platform: 'other', permalink, link: '', product: 'p', createdAt: at });
+  const out = attribute([post('a', 'https://www.indiehackers.com/post/a'), post('b', 'https://some.forum/t/1')], { byFamily: new Map([['2026-10-01|indiehackers.com', 12]]), campaigns: new Map() });
+  assert.deepEqual(out.map((p) => p.sessions), [12, 0]);
 });

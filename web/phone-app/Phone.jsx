@@ -136,6 +136,7 @@ function Home({ site, metric, range, numbers, pick, ask }) {
     if (!data) return <div class="wait" role="status" aria-label="Loading" />;
     if (data.value === null && !waiting) {
       if (live) return <p class="quiet">Google Analytics didn’t answer. It will try again in a moment.</p>;
+      if (data.blocked && data.blocked.why !== 'later') return <Blocked {...data.blocked} />;
       return data.errors.length ? <Trouble error={{ status: 502, message: 'Google didn’t answer. It usually works again in a minute.' }} retry={retry} /> : <p class="quiet">No numbers here yet. Google can take a day or two to send the first ones.</p>;
     }
     const line = live ? liveLine(data.points.length ? data.points : [0, 0]) : data.line;
@@ -170,6 +171,16 @@ function Home({ site, metric, range, numbers, pick, ask }) {
       <div class="page" ref={page}><Fragment key={turn}>{body()}</Fragment></div>
     </main>
   );
+}
+
+// An installs goal that's set but can't be read: what's in the way, and what to do.
+function Blocked({ why }) {
+  const [title, text] = {
+    access: ['Sign in to see your installs', `Google only shares these with the account that publishes your extension. Open ${DESK} on your computer, go to Extensions, and choose Sign in with Google. Installs show up here after that.`],
+    off: ['Turn on install counts', 'In the Chrome Web Store Developer Dashboard, open your extension, then Store listing, and turn on Google Analytics. Installs are counted from that day.'],
+    unlinked: ['No extension linked to this site', `Open ${DESK} on your computer, go to this site’s settings, and tick your extension under Distribution.`],
+  }[why];
+  return <section class="sheet blocked"><h2>{title}</h2><p>{text}</p></section>;
 }
 
 function Hero({ value, show, unit, text, tone, touched }) {

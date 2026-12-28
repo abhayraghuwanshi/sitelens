@@ -5,11 +5,11 @@ import { nth } from '../web/phone-app/words.js';
 
 const SITES = [{ id: 'a', label: 'Site A', host: 'a.com', searchSite: 'sc-domain:a.com', propertyId: '1' }, { id: 'b', label: 'Site B', host: 'b.com', searchSite: 'sc-domain:b.com', propertyId: '2' }];
 const DAYS = { from: '2026-12-01', to: '2026-12-07', back: '7' };
-function world(search, sites = SITES) {
+function world(search, sites = SITES, report = undefined) {
   const calls = [];
   const calendar = { breakdown: async (q) => { calls.push(q); return { errors: [], rows: q.by === 'page' ? [{ key: 'Site A /blog/press-leaves', value: 9 }, { key: 'Site B /', value: 4 }] : [{ key: 'mobile', value: 7 }, { key: 'desktop', value: 3 }, { key: 'tablet', value: 0 }] }; } };
   const run = async (q) => { calls.push(q); return search(q); };
-  return { calls, ...createPhoneLens({ calendar, store: { sites: async () => sites }, auth: { token: async () => 't' }, search: run }) };
+  return { calls, ...createPhoneLens({ calendar, store: { sites: async () => sites }, auth: { token: async () => 't' }, search: run, ...(report ? { report } : {}) }) };
 }
 
 test('names people use, not codes or paths', () => {
@@ -52,4 +52,21 @@ test('visits by page and device; anything else is refused', async () => {
   await assert.rejects(w.lens({ metric: 'visits', by: 'query', ...DAYS }), /Unknown view/);
   await assert.rejects(w.lens({ metric: 'search', by: 'page', from: 'x', to: 'y' }), /from and to/);
   await assert.rejects(w.lens({ site: 'zz', metric: 'visits', by: 'page', ...DAYS }), /Unknown site/);
+});
+
+test('UTM links cover 12 months whatever days are picked, one row per campaign', async () => {
+  const asked = [];
+  const row = (date, sessionCampaignName, sessionSource, sessions) => ({ date, sessionCampaignName, sessionSource, sessionMedium: 'social', sessions: String(sessions) });
+  const w = world(() => [], SITES, async (q) => {
+    asked.push(q);
+    if (q.propertyId === '2') throw new Error('no');
+    return { rows: [row('20260301', 'Launch_Post', 'reddit', 5), row('20260310', 'launch-post', 'twitter', 2), row('20261201', '(organic)', 'google', 90), row('20261105', 'news', 'newsletter', 9)] };
+  });
+  const r = await w.lens({ metric: 'visits', by: 'link', ...DAYS });
+  assert.deepEqual(r.rows.map((x) => [x.name, x.n, x.last]), [['news', 9, '2026-11-05'], ['Launch_Post', 7, '2026-03-10']]);
+  assert.match(r.rows[1].hint, /^Site A, Reddit and X$/);
+  assert.deepEqual(r.errors, ['Site B']);
+  assert.deepEqual(asked[0].body.dateRanges, [{ startDate: '2025-12-07', endDate: '2026-12-07' }]);
+  await assert.rejects(w.lens({ site: 'b', metric: 'visits', by: 'link', ...DAYS }), /no/);
+  await assert.rejects(w.lens({ metric: 'search', by: 'link', ...DAYS }), /Unknown view/);
 });

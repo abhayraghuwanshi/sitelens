@@ -35,7 +35,7 @@ class KauzlViewController: CAPBridgeViewController {
 // Google won't sign anyone in inside an app's own web view, so that part happens in
 // iPhone's sign-in sheet. The sheet hands back a one-time code, and the web view swaps
 // it for its session with a verifier that never left this app (PKCE).
-class KauzlPlugin: CAPInstancePlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
+class KauzlPlugin: CAPInstancePlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding, WKHTTPCookieStoreObserver {
     let identifier = "KauzlPlugin"
     let jsName = "Kauzl"
     let pluginMethods: [CAPPluginMethod] = [
@@ -56,6 +56,23 @@ class KauzlPlugin: CAPInstancePlugin, CAPBridgedPlugin, ASWebAuthenticationPrese
         #endif
         return URL(string: "https://kauzl.com")!
     }()
+
+    // Keeps the share menu signed in to whatever this app is signed in to, and out when it's out.
+    override func load() {
+        DispatchQueue.main.async {
+            guard let jar = self.webView?.configuration.websiteDataStore.httpCookieStore else { return }
+            jar.add(self)
+            self.cookiesDidChange(in: jar)
+        }
+    }
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        cookieStore.getAllCookies { [server] cookies in
+            // __Host- ones are Kauzl's own sign-in; the rest (analytics) stay out.
+            let mine = cookies.filter { $0.domain == server.host && $0.name.hasPrefix("__Host-") }.sorted { $0.name < $1.name }
+            SharedSession.write(mine.isEmpty ? nil : SharedSession(server: server, cookie: mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")))
+        }
+    }
 
     // The first screen is on the glass: take the launch screen away.
     @objc func drawn(_ call: CAPPluginCall) {

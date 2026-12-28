@@ -381,7 +381,7 @@ export function rollup(measured) {
 
 // ---------- the service ----------
 
-export function createOutcomes({ store, products, auth, listingProperty, githubDbPath = () => null, siteConfig = null, cacheDb = null, now = Date.now }) {
+export function createOutcomes({ store, products, auth, listingProperty, githubDbPath = () => null, siteConfig = null, hosting = null, cacheDb = null, now = Date.now }) {
   // Whole results, saved to disk so a restart doesn't send every report again.
   const cache = createCache({ db: cacheDb, name: 'outcomes', staleFor: cacheDb ? STALE_FOR : 0, now });
   // Each part that loaded, so a retry after a partial failure only asks for what failed.
@@ -492,7 +492,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
     const [view, siteBase, listings] = await Promise.all([
       product.siteOnly ? null : safely('product', () => products.get(id, rangeKey)),
       live ? safely('site', () => siteEvents(site, range)) : null,
-      Promise.all(product.extensionIds.map((ext) => safely(`listing:${ext}`, async () => listingAnalytics({ token: await auth.token(), propertyId: await listingProperty(ext), range })))),
+      Promise.all(product.extensionIds.map((ext) => safely(`listing:${ext}`, async () => listingAnalytics({ token: await auth.installsToken(), propertyId: await listingProperty(ext), range })))),
     ]);
 
     // The site's .sitelens.yml, else Studio's guess from event names and linked sources.
@@ -508,6 +508,21 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
     const eventBy = new Map((siteBase?.events || []).map((e) => [e.name, e]));
     const prevBy = new Map((siteBase?.previous || []).map((e) => [e.name, e]));
     const pages = await Promise.all(goals.map((g) => (g.source === 'page' && live ? safely(`page:${g.match}`, () => pageGoal(site, range, g.match)) : null)));
+    const before = isoDay(Date.parse(`${range.start}T00:00:00Z`) - range.days * DAY);
+    const has = (source) => goals.some((g) => g.source === source);
+    const [pulls, deploys] = await Promise.all([
+      has('pulls') && product.repos.length && githubDbPath() ? safely('pulls', async () => {
+        const dates = Array.from({ length: range.days * 2 }, (_, i) => addDays(before, i));
+        const days = githubRepoSeries(githubDbPath(), product.repos, { start: before, end: range.end, dates }).map((r) => r.series.pulls);
+        return { count: sum(days.flatMap((d) => d.slice(range.days))), previous: sum(days.flatMap((d) => d.slice(0, range.days))) };
+      }) : null,
+      has('deploys') && site ? safely('deploys', async () => {
+        const got = await hosting?.deployDays(site, before, range.end);
+        if (!got) return { none: true };
+        const total = (from, to) => sum([...got.days].filter(([d]) => d >= from && d <= to).map(([, v]) => v));
+        return { count: total(range.start, range.end), previous: got.from > before ? null : total(before, addDays(range.start, -1)) };
+      }) : null,
+    ]);
     const known = (list) => list?.filter((v) => v !== null && v !== undefined) || [];
 
     const measured = goals.map((g, i) => {
@@ -525,6 +540,10 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
       } else if (g.source === 'stars') {
         const s = known(series.stars);
         m = s.length ? { count: Math.max(0, s.at(-1) - s[0]), previous: null } : { ...m, unavailable: 'no repo linked' };
+      } else if (g.source === 'pulls') {
+        m = pulls || { ...m, unavailable: product.repos.length ? 'couldn’t read GitHub' : 'no repo linked' };
+      } else if (g.source === 'deploys') {
+        m = deploys && !deploys.none ? deploys : { ...m, unavailable: deploys?.none ? 'no host linked' : 'couldn’t read the host' };
       }
       // A GA4 `value` on the event (purchase…) wins over a flat value per goal.
       const revenue = m.eventValue > 0 ? m.eventValue : g.value ? g.value * m.count : 0;
@@ -621,6 +640,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
       events: events.filter((e) => !NOT_GOAL.test(e.name)).slice(0, 60).map((e) => ({ name: e.name, users: e.users })),
       suggested: autoGoals(classifyEvents(events), { hasStore, hasRepos }).map(({ id, ...g }) => g),
       siteLinked: Boolean(live),
+      hosted: Boolean(site && (await hosting?.look(site).catch(() => null))?.hosts.length),
     };
   }
 
@@ -656,6 +676,7 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
   }
 
   // People reaching each event or page goal, per day: { goals: [{ key, label }], rows: [{ date, key, value }] }.
+  // An installs goal nothing can be read for is in `blocked`, with why, so it isn't mistaken for zero.
   async function goalDays(site, from, to) {
     if (!site || site.demo) return { goals: [], rows: [] };
     const product = (await products.list()).find((p) => p.siteId === site.id);
@@ -663,11 +684,13 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
     const goals = configured.filter((g) => site.propertyId && (g.source === 'event' || g.source === 'page') && g.match);
     const installs = product?.extensionIds || [];
     const installGoals = configured.filter((g) => g.source === 'installs');
+    const chosen = [...installGoals];
     if (installs.length && !installGoals.length) installGoals.push({ source: 'installs', label: 'Extension installs' });
     const label = (g) => g.label || g.match;
     const repos = product?.repos || [];
-    const repoGoals = configured.filter((g) => g.source === 'downloads' || g.source === 'stars');
-    const sig = JSON.stringify([goals, installGoals, installs, repoGoals, repos]);
+    const repoGoals = configured.filter((g) => ['downloads', 'stars', 'pulls'].includes(g.source));
+    const deployGoals = hosting ? configured.filter((g) => g.source === 'deploys') : [];
+    const sig = JSON.stringify([goals, installGoals, installs, repoGoals, repos, deployGoals]);
     const key = `${site.id}:goal-days:${from}:${to}:${sig}`;
     const result = await pieces.wrap(key, TTL, false, async () => {
       const dateRanges = [{ startDate: from, endDate: to }];
@@ -675,17 +698,19 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
       const pages = goals.filter((g) => g.source === 'page');
       const dates = Array.from({ length: Math.round((Date.parse(to) - Date.parse(from)) / DAY) + 1 }, (_, i) => addDays(from, i));
       const errors = [];
+      let refused = '';
       const read = async (name, fn) => {
         try {
           return await fn();
         } catch (err) {
           errors.push(`${name}: ${err.message}`);
+          if (name === 'Extension installs') refused ||= { permission: 'access', 'installs-auth': 'access', 'needs-listing-ga': 'off' }[err.kind] || 'later';
           return null;
         }
       };
       const [installDays, eventRows, ...pageRows] = await Promise.all([
         Promise.all(installs.map((id) => read('Extension installs', async () =>
-          listingInstallDays({ token: await auth.token(), propertyId: await listingProperty(id), range: { start: from, end: to, dates } })))),
+          listingInstallDays({ token: await auth.installsToken(), propertyId: await listingProperty(id), range: { start: from, end: to, dates } })))),
         events.length ? read('Event goals', () => report(site, { dateRanges, dimensions: [{ name: 'date' }, { name: 'eventName' }], metrics: [{ name: 'totalUsers' }], dimensionFilter: eventIn(events.map((g) => g.match)), limit: 10_000 })) : [],
         ...pages.map((g) => read(label(g), () => report(site, { dateRanges, dimensions: [{ name: 'date' }], metrics: [{ name: 'totalUsers' }], dimensionFilter: pageIs(g.match), limit: 1000 }))),
       ]);
@@ -708,10 +733,11 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
         const data = await read('GitHub goals', () => githubRepoSeries(path, repos, { start: repoDates[0], end: to, dates: repoDates }, { includeHistory: true }));
         for (const goal of repoGoals) {
           if (!data?.length) continue;
-          measured.push({ ...goal, sparse: true });
+          measured.push({ ...goal, ...(goal.source === 'pulls' ? {} : { sparse: true }) });
           dates.forEach((date, i) => {
             const values = data.map((repo) => {
               if (goal.source === 'downloads') return repo.downloadHistory[i + 1];
+              if (goal.source === 'pulls') return repo.series.pulls[i + 1];
               const before = repo.series.stars[i];
               const current = repo.series.stars[i + 1];
               return repo.firstStarSnapshot && repo.firstStarSnapshot < date ? Math.max(0, current - before) : null;
@@ -720,7 +746,15 @@ export function createOutcomes({ store, products, auth, listingProperty, githubD
           });
         }
       }
-      return { goals: measured.map((g) => ({ key: label(g), source: g.source, match: g.match, role: g.role === 'step' ? 'step' : 'outcome', ...(g.sparse ? { sparse: true } : {}) })), rows, errors };
+      if (deployGoals.length) {
+        const got = await read('Deploys', () => hosting.deployDays(site, from, to));
+        for (const goal of got ? deployGoals : []) {
+          measured.push({ ...goal, ...(got.from > from ? { sparse: true } : {}) });
+          for (const date of dates) if (date >= got.from) rows.push({ date, key: label(goal), value: got.days.get(date) || 0 });
+        }
+      }
+      return { goals: measured.map((g) => ({ key: label(g), source: g.source, match: g.match, role: g.role === 'step' ? 'step' : 'outcome', ...(g.sparse ? { sparse: true } : {}) })), rows, errors,
+        blocked: knownInstalls.length ? [] : chosen.map((g) => ({ key: label(g), why: refused || 'unlinked' })) };
     });
     if (result.errors.length) pieces.clear(key);
     return result;

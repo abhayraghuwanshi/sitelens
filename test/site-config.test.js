@@ -60,7 +60,7 @@ funnels: [{ name: x, steps: [page:/] }]
     'goals[0]: “bad name” isn’t a GA4 event name.',
     'goals[1]: “pricing” isn’t a page path like /pricing.',
     'goals[2] needs exactly one of event, page or source.',
-    'goals[3].alert: alerts work on event and page goals; installs, downloads and stars have their own rules in Settings → Alerts.',
+    'goals[3].alert: alerts work on event and page goals. See Settings → Alerts for what else can alert.',
     'funnels[0] (x) needs 2–8 steps.',
   ]);
 });

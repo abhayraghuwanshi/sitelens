@@ -12,6 +12,7 @@ const METRICS = [
   { key: 'clones', label: 'Clones' },
   { key: 'downloads', label: 'Downloads' },
   { key: 'stars', label: 'Stars' },
+  { key: 'pulls', label: 'Pull requests' },
 ];
 
 const COLUMNS = [
@@ -20,6 +21,7 @@ const COLUMNS = [
   { key: 'uniques', label: 'Visitors' },
   { key: 'clones', label: 'Clones' },
   { key: 'downloads', label: 'Downloads' },
+  { key: 'pulls', label: 'Pull requests' },
 ];
 
 const PLATFORM_LABEL = { windows: 'Windows', macos: 'macOS', linux: 'Linux', other: 'Other / source' };
@@ -81,7 +83,7 @@ function GitHubOverview({ range, site }) {
     const q = filter.trim().toLowerCase();
     return repos
       .filter((r) => !q || r.name.toLowerCase().includes(q))
-      .filter((r) => showQuiet || q || r.views || r.clones || r.downloads || r.starsGained)
+      .filter((r) => showQuiet || q || r.views || r.clones || r.downloads || r.starsGained || r.pulls)
       .sort((a, b) => (sort.desc ? b[sort.key] - a[sort.key] : a[sort.key] - b[sort.key]) || a.name.localeCompare(b.name));
   }, [repos, filter, showQuiet, sort]);
 
@@ -90,7 +92,7 @@ function GitHubOverview({ range, site }) {
 
   const { totals, series } = data.data;
   const labels = data.data.range.dates.map(dayLabel);
-  const quiet = repos.length - repos.filter((r) => r.views || r.clones || r.downloads || r.starsGained).length;
+  const quiet = repos.length - repos.filter((r) => r.views || r.clones || r.downloads || r.starsGained || r.pulls).length;
   const scope = data.data.scope;
   const open = (name) => navigate(`/github${qs({ repo: name, site })}`);
 
@@ -114,6 +116,7 @@ function GitHubOverview({ range, site }) {
           { label: 'Views', value: formatNumber(totals.views), meta: `${formatNumber(totals.uniques)} visitors (sum of daily uniques)` },
           { label: 'Clones', value: formatNumber(totals.clones) },
           { label: 'Release downloads', value: formatNumber(totals.downloads), meta: `${formatNumber(totals.downloadsTotal)} all time` },
+          pullsKpi(totals),
           { label: 'Forks', value: formatNumber(totals.forks) },
         ]}
       />
@@ -129,6 +132,7 @@ function GitHubOverview({ range, site }) {
         )}
         {metric === 'downloads' && <p class="note">Daily downloads are the change between daily snapshots of each repo’s release total; a day without a snapshot rolls into the next one.</p>}
       </Card>
+      <Pulls list={data.data.pulls} showRepo />
       <Card title="Repositories" sub={`${rows.length} shown`} flush
         actions={
           <div class="row">
@@ -167,6 +171,7 @@ function GitHubOverview({ range, site }) {
                   <td class="num">{formatNumber(r.uniques)}</td>
                   <td class="num">{formatNumber(r.clones)}</td>
                   <td class="num">{r.downloads ? formatNumber(r.downloads) : <span class="muted">—</span>}</td>
+                  <td class="num">{r.pulls ? formatNumber(r.pulls) : <span class="muted">—</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -175,6 +180,32 @@ function GitHubOverview({ range, site }) {
         </div>
       </Card>
     </>
+  );
+}
+
+const pullsKpi = (t) => ({ label: 'Pull requests', value: formatNumber(t.pulls), meta: `${formatNumber(t.pullsMerged)} merged · ${formatNumber(t.pullsOpen)} open now` });
+const PULL_STATE = { open: 'Open', merged: 'Merged', closed: 'Closed' };
+
+function Pulls({ list, showRepo = false }) {
+  if (!list?.length) return null;
+  return (
+    <Card title="Latest pull requests" flush>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Pull request</th><th>Raised by</th><th>Raised</th><th>Status</th></tr></thead>
+          <tbody>
+            {list.map((p) => (
+              <tr key={`${p.repo}#${p.number}`}>
+                <td class="cell-path"><a href={`https://github.com/${p.repo}/pull/${p.number}`} target="_blank" rel="noreferrer">{p.title || `#${p.number}`}</a>{showRepo && <span class="t">{p.repo.split('/')[1]}</span>}</td>
+                <td class="small">{p.author || '—'}</td>
+                <td class="small">{dayLabel(p.created.slice(0, 10))}</td>
+                <td class="small">{PULL_STATE[p.state] || p.state}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
 
@@ -195,6 +226,7 @@ function RepoDetail({ name, range, site }) {
     clones: [{ label: 'Clones', values: repo.series.clones }, { label: 'Unique cloners', values: repo.series.cloners }],
     downloads: [{ label: 'Downloads', values: repo.series.downloads }],
     stars: [{ label: 'Stars', values: repo.series.stars }],
+    pulls: [{ label: 'Pull requests raised', values: repo.series.pulls }],
   }[metric];
 
   return (
@@ -210,6 +242,7 @@ function RepoDetail({ name, range, site }) {
           { label: 'Views', value: formatNumber(repo.views), meta: `${formatNumber(repo.uniques)} visitors` },
           { label: 'Clones', value: formatNumber(repo.clones) },
           { label: 'Downloads', value: formatNumber(repo.downloads), meta: `${formatNumber(repo.downloadsTotal)} all time` },
+          pullsKpi(repo),
           { label: 'Forks', value: formatNumber(repo.forks) },
         ]}
       />
@@ -217,6 +250,7 @@ function RepoDetail({ name, range, site }) {
         <LineChart labels={labels} series={series} format={(v, axis) => formatNumber(v, { compact: axis })} height={240} area={metric !== 'stars'}
           annotations={notes.annotations} dates={data.data.range.dates} />
       </Card>
+      <Pulls list={data.data.pulls} />
       <div class="grid cols-3">
         <Card title="Referrers" sub="Views from each source">
           {referrers.length ? <BarList rows={referrers} label={(r) => r.name} value={(r) => r.count} format={formatNumber} extra={(r) => `${formatNumber(r.uniques)} unique`} />

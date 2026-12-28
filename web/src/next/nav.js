@@ -18,6 +18,10 @@ export const VIEWS = [
   { key: 'journeys', label: 'Journeys', icon: 'route', report: true, warehouse: true },
   { key: 'goals', label: 'Goals', icon: 'target', report: true },
   { key: 'diagnose', label: 'Page checks', icon: 'terminal', report: true },
+  // Only on a site that has one: its repos, its browser extension, its host.
+  { key: 'github', label: 'GitHub', icon: 'github', section: true },
+  { key: 'extensions', label: 'Extension', icon: 'puzzle', section: true },
+  { key: 'hosting', label: 'Hosting', icon: 'cloud', section: true },
 ];
 
 // Each report's question and its tabs. Components are attached in Section.jsx.
@@ -83,6 +87,8 @@ export function resolve(parts, params) {
     return { scope: siteId, view, tab };
   }
   if (!section) return { scope: 'all', view: 'story', tab: '' };
+  // One site's repos or extension are a section of that site.
+  if (['github', 'extensions', 'hosting'].includes(section) && params.get('site')) return { scope: params.get('site'), view: section, tab: '' };
   if (section === 'calendar') return { scope: params.get('site') || 'all', view: 'timeline', tab: '' };
   if (section === 'todos') return { scope: 'all', view: 'inbox', tab: 'todos' };
   if (section === 'alerts') return { scope: 'all', view: params.get('view') === 'settings' ? 'alert-settings' : 'inbox', tab: 'alerts' };
@@ -103,8 +109,9 @@ export function hrefFor(scope, view, tab = '') {
 
 // Views a site shows: Journeys and Raw data need its BigQuery export.
 export const hasWarehouse = (site) => !site || site.modes?.warehouse !== false;
+export const hasSection = (site, key) => Boolean(site && !site.shared && site.sections?.[key]);
 export function viewsFor(site) {
-  return VIEWS.filter((v) => (!v.warehouse || hasWarehouse(site)) && !(v.allOnly && site) && !(v.key === 'jobs' && site?.shared));
+  return VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.allOnly && site) && !(v.key === 'jobs' && site?.shared));
 }
 
 // Phone: Timeline and Inbox are the primary tabs.
@@ -113,4 +120,7 @@ export const MORE_VIEWS = [
   { key: 'story', icon: 'grid', label: 'Home', fact: 'Every site, and what’s waiting', allOnly: true },
   { key: 'jobs', icon: 'database', label: 'Jobs', fact: 'Fetch data for Timeline' },
   { key: 'journeys', icon: 'route', label: 'Journeys', fact: 'What people do once here', warehouse: true },
+  { key: 'github', icon: 'github', label: 'GitHub', fact: 'Stars, traffic and pull requests', section: true },
+  { key: 'extensions', icon: 'puzzle', label: 'Extension', fact: 'Installs, users and rating', section: true },
+  { key: 'hosting', icon: 'cloud', label: 'Hosting', fact: 'Deploys and what your host counted', section: true },
 ];

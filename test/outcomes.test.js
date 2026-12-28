@@ -198,3 +198,19 @@ test('normalizeGoals validates types, event names and paths', () => {
   assert.throws(() => normalizeGoals([{ source: 'installs' }, { source: 'installs' }]), /twice/);
   assert.deepEqual(normalizeGoals(undefined), []);
 });
+
+test('an installs goal that can’t be read is reported with the reason, not as zero', async () => {
+  const site = { id: 's1', label: 'A', host: 'a.com' };
+  const run = async (kind, extensionIds = ['x']) => createOutcomes({
+    store: { sites: async () => [site] },
+    products: { list: async () => [{ id: 'p', siteId: 's1', repos: [], extensionIds }] },
+    auth: { installsToken: async () => 't' },
+    listingProperty: async () => { throw Object.assign(new Error('no'), { kind }); },
+    siteConfig: { applied: async () => ({ goals: [{ label: 'Extension installs', source: 'installs', role: 'outcome' }] }) },
+  }).goalDays(site, '2026-12-01', '2026-12-02');
+  const denied = await run('permission');
+  assert.deepEqual([denied.goals, denied.rows, denied.blocked], [[], [], [{ key: 'Extension installs', why: 'access' }]]);
+  assert.equal((await run('needs-listing-ga')).blocked[0].why, 'off');
+  assert.equal((await run('quota')).blocked[0].why, 'later');
+  assert.equal((await run('', [])).blocked[0].why, 'unlinked');
+});

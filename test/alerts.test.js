@@ -174,7 +174,7 @@ test('extension user drop, rating drop and listing installs', async () => {
   const alerts = createAlerts({
     store, engines: fakeEngines(), github: null, now: () => NOW, notify: fakeNotify(), report,
     extensions: { list: async () => store.get().then((s) => s.extensions) },
-    auth: { token: async () => 'tok' },
+    auth: { installsToken: async () => 'tok' },
     listingProperty: async () => '521233089',
   });
   const r = await alerts.run({ daily: true, digest: true });

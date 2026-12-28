@@ -52,7 +52,7 @@ test('suggestProducts offers Cooldesk from what is tracked, once', () => {
 async function routesFor(dir) {
   const store = createStore(dir);
   const extensions = { list: async () => (await store.get()).extensions || [] };
-  const auth = { token: async () => { throw Object.assign(new Error('Not connected to Google.'), { kind: 'auth' }); } };
+  const auth = { installsToken: async () => { throw Object.assign(new Error('Not connected to Google.'), { kind: 'auth' }); } };
   const githubDb = () => { throw Object.assign(new Error('No GitHub data yet.'), { kind: 'needs-github' }); };
   const routes = productRoutes({ store, auth, extensions, listingProperty: async () => '1', githubDb });
   const call = (method, path, body = {}) => {

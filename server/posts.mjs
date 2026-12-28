@@ -257,7 +257,7 @@ export function platformOf(url) {
   })();
   if (/(^|\.)linkedin\.com$|^lnkd\.in$/.test(host)) return 'linkedin';
   if (/^(x|twitter)\.com$/.test(host)) return 'x';
-  if (/(^|\.)reddit\.com$/.test(host)) return 'reddit';
+  if (/(^|\.)reddit\.com$|^redd\.it$/.test(host)) return 'reddit';
   if (host === 'news.ycombinator.com') return 'hn';
   if (host === 'dev.to') return 'devto';
   if (/(^|\.)medium\.com$/.test(host)) return 'medium';
@@ -289,6 +289,27 @@ export function postKey(url) {
   return `${host}${path}`;
 }
 
+// Where a post's visits come from in GA4. A site Kauzl has no name for goes by its own address.
+const familyOf = (p) => PLATFORMS[p.platform]?.family || (p.platform === 'other' ? sourceFamily(hostOf(p.permalink)) : '');
+
+function hostOf(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+// A post added without a title: Reddit's address holds it, any other is shown without the https.
+export function titleFrom(url) {
+  const slug = /reddit\.com\/r\/[^/]+\/comments\/\w+\/([^/?#]+)/i.exec(url)?.[1];
+  if (slug) {
+    const words = slug.replace(/_+/g, ' ').trim();
+    if (words) return words[0].toUpperCase() + words.slice(1);
+  }
+  return url.replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '').slice(0, 200);
+}
+
 export function utmCampaign(...urls) {
   for (const u of urls) {
     try {
@@ -314,6 +335,8 @@ export function productTerms(product, sites = []) {
 }
 
 export function matchProduct(post, products, sites) {
+  // Filed under a site that had no product of its own at the time.
+  if (post.product?.startsWith('site:')) return products.find((p) => `site:${p.siteId}` === post.product)?.id || '';
   if (post.product) return post.product;
   const hay = `${post.title} ${post.text} ${post.link}`.toLowerCase();
   const hit = products.find((p) => productTerms(p, sites).some((t) => hay.includes(t)));
@@ -324,7 +347,7 @@ export function matchProduct(post, products, sites) {
 // the next two, split evenly between this platform's posts in the same window.
 export function attribute(posts, daily) {
   return posts.map((p) => {
-    const family = PLATFORMS[p.platform]?.family;
+    const family = familyOf(p);
     const campaign = utmCampaign(p.link, p.permalink);
     if (campaign && daily.campaigns) {
       const exact = daily.campaigns.get(campaign.toLowerCase()) || 0;
@@ -336,7 +359,7 @@ export function attribute(posts, daily) {
     for (const day of days) {
       const sessions = daily.byFamily.get(`${day}|${family}`) || 0;
       if (!sessions) continue;
-      const sharing = posts.filter((o) => o.platform === p.platform && o.product === p.product && !utmCampaign(o.link, o.permalink)
+      const sharing = posts.filter((o) => o.platform === p.platform && familyOf(o) === family && o.product === p.product && !utmCampaign(o.link, o.permalink)
         && day >= isoDay(o.createdAt) && day <= isoDay(o.createdAt + (WINDOW_DAYS - 1) * DAY)).length || 1;
       total += sessions / sharing;
     }
@@ -389,10 +412,10 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     return as === 'text' ? res.text() : res.json();
   }
 
-  // Reddit's app share links (/r/<sub>/s/<code>) say nothing about the post;
+  // Reddit's app share links (/r/<sub>/s/<code>) and redd.it say nothing about the post;
   // they redirect to its real permalink. Best effort: the link as given otherwise.
   async function canonical(url) {
-    if (!/(^|\.)reddit\.com\/r\/[^/]+\/s\/\w+/i.test(url.replace(/^https?:\/\//, ''))) return url;
+    if (!/(^|\.)reddit\.com\/r\/[^/]+\/s\/\w+|^redd\.it\/\w+/i.test(url.replace(/^https?:\/\//, ''))) return url;
     try {
       const res = await fetchImpl(url, { redirect: 'manual', headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(10_000) });
       const to = res.headers.get('location');
@@ -506,18 +529,26 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     return { accounts: list };
   }
 
+  // Your own pages: a link to one is something you did there, not a post elsewhere.
+  async function isMine(url) {
+    const host = hostOf(url);
+    const own = [...(await store.sites()).map((s) => s.host), ...((await store.get()).products || []).flatMap((p) => (p.domains || []).map((d) => d.name))]
+      .map((h) => String(h || '').toLowerCase().replace(/^www\./, '')).filter(Boolean);
+    return own.some((h) => host === h || host.endsWith(`.${h}`));
+  }
+
   async function addManual(input = {}) {
     const url = String(input.url || '').trim();
     const platform = platformOf(url);
     if (!platform) throw new ValidationError('Paste the post’s full URL.');
     const date = String(input.date || '').trim() || isoDay(now());
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ValidationError('Pick the date it was posted.');
-    const title = String(input.title || '').trim().slice(0, 200) || url;
     const num = (v) => (v === '' || v === undefined || v === null ? null : Math.max(0, Math.round(Number(v)) || 0));
     // Added from one site's calendar: file it under that site's product so it shows there.
     const site = String(input.site || '');
-    const product = String(input.product || '') || (site && ((await store.get()).products || []).find((p) => p.siteId === site)?.id) || '';
+    const product = String(input.product || '') || (site && ((await store.get()).products || []).find((p) => p.siteId === site)?.id) || (site && `site:${site}`) || '';
     const permalink = await canonical(url);
+    const title = String(input.title || '').trim().slice(0, 200) || titleFrom(permalink);
     const key = postKey(permalink);
     // Already synced: bring it back if hidden and file it, rather than add a copy.
     const synced = open().prepare('SELECT id, permalink FROM posts WHERE manual = 0 AND platform = ?').all(platform).find((r) => postKey(r.permalink) === key);
@@ -665,7 +696,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     post.product = matchProduct(post, products, sites);
     const product = products.find((p) => p.id === post.product);
     const site = product && sites.find((s) => s.id === product.siteId && !s.demo && s.propertyId);
-    const family = PLATFORMS[post.platform]?.family || '';
+    const family = familyOf(post);
     const campaign = utmCampaign(post.link, post.permalink);
     const out = {
       post,
@@ -759,14 +790,14 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     return open().prepare('SELECT * FROM posts WHERE hidden = 0 AND created_at >= ? AND created_at < ?').all(start, end).flatMap((r) => {
       const post = { title: r.title, text: r.text, link: r.link, product: r.product };
       const p = products.find((x) => x.id === matchProduct(post, products, sites));
-      const productScopes = p ? [p.siteId && `site:${p.siteId}`, ...p.repos.map((x) => `repo:${x}`), ...p.extensionIds.map((x) => `ext:${x}`)].filter(Boolean) : [];
+      const productScopes = p ? [p.siteId && `site:${p.siteId}`, ...p.repos.map((x) => `repo:${x}`), ...p.extensionIds.map((x) => `ext:${x}`)].filter(Boolean) : r.product?.startsWith('site:') ? [r.product] : [];
       const scope = scopes?.length ? productScopes.find((s) => scopes.includes(s)) : productScopes[0];
       if (scopes?.length && !scope) return [];
       return [{
         id: `post:${r.id}`,
         date: isoDay(r.created_at),
         at: r.created_at,
-        label: `Your ${PLATFORMS[r.platform]?.label || r.platform} post: ${r.title}`,
+        label: `Your ${r.platform === 'other' ? hostOf(r.permalink) : PLATFORMS[r.platform]?.label || r.platform} post: ${r.title}`,
         kind: 'post',
         source: 'posts',
         url: r.permalink,
@@ -789,6 +820,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     annotations,
     saveAccounts,
     addManual,
+    isMine,
     setProduct,
     hide,
     start() {
@@ -807,15 +839,15 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
   };
 }
 
-// One box on the Timeline: a link to a post on a platform Kauzl knows becomes a
-// post (so its visits are attributed); anything else is a note, with its link.
+// One box on the Timeline: a link to anywhere else becomes a post (so its visits
+// are attributed). Words, your own pages and code are notes, with their link.
 export async function addToTimeline({ posts, annotations }, input = {}) {
   const url = String(input.url || '').trim();
   const text = String(input.text || '').trim();
   const site = String(input.site || '').trim();
   const date = String(input.date || '').trim();
   const platform = url ? platformOf(url) : '';
-  if (platform && platform !== 'other') {
+  if (platform && (platform !== 'other' || !(/^(github|gitlab)\.com$/.test(hostOf(url)) || (await posts.isMine(url))))) {
     const post = await posts.addManual({ url, title: text, date, site });
     return { kind: 'post', platform: post.platform, id: post.id };
   }

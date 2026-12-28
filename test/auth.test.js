@@ -88,3 +88,37 @@ test('Google sign-in asks for Analytics and Search Console; BigQuery and logs on
   // A service account still gets every data scope: there's no consent screen to verify.
   assert.ok(SERVICE_SCOPES.some((s) => s.endsWith('/bigquery')) && SERVICE_SCOPES.some((s) => s.endsWith('logging.read')));
 });
+
+test('a second sign-in reads extension installs, and the service account keeps the rest', async () => {
+  const state = { auth: { mode: 'service', email: 'sa@p', accessToken: 'sa', expiresAt: Date.now() + 3_600_000 } };
+  let scope = 'openid email https://www.googleapis.com/auth/analytics.readonly';
+  let refused = false;
+  const fetchImpl = async (url, init) => {
+    if (String(url).includes('tokeninfo')) return Response.json({ email: 'me@x.com', scope, expires_in: 0 });
+    if (new URLSearchParams(String(init.body)).get('grant_type') === 'authorization_code') return Response.json({ access_token: 'mine', refresh_token: 'r' });
+    return refused ? Response.json({ error: 'invalid_grant' }, { status: 400 }) : Response.json({ access_token: 'mine2', expires_in: 3600 });
+  };
+  const auth = createAuth({ store: memoryStore(state), port: 1, env, fetchImpl });
+  assert.equal(await auth.installsToken(), 'sa', 'the main connection until there is a second one');
+  const begin = () => new URL(auth.startUrl([], { installs: true })).searchParams;
+  const asked = begin();
+  assert.equal(asked.get('scope'), scope);
+  assert.deepEqual(await auth.finish({ code: 'c', state: asked.get('state') }), { installs: true });
+  assert.equal(state.auth.mode, 'service');
+  assert.deepEqual((await auth.status()).installs, { email: 'me@x.com' });
+  state.installsAuth.expiresAt = 0;
+  assert.equal(await auth.installsToken(), 'mine2');
+  assert.equal(await auth.token(), 'sa');
+
+  state.installsAuth.expiresAt = 0;
+  refused = true;
+  await assert.rejects(auth.installsToken(), (e) => e.kind === 'installs-auth');
+  assert.deepEqual((await auth.status()).installs, { email: 'me@x.com', broken: true });
+  assert.equal((await auth.status()).broken, undefined);
+
+  await auth.signOutInstalls();
+  assert.equal(await auth.installsToken(), 'sa');
+  scope = 'openid email';
+  await assert.rejects(auth.finish({ code: 'c', state: begin().get('state') }), /tick the Google Analytics box/);
+  assert.equal(state.installsAuth, null);
+});

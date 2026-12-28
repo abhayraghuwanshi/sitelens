@@ -6,6 +6,10 @@
 //    one, so it never expires. The account's email must be added as a viewer
 //    in GA4 and as a user in Search Console (and given BigQuery roles).
 //  - Pasted access token: the extension's model, ~1 hour lifetime.
+//
+// Beside any of them, a second sign-in just for extension installs (installsAuth):
+// Google keeps a store listing's Analytics property to the people who publish the
+// extension, so a service account can't be added to it.
 
 import { randomBytes, createSign, createPrivateKey } from 'node:crypto';
 import { cleanToken } from '../shared/sitelens/ga4.js';
@@ -30,6 +34,10 @@ export const SCOPES = [...BASE_SCOPES, ...Object.values(EXTRA_SCOPES)];
 export function scopesFor(extras = []) {
   return [...BASE_SCOPES, ...[...new Set(extras)].filter((k) => EXTRA_SCOPES[k]).map((k) => EXTRA_SCOPES[k])];
 }
+
+// The second sign-in reads Analytics and nothing else.
+const ANALYTICS = 'https://www.googleapis.com/auth/analytics.readonly';
+const INSTALLS_SCOPES = ['openid', 'email', ANALYTICS];
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -76,6 +84,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
   const redirectUri = env.GOOGLE_REDIRECT_URI || `http://127.0.0.1:${port}/auth/callback`;
   const pendingStates = new Map();
   let refreshing = null;
+  let refreshingInstalls = null;
 
   async function tokenInfo(accessToken) {
     const res = await fetchImpl(`${INFO_URL}?access_token=${encodeURIComponent(accessToken)}`);
@@ -88,7 +97,8 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
     };
   }
 
-  async function refresh(auth) {
+  // field: which saved sign-in it is, `auth` or `installsAuth`.
+  async function refresh(auth, field = 'auth') {
     const res = await fetchImpl(TOKEN_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -105,14 +115,16 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
       // A refused refresh token won't recover by itself: remember it, so the app can ask for a new sign-in.
       if (res.status === 400 || res.status === 401) {
         await store.update((s) => {
-          if (s.auth && s.auth.refreshToken === auth.refreshToken) s.auth = { ...s.auth, broken: { message, at: Date.now() } };
+          if (s[field] && s[field].refreshToken === auth.refreshToken) s[field] = { ...s[field], broken: { message, at: Date.now() } };
         });
       }
       throw new AuthError(message);
     }
     await store.update((s) => {
-      const { broken, ...rest } = s.auth || {};
-      s.auth = {
+      // Signed out, or in again, while Google was answering: that stands.
+      if (field === 'installsAuth' && s[field]?.refreshToken !== auth.refreshToken) return;
+      const { broken, ...rest } = s[field] || {};
+      s[field] = {
         ...rest,
         accessToken: payload.access_token,
         expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
@@ -146,8 +158,9 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
     oauthAvailable: Boolean(clientId && clientSecret),
 
     async status() {
-      const { auth } = await store.get();
-      if (!auth) return { connected: false, oauthAvailable: this.oauthAvailable };
+      const { auth, installsAuth } = await store.get();
+      const installs = installsAuth ? { installs: { email: installsAuth.email || '', ...(installsAuth.broken ? { broken: true } : {}) } } : {};
+      if (!auth) return { connected: false, oauthAvailable: this.oauthAvailable, ...installs };
       return {
         connected: true,
         mode: auth.mode,
@@ -158,7 +171,29 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
         // Google refused the saved sign-in: it needs signing in again.
         ...(auth.broken ? { broken: auth.broken.message } : {}),
         oauthAvailable: this.oauthAvailable,
+        ...installs,
       };
+    },
+
+    // For an extension's store-listing property: the second sign-in when there is one.
+    async installsToken() {
+      const { installsAuth } = await store.get();
+      if (!installsAuth) return this.token();
+      if (installsAuth.expiresAt - 60_000 > Date.now()) return installsAuth.accessToken;
+      refreshingInstalls ||= refresh(installsAuth, 'installsAuth').catch((err) => {
+        // Refused, not just offline: only signing in again helps.
+        if (err instanceof AuthError) err.kind = 'installs-auth';
+        throw err;
+      }).finally(() => {
+        refreshingInstalls = null;
+      });
+      return refreshingInstalls;
+    },
+
+    async signOutInstalls() {
+      await store.update((s) => {
+        s.installsAuth = null;
+      });
     },
 
     // Returns a usable access token or throws AuthError.
@@ -207,27 +242,28 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
 
     // extras: names from EXTRA_SCOPES to ask for on top of the base. Ones granted
     // before stay granted (include_granted_scopes), so signing in again loses nothing.
-    startUrl(extras = []) {
+    // installs: the second sign-in, for extension installs only.
+    startUrl(extras = [], { installs = false } = {}) {
       if (!this.oauthAvailable) throw new AuthError('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable Google sign-in.');
       const state = randomBytes(18).toString('base64url');
-      pendingStates.set(state, Date.now() + 10 * 60_000);
+      pendingStates.set(state, { expires: Date.now() + 10 * 60_000, installs });
       const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
         response_type: 'code',
-        scope: scopesFor(extras).join(' '),
+        scope: (installs ? INSTALLS_SCOPES : scopesFor(extras)).join(' '),
         access_type: 'offline',
-        prompt: 'consent',
-        include_granted_scopes: 'true',
+        prompt: installs ? 'consent select_account' : 'consent',
+        ...(installs ? {} : { include_granted_scopes: 'true' }),
         state,
       });
       return `${AUTH_URL}?${params}`;
     },
 
     async finish({ code, state }) {
-      const expires = pendingStates.get(state);
+      const pending = pendingStates.get(state);
       pendingStates.delete(state);
-      if (!expires || expires < Date.now()) throw new AuthError('Sign-in link expired or was not started here. Try again.');
+      if (!pending || pending.expires < Date.now()) throw new AuthError('Sign-in link expired or was not started here. Try again.');
       const res = await fetchImpl(TOKEN_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -242,6 +278,13 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new AuthError(`Google sign-in failed (${payload.error || res.status}).`);
       const info = await tokenInfo(payload.access_token);
+      if (pending.installs) {
+        if (!info.scopes.includes(ANALYTICS)) throw new AuthError('Google didn’t share Analytics. Sign in again and tick the Google Analytics box.');
+        await store.update((s) => {
+          s.installsAuth = { mode: 'oauth', accessToken: payload.access_token, refreshToken: payload.refresh_token || '', ...info };
+        });
+        return { installs: true };
+      }
       const previous = (await store.get()).auth;
       await store.update((s) => {
         s.auth = {
@@ -252,6 +295,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
           ...info,
         };
       });
+      return { installs: false };
     },
 
     async signOut() {

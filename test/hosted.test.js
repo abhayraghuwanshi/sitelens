@@ -204,6 +204,15 @@ test('sign-in asks Google for openid email only; the Google card’s sign-in con
   assert.doesNotMatch(more.get('scope'), /logging|evil/);
 });
 
+test('the second sign-in, for extension installs, comes back to the app and keeps who is signed in', async () => {
+  const { cookie } = await signIn('alice@example.com');
+  const start = new URL((await call('/auth/google?for=installs', { cookie })).headers.location).searchParams;
+  assert.equal(start.get('scope'), 'openid email https://www.googleapis.com/auth/analytics.readonly');
+  assert.match(start.get('redirect_uri'), /\/auth\/callback$/);
+  // Without a session there's no app to connect it to.
+  assert.notEqual((await call('/auth/google?for=installs')).headers.location?.startsWith('https://accounts.google.com'), true);
+});
+
 test('cross-site writes are refused', async () => {
   const { cookie } = await signIn('alice@example.com');
   const res = await call('/api/sites', { method: 'POST', cookie, body: { host: 'x.com' }, headers: { origin: 'https://evil.test', 'x-studio': '1' } });

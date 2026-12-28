@@ -80,6 +80,8 @@ export const GOAL_SOURCES = {
   installs: { label: 'Store installs' },
   downloads: { label: 'Release downloads' },
   stars: { label: 'New GitHub stars' },
+  pulls: { label: 'Pull requests raised' },
+  deploys: { label: 'Deploys' },
 };
 const EVENT_RE = /^[A-Za-z][\w]{0,39}$/;
 
@@ -279,7 +281,7 @@ export function createProducts({ store, auth, extensions, listingProperty, githu
     out.ratings = latest ? { rating: latest.rating, ratings: latest.ratings } : null;
     try {
       const propertyId = await listingProperty(id);
-      const data = await listingAnalytics({ token: await auth.token(), propertyId, range: span });
+      const data = await listingAnalytics({ token: await auth.installsToken(), propertyId, range: span });
       out.installs = data.series.installs;
       out.views = data.series.views;
     } catch (err) {

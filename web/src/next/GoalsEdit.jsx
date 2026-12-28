@@ -62,7 +62,7 @@ function FileGoalsEdit({ site, initial, file, product, done }) {
       <section class="card card-plain">
         <GoalsEditor goals={goals} onChange={setGoals} siteId={site.id}
           hasStore={product?.extensionIds?.length > 0 || goals.some((g) => g.source === 'installs')}
-          hasRepos={product?.repos?.length > 0 || goals.some((g) => g.source === 'downloads' || g.source === 'stars')} />
+          hasRepos={product?.repos?.length > 0 || goals.some((g) => ['downloads', 'stars', 'pulls'].includes(g.source))} />
       </section>
       {error && <ErrorState error={error} />}
       <div class="row">

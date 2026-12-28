@@ -98,6 +98,9 @@ test('web store listing parser', () => {
   });
   assert.equal(parseListing('<title>X - Chrome Web Store</title><div>10,000+ users</div>').usersPlus, true);
   assert.equal(parseListing('<title>X</title><div>1.2K ratings</div>').ratings, 1200);
+  // A small extension: no number in the text, only in the page's data.
+  const data = JSON.stringify([['id', 'icon', 'X', 4.8, 7, 'img', 'd', 'site', 1, null, null, ['c', null, 20], 1, null, 112]]);
+  assert.equal(parseListing(`<title>X</title><div>users</div><script>AF_initDataCallback({key: 'ds:0', hash: '2', data:${data}, sideChannel: {}});</script>`).users, 112);
   assert.throws(() => parseListing('<html>captcha</html>'), /Could not read/);
 });
 

@@ -62,7 +62,7 @@ export function reasons(rows, gap, { keep = 4, floor = 3 } = {}) {
 }
 
 // "Your Reddit post: Why I moved" → "Why I moved".
-export const cleanTitle = (label) => String(label || '').replace(/^your [\w. ]+ post: /i, '').replace(/^deploy: /i, '').trim();
+export const cleanTitle = (label) => String(label || '').replace(/^your [\w. -]+ post: /i, '').replace(/^deploy: /i, '').trim();
 
 export function sentence({ gap, usual, range, day = '', money = false, currency = '', plain = false }) {
   const on = day ? `On ${day}, ` : '';
@@ -176,6 +176,8 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
       seen.add(key);
       numbers.push({ id: `goal:${key}`, name: goalName(g.label || g.key, list), ...(counted ? {} : { quiet: true }) });
     }
+    // A goal you set that can't be read still has its place, and says what to do about it.
+    if (list.length === 1) for (const b of goals.blocked || []) if (!seen.has(b.key)) numbers.push({ id: `goal:${b.key}`, name: b.key, quiet: true });
     if (metrics.days.some((d) => d.earned !== null)) numbers.push({ id: 'earned', name: 'Ad income' });
     if (metrics.days.some((d) => d.spent !== null)) numbers.push({ id: 'spent', name: 'Ad spend' });
     return { sites: all.map((s) => ({ id: s.id, name: s.label || s.host })), site, numbers };
@@ -187,6 +189,8 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
       const list = await sitesFor(site);
       const res = await calendar.breakdown({ site, by: 'goal', from, to, daily: true, limit: 100 });
       const rows = res.rows.filter((r) => goalName(r.key, list) === metric.slice(5));
+      const stuck = !rows.length && (res.blocked || []).find((b) => goalName(b.key, list) === metric.slice(5));
+      if (stuck) return { days: [], errors: res.errors || [], blocked: { why: stuck.why } };
       if (!rows.length) throw new ValidationError('That number isn’t set up for this site.');
       return { days: res.dates.map((date, i) => ({ date, v: sum(rows.map((r) => r.days[i])) })), errors: res.errors || [] };
     }
@@ -223,7 +227,7 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     // A few spare days: search reports late, and its range then ends on its last day.
     const planned = addDays(to, -(isToday ? 6 : span - 1));
     const first = addDays(planned, -Math.min(isToday ? LOOKBACK : Math.max(LOOKBACK, span) + 7, 499 - span));
-    const { days, currency = '', errors, since = '', signIn = false } = await daily(site, metric, first, to);
+    const { days, currency = '', errors, since = '', signIn = false, blocked = null } = await daily(site, metric, first, to);
     const map = new Map(days.map((d) => [d.date, d.v || 0]));
     // The days the number covers, for the tabs under it.
     const covers = (a, b) => ({ from: a, to: b, back: isToday ? 7 : span });
@@ -236,7 +240,7 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     const every = (await calendar.events({ site, from: postsFrom < from ? postsFrom : addDays(from, -1), to: t })).events;
     const events = tidyEvents(every.filter((e) => e.date >= addDays(from, -1)));
     base.posts = every.filter((e) => e.kind !== 'deploy' && e.date >= postsFrom).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(asPost);
-    if (!last) return { ...base, days: covers(planned, to), value: null, sentence: { text: '', tone: 'plain' }, line: null, changes: [], around: [] };
+    if (!last) return { ...base, ...(blocked ? { blocked } : {}), days: covers(planned, to), value: null, sentence: { text: '', tone: 'plain' }, line: null, changes: [], around: [] };
 
     if (isToday && last === t && metric === 'visits') {
       const hours = await hoursFor(site, t).catch(() => null);

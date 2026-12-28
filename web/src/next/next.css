@@ -3097,3 +3097,10 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
   .nx .nx-left { grid-column: 1 / -1; margin: 0; }
   .nx span.nx-left { display: none; }
 }
+
+/* GitHub, Extension, Hosting: which of its numbers are goals. */
+.nx .sg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; }
+.nx .sg-head { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.nx .sg button.chip, .nx .sg a.chip { cursor: pointer; }
+.nx .sg-all { margin-left: 4px; font-size: var(--text-sm); }
+.nx .host-h { margin: 20px 0 8px; font-size: var(--text-md); }

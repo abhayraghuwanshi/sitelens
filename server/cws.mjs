@@ -68,13 +68,25 @@ function count(text) {
   return Math.round(Number(m[1]) * mult);
 }
 
+// The listing's own data, embedded in the page: its 15th value is the user count.
+// Small extensions no longer show that number as text (seen since December 2026).
+function embeddedUsers(html) {
+  const m = /key: 'ds:0', hash: '\d+', data:(\[.*?\]), sideChannel/s.exec(html);
+  try {
+    const users = m && JSON.parse(m[1])[0][14];
+    return Number.isInteger(users) && users >= 0 ? users : null;
+  } catch {
+    return null;
+  }
+}
+
 // Pure parser so it can be tested against saved HTML.
 export function parseListing(html) {
   const pick = (re) => re.exec(html)?.[1] ?? null;
   const usersText = pick(/>\s*([\d,]+\+?)\s+users?\s*</) || pick(/([\d,]+\+?)\s+users?\b/);
   const listing = {
     title: decode(pick(/<title>([^<]+?)(?:\s+-\s+Chrome Web Store)?<\/title>/) || ''),
-    users: count(usersText),
+    users: count(usersText) ?? embeddedUsers(html),
     usersPlus: Boolean(usersText && usersText.includes('+')),
     rating: pick(/(\d(?:\.\d)?)\s+out of 5/) ? Number(pick(/(\d(?:\.\d)?)\s+out of 5/)) : null,
     ratings: count(pick(/([\d,.]+[KkMm]?)\s+ratings?\b/)),

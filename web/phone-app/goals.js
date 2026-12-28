@@ -11,13 +11,14 @@ const same = (a, b) => a.source === b.source && (a.match || '') === (b.match || 
 export const results = (goals) => goals.filter((g) => g.role !== 'step');
 
 // What this site could count and doesn't yet: its store and releases first, then likely events, then the rest.
-export function choices({ goals, events = [], suggested = [], store = false, repos = false }) {
+export function choices({ goals, events = [], suggested = [], store = false, repos = false, hosted = false }) {
   const people = new Map(events.map((e) => [e.name, e.users]));
   const likely = suggested.filter((g) => g.source === 'event' && g.role !== 'step').map((g) => g.match);
   const names = [...new Set([...likely, ...events.map((e) => e.name)])];
   const all = [
     ...(store ? [{ source: 'installs', label: 'Extension installs' }] : []),
-    ...(repos ? [{ source: 'downloads', label: 'App downloads' }, { source: 'stars', label: 'GitHub stars' }] : []),
+    ...(repos ? [{ source: 'downloads', label: 'App downloads' }, { source: 'stars', label: 'GitHub stars' }, { source: 'pulls', label: 'Pull requests' }] : []),
+    ...(hosted ? [{ source: 'deploys', label: 'Deploys' }] : []),
     ...names.map((match) => ({ source: 'event', match, label: nameOf(match), people: people.get(match) || 0 })),
   ];
   return all.filter((c) => !results(goals).some((g) => same(g, c)));

@@ -10,7 +10,7 @@ import { dayLabel } from './GitHub.jsx';
 const TONE = { bad: 'bad', warn: 'warn', good: 'good', info: 'idle' };
 const TONE_LABEL = { bad: 'Fix', warn: 'Improve', good: 'Working', info: 'Context' };
 const money = (v) => `$${formatNumber(Math.round(v))}`;
-const SOURCE_LABEL = { event: 'Site event', page: 'Page visited', installs: 'Store installs', downloads: 'Release downloads', stars: 'GitHub stars' };
+const SOURCE_LABEL = { event: 'Site event', page: 'Page visited', installs: 'Store installs', downloads: 'Release downloads', stars: 'GitHub stars', pulls: 'Pull requests', deploys: 'Deploys' };
 const pct = (v) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(v > 0 && v < 0.1 ? 1 : 0)}%`);
 
 export function Outcomes({ id, range, params }) {

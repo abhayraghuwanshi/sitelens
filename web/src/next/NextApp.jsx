@@ -4,7 +4,7 @@ import { usePersistent, useAsync } from '../hooks.js';
 import { api } from '../api.js';
 import { Icon } from '../components/icons.jsx';
 import { Logo } from '../components/Logo.jsx';
-import { ErrorState } from '../components/ui.jsx';
+import { ErrorState, Segmented } from '../components/ui.jsx';
 import { TimelineJobs } from './TimelineJobs.jsx';
 import { Timeline } from './Timeline.jsx';
 import { Setup } from '../pages/Setup.jsx';
@@ -16,6 +16,8 @@ import { Health } from '../pages/Health.jsx';
 import { useUnreadAlerts } from '../pages/Alerts.jsx';
 import { AlertSettings } from './Alerts.jsx';
 import { GitHub } from '../pages/GitHub.jsx';
+import { Hosting } from './Hosting.jsx';
+import { SectionGoals } from './SectionGoals.jsx';
 import { Posts } from '../pages/Posts.jsx';
 import { Mentions } from '../pages/Mentions.jsx';
 import { Page } from './Page.jsx';
@@ -26,7 +28,7 @@ import { LivePage, LiveAll, useLiveCounts } from './Live.jsx';
 import { Inbox } from './Inbox.jsx';
 import { Section, PickSite } from './Section.jsx';
 import { Jump } from './Jump.jsx';
-import { SECTIONS, resolve, hrefFor, viewsFor, hasWarehouse, PHONE_TABS, MORE_VIEWS } from './nav.js';
+import { SECTIONS, resolve, hrefFor, viewsFor, hasWarehouse, hasSection, PHONE_TABS, MORE_VIEWS, VIEWS } from './nav.js';
 import { SidePanel } from './Panel.jsx';
 import { localDays } from './Activity.jsx';
 import { DocsPage } from '../docs/DocsPage.jsx';
@@ -39,19 +41,32 @@ import './next.css';
 // becomes a top bar (scope, jump, account) and a tab bar (Timeline, Inbox, Pages,
 // Search, More); the scope list, More and the account menu open as sheets.
 // Routes are in nav.js; older links still land in the right place.
-const WIDE = { outcomes: Outcomes, extensions: Extensions, github: GitHub, posts: Posts, mentions: Mentions };
+const WIDE = { outcomes: Outcomes, extensions: Extensions, github: GitHub, hosting: Hosting, posts: Posts, mentions: Mentions };
 const MORE_KEYS = new Set([...MORE_VIEWS.map((v) => v.key), 'live', 'raw', 'account']);
 
 export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const { sites, auth } = state;
   const [lastSite, setLastSite] = usePersistent('site', 'demo');
   const [inspectorCollapsed, setInspectorCollapsed] = usePersistent('tl-inspector-collapsed', false);
+  const [siteRange, setSiteRange] = usePersistent('sectionRange', '28d');
   const [timelineToolbar, setTimelineToolbar] = useState(null);
   const { scope, view, tab } = resolve(route.parts, route.params);
   const site = scope === 'all' ? null : sites.find((s) => s.id === scope) || null;
   useEffect(() => {
     if (site && site.id !== lastSite) setLastSite(site.id);
   }, [site?.id]);
+
+  // Where you were before this page, for the back link on pages outside the sidebar's reports.
+  const place = `${scope}/${view}`;
+  const here = useRef(null);
+  const came = useRef(null);
+  if (here.current?.place !== place) {
+    came.current = here.current;
+    here.current = { place, view, label: view === 'account' ? 'Account' : VIEWS.find((v) => v.key === view)?.label || SECTIONS[view]?.label || 'Back' };
+  }
+  here.current.href = `#${location.hash.replace(/^#/, '') || '/'}`;
+  // A site's own section never goes back to the all-sites page it opened, or the two would point at each other.
+  const backFrom = (fallback) => (came.current && !(site && WIDE[came.current.view]) ? { href: came.current.href, label: came.current.label } : fallback);
 
   // One open overlay at a time: 'scopes' | 'user' | 'more' | 'jump'. Going anywhere closes it.
   const [pop, setPop] = useState(null);
@@ -134,9 +149,25 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   else if (SECTIONS[view] && (view === 'journeys' || view === 'raw') && !hasWarehouse(site)) body = <Page title={SECTIONS[view].label}><p class="muted">{view === 'raw' ? 'Raw data' : 'Journeys'} need the site’s GA4 BigQuery export. Connect it in the <a href={editHref(site)}>site’s settings</a>.</p></Page>;
   else if (SECTIONS[view]) body = <Section key={`${site.id}:${view}`} view={view} tab={tab} site={site} params={route.params} auth={auth} ranges={state.ranges} />;
   else if (view === 'health') body = <Page title="Site health"><Health sites={sites} params={route.params} /></Page>;
-  else if (WIDE[view]) {
+  else if (WIDE[view] && (site || view !== 'hosting')) {
     const View = WIDE[view];
-    body = <Page title={view[0].toUpperCase() + view.slice(1)}><View id={route.parts[1]} range={route.params.get('range') || '28d'} params={route.params} onChange={() => {}} sync={state.sources?.github} onSynced={() => {}} /></Page>;
+    const props = { id: route.parts[1], params: route.params, onChange: () => {}, sync: state.sources?.github, onSynced: () => {} };
+    if (site?.shared) body = <ErrorState error={{ message: `Only ${site.shared.by}, who shared ${site.label}, can see this.` }} />;
+    else if (site) {
+      // A section of one site: the same page, for that site only, with a period to pick.
+      const params = new URLSearchParams(route.params);
+      params.set('site', site.id);
+      const ranges = state.ranges.history;
+      const range = ranges.some((r) => r.key === siteRange) ? siteRange : '28d';
+      body = (
+        <Page title={VIEWS.find((v) => v.key === view)?.label || view} sub={site.label}
+          back={route.params.get('repo') ? null : backFrom({ href: hrefFor(site.id, 'timeline'), label: 'Timeline' })}
+          time={<Segmented label="Date range" value={range} options={ranges} onChange={setSiteRange} />}>
+          {!site.demo && !route.params.get('repo') && <SectionGoals key={`${site.id}:${view}`} site={site} view={view} />}
+          <View {...props} range={range} params={params} />
+        </Page>
+      );
+    } else body = <Page title={view[0].toUpperCase() + view.slice(1)} back={route.params.get('repo') ? null : backFrom({ href: '#/', label: 'Home' })}><View {...props} range={route.params.get('range') || '28d'} /></Page>;
   } else body = <ErrorState error={{ message: 'There’s nothing at this address.' }} />;
 
   // Inside an existing site's settings: its config file (goals, funnels, search, alerts).
@@ -227,7 +258,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         <span class="nx-mlive-go">See who →</span>
       </a>
       <div class="nx-mtiles">
-        {MORE_VIEWS.filter((v) => (!v.warehouse || hasWarehouse(site)) && !(v.allOnly && site) && !(v.key === 'jobs' && site?.shared)).map((v) => (
+        {MORE_VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.allOnly && site) && !(v.key === 'jobs' && site?.shared)).map((v) => (
           <a key={v.key} class={`nx-mtile${view === v.key ? ' on' : ''}`} href={linkFor(v.key)}>
             <span class="nx-mti"><Icon name={v.icon} size={18} /></span><b>{v.label}</b><small>{v.fact}</small>
           </a>

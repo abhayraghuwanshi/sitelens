@@ -62,6 +62,7 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .note { font-size: 14px; line-height: 19px; color: var(--soft); }
 .note.bad { color: var(--bad); }
 .quiet { padding: 14px 0; color: var(--softer); }
+.blocked p { margin-top: 8px; color: var(--softer); }
 .behind { margin-bottom: 20px; padding: 14px 16px; border-radius: 16px; background: #fff3e0; }
 .behind b { font-weight: 600; }
 .behind p { font-size: 15px; line-height: 20px; color: var(--softer); }

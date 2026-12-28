@@ -123,6 +123,21 @@ test('a search range ends on the last reported day, so both halves are whole', a
   assert.equal(n.sentence.text, 'About the same as the 7 days before');
 });
 
+test('an installs goal Google refuses keeps its place and says what to do, never zero', async () => {
+  const app = createPhone({
+    store: { sites: async () => [{ id: 'a', label: 'A' }] },
+    calendar: {
+      metrics: async () => ({ totals: { sessions: 5, clicks: null }, days: [] }),
+      events: async () => ({ events: [] }),
+      breakdown: async () => ({ rows: [], dates: [], errors: [{ site: 'A', message: 'no' }], blocked: [{ key: 'Extension installs', why: 'access' }] }),
+    },
+  });
+  assert.deepEqual((await app.menu({ site: 'a' })).numbers.at(-1), { id: 'goal:Extension installs', name: 'Extension installs', quiet: true });
+  const n = await app.number({ site: 'a', metric: 'goal:Extension installs' });
+  assert.deepEqual([n.value, n.blocked], [null, { why: 'access' }]);
+  await assert.rejects(app.number({ site: 'a', metric: 'goal:Nope' }), /isn’t set up/);
+});
+
 test('goals are results: steps stay out, and one site keeps a goal nothing has reached yet', async () => {
   const menu = (sites) => createPhone({
     store: { sites: async () => sites },

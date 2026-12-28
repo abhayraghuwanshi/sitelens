@@ -717,6 +717,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const goalMeta = new Map();
     const metricTotals = new Map();
     const errors = [];
+    const blocked = [];
     const citationDates = new Set();
     for (const s of sc.sites) {
       if (!['goal', 'citation', 'metric', 'job', 'bing'].includes(by) && !s.demo && (by === 'query' ? !s.searchSite : !s.propertyId)) continue;
@@ -762,6 +763,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
         } else if (by === 'goal' || by === 'metric') {
           const g = by === 'goal' && goalDays ? await goalDays(s, prevFrom, r.to).catch((err) => ({ goals: [], rows: [], errors: [err.message] })) : { goals: [], rows: [] };
           for (const message of g.errors || []) errors.push({ site: s.label, message });
+          for (const b of g.blocked || []) blocked.push({ key: multi ? `${s.label} ${b.key}` : b.key, why: b.why });
           found = g.rows.slice();
           for (const goal of g.goals) {
             const key = multi ? `${s.label} ${goal.key}` : goal.key;
@@ -832,6 +834,8 @@ export function createCalendar({ store, history, annotations, extensions = null,
       note: by === 'bing' ? 'Daily search traffic reported by Bing Webmaster Tools.' : by === 'job' ? 'Saved values from Timeline Jobs.' : by === 'metric' ? 'Daily values from connected metrics.' : by === 'citation' ? 'Answers citing each domain. Days without checks are blank.' : by === 'goal' ? 'Daily counts by goal or metric.' : 'Stored per day as the top 100 rows, so long-tail totals are slightly low.',
       rows,
       errors,
+      // Goals that are set but can't be read, and why.
+      ...(blocked.length ? { blocked } : {}),
     };
   }
 

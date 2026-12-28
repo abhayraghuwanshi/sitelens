@@ -42,13 +42,13 @@ export function Extensions({ range, params, onChange }) {
           For installs and uninstalls, import the CSV from the developer dashboard.
         </Empty>
       )}
-      {extensions.map((ext) => <ExtensionCard key={ext.id} ext={ext} range={data.data.range} onChange={reload} />)}
+      {extensions.map((ext) => <ExtensionCard key={ext.id} ext={ext} range={data.data.range} login={data.data.login} onChange={reload} />)}
       {scoped ? <p class="note"><a href="#/extensions">All extensions</a></p> : <AddExtension onAdded={reload} />}
     </>
   );
 }
 
-function ExtensionCard({ ext, range, onChange }) {
+function ExtensionCard({ ext, range, login, onChange }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState(null);
   const [note, setNote] = useState('');
@@ -139,7 +139,7 @@ function ExtensionCard({ ext, range, onChange }) {
         </div>
 
         {/* Only Chrome Web Store sends listing traffic to a GA4 property. */}
-        {ext.store === 'chrome' && <ListingAnalytics ext={ext} range={range} marks={marks} />}
+        {ext.store === 'chrome' && <ListingAnalytics ext={ext} range={range} marks={marks} login={login} onChange={onChange} />}
 
         {usersSeries.filter(Number.isFinite).length >= 2 ? (
           <div>
@@ -229,11 +229,24 @@ const LISTING_METRICS = [
 ];
 
 // Store-listing traffic and installs from the GA4 property Chrome Web Store created for this item.
-function ListingAnalytics({ ext, range, marks }) {
+// Google shares it only with the people who publish the extension, so a service account
+// can't read it: a second Google sign-in, used for nothing else, does.
+function ListingAnalytics({ ext, range, marks, login, onChange }) {
   const data = useAsync((o) => api.get(`/extensions/${ext.id}/analytics${qs({ range: range.key, fresh: o?.fresh })}`), [ext.id, range.key]);
   const [metric, setMetric] = useState('installs');
 
   if (data.error) {
+    if (['permission', 'installs-auth'].includes(data.error.kind)) {
+      return (
+        <div class="state">
+          <h3>{login?.broken ? 'Sign in again to see installs' : login?.email ? 'That account can’t see these installs' : 'Sign in to see installs'}</h3>
+          <p>{login?.email && !login.broken ? <><b>{login.email}</b> can’t open this extension’s Analytics. Use the Google account that publishes it.</>
+            : 'Google only shares installs with the account that publishes the extension. Kauzl uses this sign-in for extension installs and nothing else.'}</p>
+          {login?.available ? <a class="btn primary" href="/auth/google?for=installs">Sign in with Google</a>
+            : <p class="hint">Google sign-in isn’t set up on this copy of Kauzl.</p>}
+        </div>
+      );
+    }
     if (data.error.kind === 'needs-listing-ga' || data.error.kind === 'auth') {
       return <p class="note"><b>Store listing analytics:</b> {data.error.message} {data.error.hint}</p>;
     }
@@ -256,7 +269,7 @@ function ListingAnalytics({ ext, range, marks }) {
       </div>
       <div>
         <div class="row" style={{ justifyContent: 'space-between', marginBottom: '6px' }}>
-          <span class="small muted">Store listing · GA4 property {data.data.propertyId}</span>
+          <span class="small muted">Store listing · {login?.email ? <>read as {login.email} <button class="btn ghost" type="button" onClick={() => api.post('/auth/installs/signout').then(onChange)}>Sign out</button></> : `GA4 property ${data.data.propertyId}`}</span>
           <Segmented label="Listing metric" value={metric} options={LISTING_METRICS} onChange={setMetric} />
         </div>
         <LineChart labels={labels} series={[{ label, values: series[metric] }]} format={(v, axis) => formatNumber(v, { compact: axis })} height={200} {...marks} />

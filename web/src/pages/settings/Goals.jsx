@@ -12,6 +12,8 @@ const TYPES = [
   { key: 'installs', label: 'Store installs', needs: 'store' },
   { key: 'downloads', label: 'Release downloads', needs: 'repos' },
   { key: 'stars', label: 'New GitHub stars', needs: 'repos' },
+  { key: 'pulls', label: 'Pull requests', needs: 'repos' },
+  { key: 'deploys', label: 'Deploys', needs: 'hosting' },
 ];
 
 // One-click goals for the usual business results.
@@ -19,6 +21,8 @@ const PRESETS = [
   { label: 'Store installs', source: 'installs', role: 'outcome', needs: 'store' },
   { label: 'Desktop downloads', source: 'downloads', role: 'outcome', needs: 'repos' },
   { label: 'GitHub stars', source: 'stars', role: 'outcome', needs: 'repos' },
+  { label: 'Pull requests raised', source: 'pulls', role: 'outcome', needs: 'repos' },
+  { label: 'Deploys', source: 'deploys', role: 'outcome', needs: 'hosting' },
   { label: 'Purchase', source: 'event', match: 'purchase', role: 'outcome', needs: 'site' },
   { label: 'Sign-up', source: 'event', match: 'sign_up', role: 'outcome', needs: 'site' },
   { label: 'Viewed pricing', source: 'page', match: '/pricing', role: 'step', needs: 'site' },
@@ -33,6 +37,8 @@ const KIND = {
   installs: { brand: 'extensions', says: () => 'Chrome Web Store installs' },
   downloads: { brand: 'github', says: () => 'Downloads of your GitHub releases' },
   stars: { brand: 'github', says: () => 'New stars on your repos' },
+  pulls: { brand: 'github', says: () => 'Pull requests raised on your repos' },
+  deploys: { icon: 'rocket', says: () => 'Production deploys that went live' },
 };
 const money = (v) => (v == null || v === '' ? '' : `$${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })} each`);
 const alertWords = (a) => (a ? `Alerts if it ${a.when === 'spike' ? 'jumps' : a.when === 'both' ? 'drops or jumps' : 'drops'} ${Math.round(a.pct * 100)}%` : '');
@@ -41,7 +47,7 @@ const alertWords = (a) => (a ? `Alerts if it ${a.when === 'spike' ? 'jumps' : a.
 // Results and steps are two lists; a goal reads as a sentence and opens to edit, one at a time.
 export function GoalsEditor({ goals, onChange, siteId, hasStore, hasRepos }) {
   const info = useAsync(() => api.get(`/outcomes/goals${qs({ site: siteId, store: hasStore, repos: hasRepos })}`), [siteId, hasStore, hasRepos]);
-  const has = { site: Boolean(siteId), store: hasStore, repos: hasRepos };
+  const has = { site: Boolean(siteId), store: hasStore, repos: hasRepos, hosting: Boolean(info.data?.hosted) };
   const events = info.data?.events || [];
   const suggested = info.data?.suggested || [];
   const [open, setOpen] = useState(-1);
@@ -59,9 +65,9 @@ export function GoalsEditor({ goals, onChange, siteId, hasStore, hasRepos }) {
   const row = ({ g, i }) => {
     const type = TYPES.find((t) => t.key === g.source);
     const kind = KIND[g.source] || KIND.event;
-    const missing = type && !has[type.needs];
+    const missing = type && !has[type.needs] && (type.needs !== 'hosting' || Boolean(info.data));
     const unseen = g.source === 'event' && g.match && events.length > 0 && !events.some((e) => e.name === g.match);
-    const warn = missing ? (type.needs === 'site' ? 'Pick the GA4 site under Analytics.' : `Link a ${type.needs === 'store' ? 'store listing' : 'repo'} to count this.`)
+    const warn = missing ? (type.needs === 'site' ? 'Pick the GA4 site under Analytics.' : `Link a ${type.needs === 'store' ? 'store listing' : type.needs === 'hosting' ? 'host' : 'repo'} to count this.`)
       : unseen ? `Your site hasn’t sent “${g.match}” in the last 28 days. Check the name, or send it from your code.` : '';
     if (open === i) {
       return (
@@ -153,7 +159,7 @@ function GoalForm({ g, events, has, onChange }) {
             const k = KIND[t.key];
             return (
               <button key={t.key} type="button" role="radio" aria-checked={g.source === t.key} class={`gl-kind${g.source === t.key ? ' on' : ''}`}
-                disabled={!has[t.needs] && g.source !== t.key} title={!has[t.needs] ? `Needs a ${t.needs === 'store' ? 'store listing' : t.needs === 'repos' ? 'linked repo' : 'GA4 site'}` : ''}
+                disabled={!has[t.needs] && g.source !== t.key} title={!has[t.needs] ? `Needs a ${t.needs === 'store' ? 'store listing' : t.needs === 'repos' ? 'linked repo' : t.needs === 'hosting' ? 'linked host' : 'GA4 site'}` : ''}
                 onClick={() => onChange({ source: t.key, match: '' })}>
                 {k.brand ? <BrandIcon name={k.brand} small /> : <Icon name={k.icon} size={13} />} {t.label}
               </button>

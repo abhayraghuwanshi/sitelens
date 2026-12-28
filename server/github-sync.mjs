@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS release_stats (
   repo_id INTEGER NOT NULL, date TEXT NOT NULL, downloads INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (repo_id, date)
 );
+CREATE TABLE IF NOT EXISTS pulls (
+  repo_id INTEGER NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT, merged_at TEXT,
+  PRIMARY KEY (repo_id, number)
+);
 CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT);
 `;
 
@@ -124,14 +129,29 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
     return out;
   }
 
+  // Pull requests changed since the last sync, newest change first (all of them the first time).
+  async function changedPulls(db, repo, token) {
+    const since = db.prepare('SELECT MAX(updated_at) AS at FROM pulls WHERE repo_id = ?').get(repo.id).at || '';
+    const out = [];
+    let next = `/repos/${repo.full_name}/pulls?state=all&sort=updated&direction=desc&per_page=100`;
+    for (let page = 0; next && page < 30; page += 1) {
+      const res = await gh(next, token, { optional: true });
+      if (!res) break;
+      out.push(...res.data);
+      next = res.data.at(-1)?.updated_at >= since ? res.next : null;
+    }
+    return out;
+  }
+
   async function syncRepo(db, repo, token, date) {
     const name = repo.full_name;
-    const [views, clones, refs, paths, releases] = await Promise.all([
+    const [views, clones, refs, paths, releases, pulls] = await Promise.all([
       gh(`/repos/${name}/traffic/views`, token, { optional: true }),
       gh(`/repos/${name}/traffic/clones`, token, { optional: true }),
       gh(`/repos/${name}/traffic/popular/referrers`, token, { optional: true }),
       gh(`/repos/${name}/traffic/popular/paths`, token, { optional: true }),
       paginate(`/repos/${name}/releases`, token).catch(() => []),
+      changedPulls(db, repo, token).catch(() => []),
     ]);
 
     // Running totals for today; traffic rows are daily counts keyed by GitHub's own dates.
@@ -159,6 +179,12 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
     };
     popular(refs?.data, 'repo_referrers', 'referrer', false);
     popular(paths?.data, 'repo_popular_paths', 'path', true);
+
+    const pullStmt = db.prepare(`INSERT INTO pulls (repo_id, number, title, author, state, created_at, updated_at, closed_at, merged_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title, state = excluded.state,
+        updated_at = excluded.updated_at, closed_at = excluded.closed_at, merged_at = excluded.merged_at`);
+    // Oldest change first: cut short, the next sync still picks up from the right place.
+    for (const p of pulls.reverse()) pullStmt.run(repo.id, p.number, p.title || '', p.user?.login || '', p.merged_at ? 'merged' : p.state, p.created_at, p.updated_at, p.closed_at || null, p.merged_at || null);
 
     const relStmt = db.prepare(`INSERT INTO releases (repo_id, id, tag_name, name, published_at, prerelease, draft) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(repo_id, id) DO UPDATE SET tag_name = excluded.tag_name, name = excluded.name,

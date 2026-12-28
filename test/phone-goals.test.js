@@ -7,8 +7,9 @@ const stars = { source: 'stars', label: 'GitHub stars', role: 'outcome', value: 
 
 test('offers what a site tracks and does not count yet, likely results first', () => {
   const list = choices({ goals: [stars], repos: true, events: [{ name: 'open_menu', users: 90 }, { name: 'sign_up', users: 4 }], suggested: [{ source: 'event', match: 'sign_up', role: 'outcome' }] });
-  assert.deepEqual(list.map((c) => c.label), ['App downloads', 'Sign-ups', 'Open menu']);
-  assert.equal(list[1].people, 4);
+  assert.deepEqual(list.map((c) => c.label), ['App downloads', 'Pull requests', 'Sign-ups', 'Open menu']);
+  assert.equal(list[2].people, 4);
+  assert.deepEqual(choices({ goals: [], hosted: true }).map((c) => c.source), ['deploys'], 'deploys only where a host is linked');
 });
 
 test('a step can be picked as a result, and is not counted twice; other goals are left as they are', () => {

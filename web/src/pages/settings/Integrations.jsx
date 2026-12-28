@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { api } from '../../api.js';
 import { useAsync, navigate } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
@@ -17,9 +18,10 @@ export const GOOGLE_CAPS = [
 
 // Tiles: status(i) → { on, text, warn? }. `panel` opens a settings panel,
 // `href` goes to the page where that integration is managed.
+// Extensions and Data sources have rows of their own and sit after GitHub.
 const GROUPS = [
   {
-    title: 'Integrations',
+    title: 'Analytics & search',
     items: [
       {
         // One sign-in for several Google products: who's signed in, and what it may read.
@@ -37,40 +39,9 @@ const GROUPS = [
           : 'One sign-in for GA4, Search Console, BigQuery, PageSpeed and Firebase logs.'),
       },
       {
-        key: 'github', brand: 'github', name: 'GitHub', icon: 'github', panel: 'github',
-        desc: 'Repo traffic, stars, clones and release downloads, synced hourly.',
-        status: ({ github: g }) => (g.source
-          ? { on: !g.lastError, text: g.lastError || `${g.repos} repos · ${via(g.source, 'token')}`, warn: Boolean(g.lastError) }
-          : { on: false, text: 'Not connected' }),
-      },
-      {
-        key: 'firebase', brand: 'firebase', name: 'Firebase App Hosting', icon: 'flame', panel: 'firebase',
-        desc: 'Server-side page loads, AI crawlers, errors and deploys from Cloud Run logs.',
-        status: ({ firebase: f, google }) => (!has(google.scopes, 'logging.read')
-          ? { on: false, text: 'Google sign-in needs Cloud logs access', warn: google.connected }
-          : f.errors.length ? { on: false, text: f.errors[0], warn: true }
-            : f.links ? { on: true, text: `${f.links} ${f.links === 1 ? 'site' : 'sites'} linked` } : { on: true, text: 'Logs connected · no App Hosting site found yet' }),
-      },
-      {
-        key: 'fly', brand: 'fly', name: 'Fly.io', icon: 'rocket', panel: 'fly',
-        desc: 'Releases on each site’s Timeline, plus edge traffic, errors and machines per app.',
-        status: ({ fly: f }) => (f?.source
-          ? { on: !f.error, text: f.error || (f.login ? `Signed in as ${f.login}` : via(f.source, 'token')), warn: Boolean(f.error) }
-          : { on: false, text: 'Needs an access token' }),
-      },
-      {
-        key: 'netlify', brand: 'netlify', name: 'Netlify', icon: 'rocket', panel: 'netlify',
-        desc: 'Production deploys on each site’s Timeline, including the ones that failed.',
-        status: ({ netlify: n }) => (n?.source
-          ? { on: !n.error, text: n.error || (n.login ? `Signed in as ${n.login}` : via(n.source, 'token')), warn: Boolean(n.error) }
-          : { on: false, text: 'Needs a personal access token' }),
-      },
-      {
-        key: 'vercel', brand: 'vercel', name: 'Vercel', icon: 'triangle', panel: 'vercel',
-        desc: 'Deployments and Web Analytics for projects hosted on Vercel.',
-        status: ({ vercel: v }) => (v.source
-          ? { on: !v.error, text: v.error || (v.login ? `Signed in as ${v.login}` : via(v.source, 'token')), warn: Boolean(v.error) }
-          : { on: false, text: 'Needs an access token' }),
+        key: 'bing', brand: 'bing', name: 'Bing Webmaster Tools', icon: 'search', panel: 'bing',
+        desc: 'Bing search clicks, queries and crawl health. Also feeds DuckDuckGo, Copilot and ChatGPT search.',
+        status: ({ bing: b }) => (b?.source ? { on: true, text: via(b.source, 'API key') } : { on: false, text: 'Needs an API key' }),
       },
       {
         key: 'plausible', brand: 'plausible', name: 'Plausible', icon: 'trend', panel: 'plausible',
@@ -93,10 +64,51 @@ const GROUPS = [
           ? { on: !c.error, text: c.error || via(c.source, 'API token'), warn: Boolean(c.error) }
           : { on: false, text: 'Needs an API token and account ID' }),
       },
+    ],
+  },
+  {
+    title: 'Hosting',
+    items: [
       {
-        key: 'bing', brand: 'bing', name: 'Bing Webmaster Tools', icon: 'search', panel: 'bing',
-        desc: 'Bing search clicks, queries and crawl health. Also feeds DuckDuckGo, Copilot and ChatGPT search.',
-        status: ({ bing: b }) => (b?.source ? { on: true, text: via(b.source, 'API key') } : { on: false, text: 'Needs an API key' }),
+        key: 'vercel', brand: 'vercel', name: 'Vercel', icon: 'triangle', panel: 'vercel',
+        desc: 'Deployments and Web Analytics for projects hosted on Vercel.',
+        status: ({ vercel: v }) => (v.source
+          ? { on: !v.error, text: v.error || (v.login ? `Signed in as ${v.login}` : via(v.source, 'token')), warn: Boolean(v.error) }
+          : { on: false, text: 'Needs an access token' }),
+      },
+      {
+        key: 'netlify', brand: 'netlify', name: 'Netlify', icon: 'rocket', panel: 'netlify',
+        desc: 'Production deploys on each site’s Timeline, including the ones that failed.',
+        status: ({ netlify: n }) => (n?.source
+          ? { on: !n.error, text: n.error || (n.login ? `Signed in as ${n.login}` : via(n.source, 'token')), warn: Boolean(n.error) }
+          : { on: false, text: 'Needs a personal access token' }),
+      },
+      {
+        key: 'fly', brand: 'fly', name: 'Fly.io', icon: 'rocket', panel: 'fly',
+        desc: 'Releases on each site’s Timeline, plus edge traffic, errors and machines per app.',
+        status: ({ fly: f }) => (f?.source
+          ? { on: !f.error, text: f.error || (f.login ? `Signed in as ${f.login}` : via(f.source, 'token')), warn: Boolean(f.error) }
+          : { on: false, text: 'Needs an access token' }),
+      },
+      {
+        key: 'firebase', brand: 'firebase', name: 'Firebase App Hosting', icon: 'flame', panel: 'firebase',
+        desc: 'Server-side page loads, AI crawlers, errors and deploys from Cloud Run logs.',
+        status: ({ firebase: f, google }) => (!has(google.scopes, 'logging.read')
+          ? { on: false, text: 'Google sign-in needs Cloud logs access', warn: google.connected }
+          : f.errors.length ? { on: false, text: f.errors[0], warn: true }
+            : f.links ? { on: true, text: `${f.links} ${f.links === 1 ? 'site' : 'sites'} linked` } : { on: true, text: 'Logs connected · no App Hosting site found yet' }),
+      },
+    ],
+  },
+  {
+    title: 'GitHub',
+    items: [
+      {
+        key: 'github', brand: 'github', name: 'GitHub', icon: 'github', panel: 'github',
+        desc: 'Repo traffic, stars, clones and release downloads, synced hourly.',
+        status: ({ github: g }) => (g.source
+          ? { on: !g.lastError, text: g.lastError || `${g.repos} repos · ${via(g.source, 'token')}`, warn: Boolean(g.lastError) }
+          : { on: false, text: 'Not connected' }),
       },
     ],
   },
@@ -197,11 +209,9 @@ export function IntegrationGrid({ onOpen }) {
 
   return (
     <div class="stack gap-22">
-      <DataSources metrics={d.customMetrics} />
-      <ExtensionStores extensions={d.extensions} />
-
       {GROUPS.map((group) => (
-        <section key={group.title} class="nx-block" aria-label={group.title}>
+        <Fragment key={group.title}>
+        <section class="nx-block" aria-label={group.title}>
           <h2 class="nx-h2">{group.title}</h2>
           <div class="card card-plain nx-tight nx-conn-list">
             {group.items.map((item) => {
@@ -220,6 +230,8 @@ export function IntegrationGrid({ onOpen }) {
             })}
           </div>
         </section>
+        {group.title === 'GitHub' && <><ExtensionStores extensions={d.extensions} /><DataSources metrics={d.customMetrics} /></>}
+        </Fragment>
       ))}
     </div>
   );

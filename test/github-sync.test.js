@@ -28,6 +28,13 @@ function fakeGitHub({ referrerCount = 10 } = {}) {
     if (path === '/repos/me/app/traffic/clones') return json({ clones: [{ timestamp: `${daysAgo(1)}T00:00:00Z`, count: 4, uniques: 2 }] });
     if (path === '/repos/me/app/traffic/popular/referrers') return json([{ referrer: 'reddit.com', count: referrerCount, uniques: 5 }]);
     if (path === '/repos/me/app/traffic/popular/paths') return json([{ path: '/me/app', title: 'Overview', count: 9, uniques: 4 }]);
+    if (path.startsWith('/repos/me/app/pulls')) {
+      return json([
+        { number: 3, title: 'Dark mode', user: { login: 'ana' }, state: 'open', created_at: `${daysAgo(1)}T10:00:00Z`, updated_at: `${daysAgo(1)}T10:00:00Z` },
+        { number: 2, title: 'Fix typo', user: null, state: 'closed', created_at: `${daysAgo(2)}T10:00:00Z`, updated_at: `${daysAgo(2)}T12:00:00Z`, closed_at: `${daysAgo(2)}T12:00:00Z`, merged_at: `${daysAgo(2)}T12:00:00Z` },
+        { number: 1, title: 'Old', user: { login: 'bo' }, state: 'closed', created_at: `${daysAgo(60)}T10:00:00Z`, updated_at: `${daysAgo(59)}T10:00:00Z`, closed_at: `${daysAgo(59)}T10:00:00Z`, merged_at: null },
+      ]);
+    }
     if (path.startsWith('/repos/me/app/releases')) {
       return json([
         { id: 70, tag_name: 'v1', name: 'v1', published_at: '2026-10-01T00:00:00Z', prerelease: false, draft: false,
@@ -59,6 +66,10 @@ test('sync writes a ghstats-compatible database the GitHub views can read', asyn
     assert.equal(app.views, 9);
     assert.equal(app.clones, 4);
     assert.equal(app.downloadsTotal, 100, 'draft release excluded');
+    assert.deepEqual([app.pulls, app.pullsMerged, app.pullsOpen], [2, 1, 1], 'raised and merged this period, open now');
+    assert.equal(o.totals.pulls, 2);
+    assert.deepEqual(o.pulls.map((p) => [p.number, p.author, p.state]), [[3, 'ana', 'open'], [2, '', 'merged'], [1, 'bo', 'closed']]);
+    assert.deepEqual(githubOverview(sync.dbPath, '7d', new Set(['me/other'])).pulls, [], 'another site’s repos stay out');
     const d = githubRepo(sync.dbPath, 'me/app', '7d');
     assert.deepEqual(d.referrers.map((r) => [r.name, r.count]), [['reddit.com', 10]]);
     assert.deepEqual(d.platforms, { macos: 30, windows: 70, linux: 0, other: 0 });

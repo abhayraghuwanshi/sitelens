@@ -465,7 +465,7 @@ export function createAlerts({
           const dates = lastDays(t, 29);
           const propertyId = await listingProperty(ext.id);
           const res = await report({
-            token: await auth.token(),
+            token: await auth.installsToken(),
             propertyId,
             body: {
               dateRanges: [{ startDate: dates[0], endDate: dates.at(-1) }],

@@ -7,7 +7,7 @@ import { nth, say } from './words.js';
 // Other ways to look at a number. Only visits and searches can be split like this.
 const LOOKS = {
   search: [['query', 'Searches'], ['posts', 'Posts'], ['page', 'Page'], ['country', 'Country'], ['device', 'Device']],
-  visits: [['why', 'Why'], ['posts', 'Posts'], ['source', 'From'], ['page', 'Page'], ['country', 'Country'], ['device', 'Device'], ['browser', 'Browser']],
+  visits: [['why', 'Why'], ['posts', 'Posts'], ['link', 'UTM links'], ['source', 'From'], ['page', 'Page'], ['country', 'Country'], ['device', 'Device'], ['browser', 'Browser']],
 };
 export const looksFor = (metric) => LOOKS[metric] || [];
 
@@ -24,6 +24,9 @@ export function Tabs({ looks, on, pick }) {
   );
 }
 
+// "3 Nov", with the year only when it isn't this one.
+const lastOn = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(d.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: 'numeric' }) });
+
 const FIRST = 10;
 export function Looked({ site, metric, by, days }) {
   const path = `/phone/lens?${new URLSearchParams({ site, metric, by, ...days })}`;
@@ -33,17 +36,20 @@ export function Looked({ site, metric, by, days }) {
   if (error) return <div class="quiet"><p>{error.status === 401 || error.kind === 'auth' ? 'Google needs you to sign in again.' : 'Google didn’t answer.'}</p><button type="button" class="more" onClick={retry}>Try again</button></div>;
   // Never the last tab's rows under this tab's name.
   if (!data || waiting) return <p class="quiet" role="status">Asking Google</p>;
+  const link = by === 'link';
+  if (!data.rows.length && link) return <p class="quiet">No UTM links brought visits in the last 12 months. Add ?utm_campaign=a-name to a link you share and it shows up here.</p>;
   if (!data.rows.length) return <p class="quiet">{metric === 'search' ? 'Google has no searches to show for these days.' : 'No visits to show for these days.'}</p>;
   const rows = all ? data.rows : data.rows.slice(0, FIRST);
   const search = by === 'query';
   return (
     <>
+      {link && <p class="note">Every link you tagged with utm_campaign, over the last 12 months.</p>}
       <p class="cols"><span>{search ? 'Spot on Google' : ''}</span><span>{metric === 'search' ? 'Clicks' : 'Visits'}</span></p>
-      <Rows className={search || by === 'page' ? 'found' : ''} items={rows} id={(r, i) => `${r.name}${r.hint || ''}${i}`} row={(r) => (
+      <Rows className={search || by === 'page' || link ? 'found' : ''} items={rows} id={(r, i) => `${r.name}${r.hint || ''}${i}`} row={(r) => (
         <>
           {search && <span class="spot">{r.spot ? nth(r.spot) : '–'}</span>}
           {r.place && <Badge kind={r.place} />}
-          <span class="grow"><span class="one">{r.name}</span>{search ? <Moved row={r} /> : r.hint && <small class="one">{r.hint}</small>}</span>
+          <span class="grow"><span class="one">{r.name}</span>{search ? <Moved row={r} /> : (r.hint || r.last) && <small class="one">{[r.hint, r.last && `last visit ${lastOn(r.last)}`].filter(Boolean).join(', ')}</small>}</span>
           <b>{say(r.n)}</b>
         </>
       )} />

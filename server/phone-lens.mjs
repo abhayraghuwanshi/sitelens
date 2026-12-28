@@ -6,17 +6,27 @@
 // Visits come from the Calendar's stored breakdowns. Searches are asked of
 // Search Console for the whole span at once: that is the only way to get the
 // spot on Google, and adding up stored days would miss the rarer searches.
+//
+// UTM links (by=link) always cover the last 12 months, whatever days are picked:
+// they are where you look up a link you shared a while ago.
 
+import { hostFilter } from '../shared/sitelens/reports.js';
+import { campaignKey, cleanPair } from '../shared/traffic-source.js';
 import { hostPageFilter, querySearchAnalytics } from '../shared/sitelens/gsc.js';
 import { addDays, demoDay } from './calendar.mjs';
 import { createCache } from './cache.mjs';
+import { isTagged } from './campaigns.mjs';
+import { runReport } from './ga-limit.mjs';
+import { sourceFamily } from './journey.mjs';
 import { placeOf } from './phone.mjs';
 import { ValidationError } from './store.mjs';
 
-export const VISIT_LENSES = ['source', 'page', 'country', 'device', 'browser'];
+export const VISIT_LENSES = ['source', 'page', 'country', 'device', 'browser', 'link'];
 export const SEARCH_LENSES = ['query', 'page', 'country', 'device'];
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const KEEP = 50;
+const LINKS_BACK = 365;
+const KEEP_LINKS = 200;
 const HALF_HOUR = 30 * 60_000;
 
 // Search Console names countries with three letters; names need two.
@@ -60,7 +70,30 @@ export function mergeSearch(lists, keyOf = (k) => k) {
 const pathOf = (url) => { try { return new URL(url).pathname; } catch { return url; } };
 const asRows = (rows) => rows.map((r) => ({ key: r.key ?? r.keys?.[0] ?? '', clicks: r.clicks || 0, impressions: r.impressions || 0, position: r.position || 0 }));
 
-export function createPhoneLens({ calendar, store, auth, search = querySearchAnalytics, cache = createCache() }) {
+// What the sample site shows.
+const DEMO_LINKS = [['launch-week', 'producthunt', 'referral', 212, 41], ['why-local-first', 'reddit', 'social', 148, 23], ['december-news', 'newsletter', 'email', 96, 9], ['show-hn', 'news.ycombinator.com', 'referral', 61, 120]];
+
+// GA4 rows per day → one row per utm_campaign, with where it was shared and when it last brought someone.
+export function tagged(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    const visits = Number(r.sessions) || 0;
+    if (!visits || !isTagged(r.sessionCampaignName)) continue;
+    const key = campaignKey(r.sessionCampaignName);
+    const at = by.get(key) || { name: String(r.sessionCampaignName).trim(), n: 0, last: '', from: new Map() };
+    const source = sourceFamily(cleanPair(r.sessionSource, r.sessionMedium).source);
+    at.n += visits;
+    at.from.set(source, (at.from.get(source) || 0) + visits);
+    if (r.date > at.last) at.last = r.date;
+    by.set(key, at);
+  }
+  return [...by.values()].map(({ from, last, ...x }) => ({
+    ...x, last: `${last.slice(0, 4)}-${last.slice(4, 6)}-${last.slice(6, 8)}`,
+    from: [...from].sort((a, b) => b[1] - a[1]).map(([name]) => name),
+  }));
+}
+
+export function createPhoneLens({ calendar, store, auth, report = runReport, search = querySearchAnalytics, cache = createCache() }) {
   async function sitesFor(site) {
     const all = await store.sites();
     if (site === 'all') return all.some((s) => !s.demo) ? all.filter((s) => !s.demo) : all;
@@ -134,11 +167,46 @@ export function createPhoneLens({ calendar, store, auth, search = querySearchAna
     return { rows, errors: (res.errors || []).map((e) => e.site) };
   }
 
+  async function byLink(site, to) {
+    const list = (await sitesFor(site)).filter((s) => s.demo || s.propertyId);
+    const from = addDays(to, -LINKS_BACK);
+    const got = await Promise.all(list.map(async (s) => {
+      try {
+        const rows = s.demo
+          ? DEMO_LINKS.map(([c, source, medium, sessions, ago]) => ({ date: addDays(to, -ago).replaceAll('-', ''), sessionCampaignName: c, sessionSource: source, sessionMedium: medium, sessions }))
+          : await cache.wrap(`links:${s.id}:${s.propertyId}:${s.host}:${Boolean(s.includeSubdomains)}:${from}:${to}`, HALF_HOUR, false, async () => (await report({
+            token: await auth.token(),
+            propertyId: s.propertyId,
+            body: {
+              dateRanges: [{ startDate: from, endDate: to }],
+              dimensions: ['date', 'sessionCampaignName', 'sessionSource', 'sessionMedium'].map((name) => ({ name })),
+              metrics: [{ name: 'sessions' }],
+              dimensionFilter: { andGroup: { expressions: [
+                hostFilter(s.host, { includeSubdomains: s.includeSubdomains }),
+                // "(organic)", "(direct)"… are Google's own labels, not links of yours.
+                { notExpression: { filter: { fieldName: 'sessionCampaignName', stringFilter: { matchType: 'BEGINS_WITH', value: '(' } } } },
+              ].filter(Boolean) } },
+              limit: 100000,
+            },
+          })).rows);
+        return { s, links: tagged(rows) };
+      } catch (err) { return { s, error: err }; }
+    }));
+    const errors = got.filter((g) => g.error);
+    if (errors.length && errors.length === got.length) throw errors[0].error;
+    const rows = got.filter((g) => !g.error).flatMap(({ s, links }) => links.map((l) => ({
+      n: l.n, name: l.name, place: placeOf(l.from[0]), last: l.last,
+      hint: [list.length > 1 && s.label, l.from.slice(0, 2).join(' and ')].filter(Boolean).join(', '),
+    }))).sort((a, b) => b.n - a.n || b.last.localeCompare(a.last)).slice(0, KEEP_LINKS);
+    return { rows, errors: errors.map((g) => g.s.label) };
+  }
+
   async function lens({ site = 'all', metric = 'visits', by = '', from = '', to = '', back = '' } = {}) {
     if (!(metric === 'search' ? SEARCH_LENSES : metric === 'visits' ? VISIT_LENSES : []).includes(by)) throw new ValidationError('Unknown view.');
     if (!DATE.test(from) || !DATE.test(to) || from > to) throw new ValidationError('Pass from and to as YYYY-MM-DD.');
     const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
     if (!(days <= 366)) throw new ValidationError('That is more than a year.');
+    if (by === 'link') return { site, metric, by, from: addDays(to, -LINKS_BACK), to, ...(await byLink(site, to)) };
     const shift = Math.max(days, Math.min(366, Number(back) || 0));
     return { site, metric, by, from, to, ...(await (metric === 'search' ? bySearch : byVisit)(site, by, from, to, shift)) };
   }
