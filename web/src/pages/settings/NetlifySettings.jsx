@@ -2,7 +2,7 @@ import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
-import { ConnectionHero, Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { ConnectionHero, Section, Gets, Facts, SecretField, SeveralPicked } from './ConnectionKit.jsx';
 
 // Netlify: a personal access token, then each site it hosts. Production deploys
 // — including the failed ones — show on the matched site's Timeline.
@@ -66,7 +66,7 @@ function NetlifySites() {
   if (list.error) return <Section title="Your sites on Netlify"><ErrorState error={list.error} onRetry={list.reload} /></Section>;
   if (!list.data) return <Section title="Your sites on Netlify"><Loading height={160} /></Section>;
   const { netlifySites, sites } = list.data;
-  const matched = sites.filter((x) => x.siteId);
+  const matched = sites.flatMap((x) => x.siteIds.map((siteId) => ({ ...x, siteId })));
 
   async function match(siteId, netlifySiteId) {
     await api.post('/netlify/match', { siteId, netlifySiteId });
@@ -81,10 +81,10 @@ function NetlifySites() {
           {sites.map((x) => (
             <div key={x.id} class="cx-list-row">
               <span class="cx-list-name"><b>{x.label}</b><span class="small muted">{x.host || 'no address'}{x.manual ? ' · picked by hand' : x.siteId ? ' · matched by domain' : ''}</span></span>
-              <select value={x.siteId} aria-label={`Netlify site for ${x.label}`} onChange={(e) => match(x.id, e.currentTarget.value)}>
+              {x.siteIds.length > 1 ? <SeveralPicked names={x.siteIds.map((id) => netlifySites.find((n) => n.id === id)?.name || id)} site={x.id} /> : <select value={x.siteId} aria-label={`Netlify site for ${x.label}`} onChange={(e) => match(x.id, e.currentTarget.value)}>
                 <option value="">Not on Netlify</option>
                 {netlifySites.map((n) => <option key={n.id} value={n.id}>{n.name}{n.customDomain || n.netlifyDomain ? ` · ${n.customDomain || n.netlifyDomain}` : ''}</option>)}
-              </select>
+              </select>}
             </div>
           ))}
         </div>
@@ -97,7 +97,7 @@ function NetlifySites() {
             {matched.map((x) => {
               const n = netlifySites.find((site) => site.id === x.siteId);
               return (
-                <div key={x.id} class="ag-row">
+                <div key={`${x.id}:${x.siteId}`} class="ag-row">
                   <div class="ag-row-head">
                     <span class="brand-tile"><BrandIcon name="netlify" /></span>
                     <span class="ag-row-name"><b>{n?.name || x.siteId}</b><span class="small muted">{n?.customDomain || n?.netlifyDomain || x.host} · {x.label}</span></span>

@@ -61,9 +61,10 @@ test('flyAuthHeader: macaroons as they are, the rest as Bearer', () => {
 test('matchFlySites: by *.fly.dev name or a certificate hostname, www. ignored; a hand pick wins', () => {
   const apps = [publicApp({ name: 'shop-web', hostname: 'shop-web.fly.dev', certificates: { nodes: [{ hostname: 'www.shop.example' }] } }), publicApp({ name: 'blog', hostname: 'blog.fly.dev' })];
   const sites = [{ id: 'a', host: 'shop.example' }, { id: 'b', host: 'blog.fly.dev' }, { id: 'c', host: 'other.example' }];
-  assert.deepEqual(matchFlySites(sites, apps), { a: { app: 'shop-web', manual: false }, b: { app: 'blog', manual: false }, c: { app: '', manual: false } });
-  assert.deepEqual(matchFlySites(sites, apps, { c: 'blog', a: '' }).c, { app: 'blog', manual: true });
-  assert.deepEqual(matchFlySites(sites, apps, { a: '' }).a, { app: '', manual: true }, 'an empty pick means “not on Fly”');
+  assert.deepEqual(matchFlySites(sites, apps), { a: { app: 'shop-web', apps: ['shop-web'], manual: false }, b: { app: 'blog', apps: ['blog'], manual: false }, c: { app: '', apps: [], manual: false } });
+  assert.deepEqual(matchFlySites(sites, apps, { c: 'blog', a: '' }).c, { app: 'blog', apps: ['blog'], manual: true });
+  assert.deepEqual(matchFlySites(sites, apps, { a: ['blog', 'shop-web'] }).a.apps, ['shop-web', 'blog'], 'several, the one that serves the address first');
+  assert.deepEqual(matchFlySites(sites, apps, { a: '' }).a, { app: '', apps: [], manual: true }, 'an empty pick means “not on Fly”');
 });
 
 test('saving a token checks it first; a bad one is refused and not saved', async () => {

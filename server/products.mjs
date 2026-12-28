@@ -11,6 +11,7 @@ import { historyRange, githubOverview, githubRepoSeries, SourceError } from './g
 import { listingAnalytics } from './cws-ga.mjs';
 import { isApp } from '../shared/stores.js';
 import { createCache } from './cache.mjs';
+import { HOST_LINKS, idList } from './host-links.mjs';
 
 const DAY = 86_400_000;
 const TTL = 10 * 60_000;
@@ -43,6 +44,19 @@ export const HOSTING = {
   other: { label: 'Other / self-hosted', feed: false },
 };
 
+const LINK_IDS = {
+  vercel: [VERCEL_RE, 'Vercel project ID'],
+  netlify: [/^[\w-]{1,80}$/, 'Netlify site ID'],
+  fly: [/^[a-z0-9-]{1,63}$/, 'Fly.io app name'],
+};
+// The projects picked on a host, as a list. An older host holds a single one.
+export function linkIds(host) {
+  const link = HOST_LINKS[host?.provider];
+  const saved = link && host[host.provider];
+  return saved ? idList(saved[link.many] ?? saved[link.one]) : [];
+}
+const withLinkList = (h) => (linkIds(h).length ? { ...h, [h.provider]: { [HOST_LINKS[h.provider].many]: linkIds(h) } } : h);
+
 function normalizeHosting(input) {
   const provider = String(input?.provider || '').trim();
   if (!provider) return null;
@@ -57,17 +71,12 @@ function normalizeHosting(input) {
       out.firebase = { project, service, location: String(input.firebase.location || '') };
     }
   }
-  if (provider === 'vercel' && input.vercel?.projectId) {
-    if (!VERCEL_RE.test(input.vercel.projectId)) throw new ValidationError('That isn’t a Vercel project ID.');
-    out.vercel = { projectId: input.vercel.projectId };
-  }
-  if (provider === 'netlify' && input.netlify?.siteId) {
-    if (!/^[\w-]{1,80}$/.test(input.netlify.siteId)) throw new ValidationError('That isn’t a Netlify site ID.');
-    out.netlify = { siteId: input.netlify.siteId };
-  }
-  if (provider === 'fly' && input.fly?.app) {
-    if (!/^[a-z0-9-]{1,63}$/.test(input.fly.app)) throw new ValidationError('That isn’t a Fly.io app name.');
-    out.fly = { app: input.fly.app };
+  const link = HOST_LINKS[provider];
+  if (link) {
+    const [valid, what] = LINK_IDS[provider];
+    const ids = linkIds(input);
+    if (ids.some((id) => !valid.test(id))) throw new ValidationError(`That isn’t a ${what}.`);
+    if (ids.length) out[provider] = { [link.many]: ids };
   }
   if (input.note) out.note = String(input.note).trim().slice(0, 140);
   return out;
@@ -220,7 +229,7 @@ export function createProducts({ store, auth, extensions, listingProperty, appSt
   const cache = createCache();
 
   async function list() {
-    return ((await store.get()).products || []).map(({ hosting, ...p }) => (hosting && !p.hosts ? { ...p, hosts: [hosting] } : p));
+    return ((await store.get()).products || []).map(({ hosting, ...p }) => (hosting || p.hosts ? { ...p, hosts: hostsIn({ hosting, ...p }).map(withLinkList) } : p));
   }
 
   async function repoNames() {

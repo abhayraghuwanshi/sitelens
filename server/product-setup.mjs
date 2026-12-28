@@ -3,7 +3,7 @@
 // Vercel links stay keyed by site (that's how their syncs store history), so a
 // product's hosts are written through to them on save.
 
-import { REGISTRARS, HOSTING } from './products.mjs';
+import { REGISTRARS, HOSTING, linkIds } from './products.mjs';
 import { ValidationError } from './store.mjs';
 
 // RDAP registrar names → REGISTRARS keys.
@@ -34,14 +34,14 @@ export function guessHosting(dns) {
 
 export function createProductSetup({ products, store, firebase, vercel, netlify = null, fly = null, journey, mentions, outcomes = null }) {
   // A deploy source's picker: connected or not, its list, and which item each site uses.
-  async function hostList(source, list, pick = (m) => m.app) {
+  async function hostList(source, list, many) {
     if (!source) return { connected: false, items: [], matches: {} };
     const status = await source.status().catch(() => ({ tokenSource: '' }));
     if (!status.tokenSource) return { connected: false, items: [], matches: {} };
     try {
       const items = await list();
       const matched = await source.matches(await store.sites());
-      return { connected: true, items, matches: Object.fromEntries(Object.entries(matched).map(([siteId, m]) => [siteId, pick(m) || ''])) };
+      return { connected: true, items, matches: Object.fromEntries(Object.entries(matched).map(([siteId, m]) => [siteId, m[many] || []])) };
     } catch (err) {
       return { connected: true, items: [], matches: {}, error: err.message };
     }
@@ -56,8 +56,8 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
     ]);
     // Netlify sites and Fly.io apps, when connected, to pick from like Vercel projects.
     const [netlifyState, flyState] = await Promise.all([
-      hostList(netlify, async () => (await netlify.sites()).map((x) => ({ id: x.id, name: x.name, domain: x.customDomain || x.url.replace(/^https?:\/\//, '') })), (m) => m.siteId),
-      hostList(fly, async () => (await fly.apps()).map((a) => ({ id: a.name, name: a.name, domain: a.domains[0] || a.hostname }))),
+      hostList(netlify, async () => (await netlify.sites()).map((x) => ({ id: x.id, name: x.name, domain: x.customDomain || x.url.replace(/^https?:\/\//, '') })), 'siteIds'),
+      hostList(fly, async () => (await fly.apps()).map((a) => ({ id: a.name, name: a.name, domain: a.domains[0] || a.hostname })), 'apps'),
     ]);
     let vercelProjects = [];
     let vercelError = '';
@@ -79,7 +79,7 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
         connected: Boolean(vc.tokenSource),
         error: vercelError,
         projects: vercelProjects,
-        matches: Object.fromEntries(Object.entries(vercelMatches).map(([siteId, m]) => [siteId, m.projectId || ''])),
+        matches: Object.fromEntries(Object.entries(vercelMatches).map(([siteId, m]) => [siteId, m.projectIds || []])),
       },
       netlify: netlifyState,
       fly: flyState,
@@ -118,7 +118,7 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
     const linked = [];
     const unlinked = [];
     if (siteId) {
-      const matchers = { vercel: [vercel, 'projectId'], netlify: [netlify, 'siteId'], fly: [fly, 'app'] };
+      const matchers = { vercel, netlify, fly };
       for (const h of hosts) {
         if (h.firebase) {
           const current = (await firebase.status()).links.find((l) => l.siteId === siteId);
@@ -127,9 +127,8 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
           await firebase.setLink(siteId, h.firebase);
           linked.push('firebase');
         }
-        const [source, field] = matchers[h.provider] || [];
-        if (source && h[h.provider]) {
-          await source.setMatch(siteId, h[h.provider][field]);
+        if (matchers[h.provider] && linkIds(h).length) {
+          await matchers[h.provider].setMatch(siteId, linkIds(h));
           linked.push(h.provider);
         }
       }
@@ -139,8 +138,8 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
         if (key === 'firebase' && was.firebase && !kept) {
           await firebase.setLink(siteId, null);
           unlinked.push(key);
-        } else if (Object.hasOwn(matchers, key) && matchers[key][0] && was[key] && !kept?.[key]) {
-          await matchers[key][0].setMatch(siteId, '');
+        } else if (Object.hasOwn(matchers, key) && matchers[key] && linkIds(was).length && !linkIds(kept).length) {
+          await matchers[key].setMatch(siteId, []);
           unlinked.push(key);
         }
       }

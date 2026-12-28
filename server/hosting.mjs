@@ -39,27 +39,28 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
     const hosts = (await Promise.all([
       ask('vercel', async () => {
         if (!(await connected(vercel))) return null;
-        const id = (await vercel.matches([site]))[site.id]?.projectId;
-        const p = id && (await vercel.projects()).find((x) => x.id === id);
-        return p ? { key: 'vercel', id, project: p.name, analytics: Boolean(p.webAnalytics?.enabled) } : null;
+        const ids = (await vercel.matches([site]))[site.id]?.projectIds || [];
+        const all = ids.length ? await vercel.projects() : [];
+        return ids.map((id) => all.find((x) => x.id === id)).filter(Boolean)
+          .map((p) => ({ key: 'vercel', id: p.id, project: p.name, analytics: Boolean(p.webAnalytics?.enabled) }));
       }),
       ask('netlify', async () => {
         if (!(await connected(netlify))) return null;
-        const id = (await netlify.matches([site]))[site.id]?.siteId;
-        const p = id && (await netlify.sites()).find((x) => x.id === id);
-        return p ? { key: 'netlify', id, project: p.name, account: p.account } : null;
+        const ids = (await netlify.matches([site]))[site.id]?.siteIds || [];
+        const all = ids.length ? await netlify.sites() : [];
+        return ids.map((id) => all.find((x) => x.id === id)).filter(Boolean).map((p) => ({ key: 'netlify', id: p.id, project: p.name, account: p.account }));
       }),
       ask('fly', async () => {
         if (!(await connected(fly))) return null;
-        const id = (await fly.matches([site]))[site.id]?.app;
-        const p = id && (await fly.apps()).find((x) => x.name === id);
-        return p ? { key: 'fly', id, project: p.name, org: p.org } : null;
+        const ids = (await fly.matches([site]))[site.id]?.apps || [];
+        const all = ids.length ? await fly.apps() : [];
+        return ids.map((id) => all.find((x) => x.name === id)).filter(Boolean).map((p) => ({ key: 'fly', id: p.name, project: p.name, org: p.org }));
       }),
       ask('firebase', async () => {
         const link = saved.firebase?.links?.[site.id];
         return link ? { key: 'firebase', id: link.service, project: link.service, console: `https://console.firebase.google.com/project/${link.project}/apphosting` } : null;
       }),
-    ])).filter(Boolean).map((h) => ({ ...h, name: NAMES[h.key] }));
+    ])).flat().filter(Boolean).map((h) => ({ ...h, name: NAMES[h.key] }));
     const value = { hosts, errors };
     // A host that couldn't be asked is asked again next time.
     if (!errors.length) found.set(site.id, { at: now(), sig, value });

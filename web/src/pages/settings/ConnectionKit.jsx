@@ -174,3 +174,8 @@ export function SecretField({ label, placeholder, source, envName, onSave, onRem
     </div>
   );
 }
+
+// A site that uses several of a host's projects: their names, changed on the site's own page.
+export const SeveralPicked = ({ names, site }) => (
+  <span class="row gap-6"><span class="small">{names.join(', ')}</span><a class="btn ghost" href={`#/account?tab=sites&edit=${encodeURIComponent(site)}&part=hosting`}>Change</a></span>
+);

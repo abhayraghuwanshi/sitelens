@@ -20,6 +20,7 @@ import { createCache } from './cache.mjs';
 import { historyRange } from './github.mjs';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
+import { idList, linksOf } from './host-links.mjs';
 
 const API = 'https://api.vercel.com';
 const METRIC = 'vercel.analytics_pageview.count';
@@ -144,8 +145,8 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     });
   }
 
-  // siteId → { projectId, manual }. A saved override wins ('' = "not on Vercel"),
-  // else the first project whose production domains include the site's host.
+  // siteId → { projectId, projectIds, manual }. Saved picks win (none = "not on Vercel"), else the first
+  // project whose production domains include the site's host. projectId is the one that serves the site.
   async function matches(sites, { fresh = false } = {}) {
     const [list, cfg] = await Promise.all([projects({ fresh }), config()]);
     return matchSites(sites, list, cfg.projectMap);
@@ -162,14 +163,16 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     }
   }
 
-  async function setMatch(siteId, projectId) {
+  // One project ID or several; none means "not on Vercel", and null goes back to matching by domain.
+  async function setMatch(siteId, projects) {
     const id = String(siteId || '');
     if (!/^[\w-]{1,80}$/.test(id)) throw new EngineError('Unknown site.', { kind: 'validation' });
-    if (projectId && !PROJECT_ID.test(projectId)) throw new EngineError('That isn’t a Vercel project ID.', { kind: 'validation' });
+    const ids = idList(projects);
+    if (ids.some((x) => !PROJECT_ID.test(x))) throw new EngineError('That isn’t a Vercel project ID.', { kind: 'validation' });
     await store.update((s) => {
       const map = { ...(s.vercel?.projectMap || {}) };
-      if (projectId === null || projectId === undefined) delete map[id];
-      else map[id] = String(projectId);
+      if (projects === null || projects === undefined) delete map[id];
+      else map[id] = ids;
       s.vercel = { ...(s.vercel || {}), projectMap: map };
     });
     return { ok: true };
@@ -301,18 +304,21 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     if (!(await config()).token) return [];
     const sites = await store.sites();
     const matched = await matches(sites);
+    const nameOf = new Map((await projects()).map((p) => [p.id, p.name]));
     const wanted = scopes?.length ? new Set(scopes) : null;
     const since = from ? Date.parse(`${from}T00:00:00Z`) : now() - 365 * DAY;
     const until = to ? Date.parse(`${to}T23:59:59Z`) : now();
     const lists = await Promise.all(Object.entries(matched)
-      .filter(([siteId, m]) => m.projectId && (!wanted || wanted.has(`site:${siteId}`)))
-      .map(async ([siteId, m]) => (await deployments(m.projectId, { limit: 100, target: 'production', since, until }))
+      .filter(([siteId]) => !wanted || wanted.has(`site:${siteId}`))
+      // A site with several projects says which one each deploy was.
+      .flatMap(([siteId, m]) => m.projectIds.map((id) => [siteId, id, m.projectIds.length > 1 ? ` ${nameOf.get(id)}` : '']))
+      .map(async ([siteId, projectId, name]) => (await deployments(projectId, { limit: 100, target: 'production', since, until }))
         .filter((d) => d.state === 'READY')
         .map((d) => ({
           id: `vercel-${d.id}`,
           date: isoDay(d.created),
           at: d.created,
-          label: d.commit ? `Deploy: ${d.commit}` : `Deploy ${d.id.slice(-6)}`,
+          label: d.commit ? `Deploy${name}: ${d.commit}` : `Deploy${name} ${d.id.slice(-6)}`,
           kind: 'deploy',
           source: 'vercel',
           url: d.inspectUrl || `https://${d.url}`,
@@ -367,14 +373,11 @@ export function matchSites(sites, projects, projectMap = {}) {
   const out = {};
   for (const site of sites) {
     if (site.demo) continue;
-    if (Object.hasOwn(projectMap, site.id)) {
-      const manual = projectMap[site.id];
-      out[site.id] = { projectId: projects.some((p) => p.id === manual) ? manual : '', manual: true };
-      continue;
-    }
     const host = bareHost(site.host);
-    const hit = host && projects.find((p) => [...p.domains, ...p.vercelDomains].some((d) => bareHost(d) === host));
-    out[site.id] = { projectId: hit ? hit.id : '', manual: false };
+    const { ids, manual } = linksOf(site, projects, projectMap, {
+      idOf: (p) => p.id, serves: (p) => Boolean(host) && [...p.domains, ...p.vercelDomains].some((d) => bareHost(d) === host),
+    });
+    out[site.id] = { projectId: ids[0] || '', projectIds: ids, manual };
   }
   return out;
 }
@@ -399,7 +402,7 @@ export function vercelRoutes({ vercel, store, siteOr404, auth }) {
         sites: sites.filter((s) => !s.demo).map((s) => ({ id: s.id, label: s.label, host: s.host, propertyId: s.propertyId || '', ...matched[s.id] })),
       };
     }],
-    ['POST', /^\/api\/vercel\/match$/, async ({ body }) => vercel.setMatch(body.siteId, body.projectId)],
+    ['POST', /^\/api\/vercel\/match$/, async ({ body }) => vercel.setMatch(body.siteId, body.projectIds ?? body.projectId)],
     ['GET', /^\/api\/vercel\/projects\/(prj_[A-Za-z0-9]+)\/deployments$/, async ({ match, query }) =>
       ({ deployments: await vercel.deployments(match[1], { limit: Number(query.get('limit')) || 20, target: query.get('target') || '', fresh: fresh(query) }) })],
     ['GET', /^\/api\/vercel\/projects\/(prj_[A-Za-z0-9]+)\/analytics$/, async ({ match, query }) =>

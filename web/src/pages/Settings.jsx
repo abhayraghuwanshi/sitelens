@@ -6,7 +6,7 @@ import { usePhoneWidth } from '../next/Page.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
-import { ProductForm, ProductStages, productFormState, useFocusStage, hostsOf, HOST_BRAND } from './settings/Products.jsx';
+import { ProductForm, ProductStages, productFormState, useFocusStage, hostsOf, projectNames, HOST_BRAND } from './settings/Products.jsx';
 import { BingSettings, KeyForm } from './settings/BingSettings.jsx';
 import { useOtherSources, OtherSourceFields, saveSourcePicks } from './settings/SiteSources.jsx';
 import { GitHubRepos } from './settings/GitHubRepos.jsx';
@@ -382,7 +382,7 @@ function SiteParts({ site, setup, databases, onPart, onRemove }) {
     analytics: [site.host, site.propertyId && 'GA4', site.searchSite && 'Search Console'].filter(Boolean).join(' · '),
     bigquery: site.bq ? `${site.bq.dataProject}.${site.bq.dataset}` : '',
     domains: (p?.domains || []).map((d) => d.name).join(', '),
-    hosting: hosts.map((h) => hostLabel(setup, h.provider)).join(', '),
+    hosting: hosts.map((h) => `${hostLabel(setup, h.provider)}${projectNames(h, setup).length > 1 ? ` (${projectNames(h, setup).join(', ')})` : ''}`).join(', '),
     databases: databases.saved.map((d) => d.name).join(', '),
     code: n(p?.repos?.length, 'repo'),
     distribution: n(p?.extensionIds?.length, 'listing'),
@@ -440,9 +440,11 @@ function SiteSources({ site, product, setup, databases }) {
   if (site.propertyId) items.push({ brand: 'analytics', title: `GA4 property ${site.propertyId}` });
   if (site.searchSite) items.push({ brand: 'search', title: `Search Console: ${site.searchSite}` });
   if (site.bq) items.push({ brand: 'bigquery', title: `BigQuery: ${site.bq.dataProject}.${site.bq.dataset}${site.bq.sessionsTable ? ' (rollup)' : ''}` });
-  for (const { provider } of hostsOf(product, setup, site.id)) {
-    const label = hostLabel(setup, provider);
-    items.push({ brand: HOST_BRAND[provider], title: `Runs on ${label}`, text: HOST_BRAND[provider] ? '' : label });
+  for (const host of setup ? hostsOf(product, setup, site.id) : []) {
+    const brand = HOST_BRAND[host.provider];
+    const label = hostLabel(setup, host.provider);
+    const names = projectNames(host, setup);
+    items.push({ brand, title: `Runs on ${label}${names.length ? `: ${names.join(', ')}` : ''}`, text: brand ? '' : label, count: names.length });
   }
   for (const d of databases ? [...databases.saved, databases.named].filter(Boolean) : []) items.push({ brand: d.platform, title: `Database: ${d.name}` });
   if (product?.repos.length) items.push({ brand: 'github', title: product.repos.join(', '), count: product.repos.length });

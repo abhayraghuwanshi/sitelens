@@ -91,10 +91,13 @@ test('matchSites matches by domain ignoring www, and manual overrides win', () =
   const projects = PROJECTS.map(publicProject);
   const sites = [{ id: 'a', host: 'tradifycapital.in' }, { id: 'b', host: 'www.kazekit.com' }, { id: 'c', host: 'kazekit.com' }, { id: 'demo', demo: true, host: 'kazekit.com' }];
   assert.deepEqual(matchSites(sites, projects, { c: '' }), {
-    a: { projectId: 'prj_tradify01', manual: false },
-    b: { projectId: 'prj_kazekit01', manual: false },
-    c: { projectId: '', manual: true },
+    a: { projectId: 'prj_tradify01', projectIds: ['prj_tradify01'], manual: false },
+    b: { projectId: 'prj_kazekit01', projectIds: ['prj_kazekit01'], manual: false },
+    c: { projectId: '', projectIds: [], manual: true },
   });
+  // Several from one account: the one that serves the address leads, and a deleted one is dropped.
+  assert.deepEqual(matchSites(sites, projects, { c: ['prj_tradify01', 'prj_gone', 'prj_kazekit01'] }).c,
+    { projectId: 'prj_kazekit01', projectIds: ['prj_kazekit01', 'prj_tradify01'], manual: true });
 });
 
 test('daily aligns buckets to dates and blanks days before the window', () => {
@@ -158,6 +161,14 @@ test('saveToken verifies before storing; a bad token is a clear error', async ()
     await assert.rejects(vercel.saveToken('', 'nope'), (err) => err.kind === 'validation');
     await vercel.setMatch('desk', 'prj_kazekit01');
     assert.equal((await vercel.matches(await store.sites())).desk.projectId, 'prj_kazekit01');
+    // Two projects in the same account: both are linked, and each deploy says which one it was.
+    await vercel.setMatch('desk', ['prj_kazekit01', 'prj_tradify01', 'prj_kazekit01']);
+    assert.deepEqual((await vercel.matches(await store.sites())).desk.projectIds, ['prj_kazekit01', 'prj_tradify01']);
+    assert.deepEqual((await vercel.annotations({ scopes: ['site:desk'], from: '2026-10-01' })).map((d) => d.label), ['Deploy kazekit: Ship it', 'Deploy tradify: Ship it']);
+    assert.deepEqual((await vercel.annotations({ scopes: ['site:tradify'], from: '2026-10-01' })).map((d) => d.label), ['Deploy: Ship it']);
+    await assert.rejects(vercel.setMatch('desk', ['prj_kazekit01', 'nope']), (err) => err.kind === 'validation');
+    await vercel.setMatch('desk', []);
+    assert.deepEqual((await vercel.matches(await store.sites())).desk.projectIds, []);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

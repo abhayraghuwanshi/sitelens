@@ -21,6 +21,7 @@
 
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
+import { idList, linksOf } from './host-links.mjs';
 
 const GRAPHQL = 'https://api.fly.io/graphql';
 const PROM = (org) => `https://api.fly.io/prometheus/${encodeURIComponent(org)}/api/v1`;
@@ -168,11 +169,12 @@ export function createFly({ store, env = process.env, cacheDb = null, fetchImpl 
     return matchFlySites(sites, await apps(opts), cfg.appMap);
   }
 
-  async function setMatch(siteId, appName) {
-    const name = String(appName ?? '').trim();
-    if (name && !APP_NAME.test(name)) throw new EngineError('That isn’t a Fly app name.', { kind: 'validation' });
+  // One app name or several; none means "not on Fly".
+  async function setMatch(siteId, appNames) {
+    const names = idList(appNames);
+    if (names.some((n) => !APP_NAME.test(n))) throw new EngineError('That isn’t a Fly app name.', { kind: 'validation' });
     await store.update((s) => {
-      s.fly = { ...(s.fly || {}), appMap: { ...(s.fly?.appMap || {}), [siteId]: name } };
+      s.fly = { ...(s.fly || {}), appMap: { ...(s.fly?.appMap || {}), [siteId]: names } };
     });
     return { ok: true };
   }
@@ -309,17 +311,18 @@ export function createFly({ store, env = process.env, cacheDb = null, fetchImpl 
     const since = from ? Date.parse(`${from}T00:00:00Z`) : now() - 365 * DAY;
     const until = to ? Date.parse(`${to}T23:59:59Z`) : now();
     const lists = await Promise.all(Object.entries(matched)
-      .filter(([siteId, m]) => m.app && (!wanted || wanted.has(`site:${siteId}`)))
-      .map(async ([siteId, m]) => (await releases(m.app).catch(() => []))
+      .filter(([siteId]) => !wanted || wanted.has(`site:${siteId}`))
+      .flatMap(([siteId, m]) => m.apps.map((app) => [siteId, app]))
+      .map(async ([siteId, app]) => (await releases(app).catch(() => []))
         .filter((r) => r.created >= since && r.created <= until && /^(complete|succeeded|successful)$/.test(r.status))
         .map((r) => ({
-          id: `fly-${m.app}-v${r.version}`,
+          id: `fly-${app}-v${r.version}`,
           date: isoDay(r.created),
           at: r.created,
-          label: `Deploy ${m.app} v${r.version}${r.description ? `: ${r.description}` : ''}`.slice(0, 140),
+          label: `Deploy ${app} v${r.version}${r.description ? `: ${r.description}` : ''}`.slice(0, 140),
           kind: 'deploy',
           source: 'fly',
-          url: `https://fly.io/apps/${m.app}/releases`,
+          url: `https://fly.io/apps/${app}/releases`,
           scope: `site:${siteId}`,
         }))));
     return lists.flat();
@@ -401,14 +404,11 @@ export function matchFlySites(sites, apps, appMap = {}) {
   const out = {};
   for (const site of sites) {
     if (site.demo) continue;
-    if (Object.hasOwn(appMap, site.id)) {
-      const manual = appMap[site.id];
-      out[site.id] = { app: apps.some((a) => a.name === manual) ? manual : '', manual: true };
-      continue;
-    }
     const host = bareHost(site.host);
-    const hit = host && apps.find((a) => [a.hostname, ...a.domains].some((d) => bareHost(d) === host));
-    out[site.id] = { app: hit ? hit.name : '', manual: false };
+    const { ids, manual } = linksOf(site, apps, appMap, {
+      idOf: (a) => a.name, serves: (a) => Boolean(host) && [a.hostname, ...a.domains].some((d) => bareHost(d) === host),
+    });
+    out[site.id] = { app: ids[0] || '', apps: ids, manual };
   }
   return out;
 }
@@ -426,9 +426,9 @@ export function flyRoutes({ fly, store }) {
       const list = await fly.apps({ fresh: query.has('fresh') });
       const sites = (await store.sites()).filter((s) => !s.demo);
       const matched = await fly.matches(sites);
-      return { apps: list, sites: sites.map((s) => ({ id: s.id, label: s.label || s.host, host: s.host || '', ...(matched[s.id] || { app: '', manual: false }) })) };
+      return { apps: list, sites: sites.map((s) => ({ id: s.id, label: s.label || s.host, host: s.host || '', ...(matched[s.id] || { app: '', apps: [], manual: false }) })) };
     }],
-    ['POST', /^\/api\/fly\/match$/, async ({ body }) => fly.setMatch(body.siteId, body.app)],
+    ['POST', /^\/api\/fly\/match$/, async ({ body }) => fly.setMatch(body.siteId, body.apps ?? body.app)],
     ['GET', /^\/api\/fly\/apps\/([a-z0-9-]{1,63})$/, async ({ match, query }) => {
       const app = await appOf(match[1]);
       const fresh = { fresh: query.has('fresh') };

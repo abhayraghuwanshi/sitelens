@@ -3,7 +3,7 @@ import { formatNumber, formatRelative } from '@shared/format.js';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
-import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, Facts, SecretField, SeveralPicked } from './ConnectionKit.jsx';
 
 // Fly.io: a token, then each app with the site it serves, its machines, edge
 // traffic and recent releases. Releases show on the matched site's Timeline.
@@ -54,7 +54,7 @@ function FlyApps() {
   if (list.error) return <Section title="Your apps"><ErrorState error={list.error} onRetry={list.reload} /></Section>;
   if (!list.data) return <Section title="Your apps"><Loading height={160} /></Section>;
   const { apps, sites } = list.data;
-  const siteFor = (app) => sites.find((x) => x.app === app);
+  const siteFor = (app) => sites.find((x) => x.apps.includes(app));
 
   async function match(siteId, app) {
     await api.post('/fly/match', { siteId, app });
@@ -68,10 +68,10 @@ function FlyApps() {
           {sites.map((x) => (
             <div key={x.id} class="cx-list-row">
               <span class="cx-list-name"><b>{x.label}</b><span class="small muted">{x.host || 'no address'}{x.manual ? ' · picked by hand' : x.app ? ' · matched by domain' : ''}</span></span>
-              <select value={x.app} aria-label={`Fly app for ${x.label}`} onChange={(e) => match(x.id, e.currentTarget.value)}>
+              {x.apps.length > 1 ? <SeveralPicked names={x.apps} site={x.id} /> : <select value={x.app} aria-label={`Fly app for ${x.label}`} onChange={(e) => match(x.id, e.currentTarget.value)}>
                 <option value="">Not on Fly</option>
                 {apps.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-              </select>
+              </select>}
             </div>
           ))}
         </div>

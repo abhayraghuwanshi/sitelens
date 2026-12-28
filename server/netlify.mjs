@@ -11,6 +11,7 @@
 
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
+import { idList, linksOf } from './host-links.mjs';
 
 const API = 'https://api.netlify.com/api/v1';
 const DAY = 86_400_000;
@@ -134,11 +135,12 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     return matchNetlifySites(sitesToMatch, await sites(opts), cfg.siteMap);
   }
 
-  async function setMatch(siteId, netlifySiteId) {
+  // One Netlify site ID or several; none means "not on Netlify".
+  async function setMatch(siteId, netlifySiteIds) {
     const id = String(siteId ?? '');
     if (!SITE_ID.test(id)) throw new EngineError('Unknown site.', { kind: 'validation' });
-    const picked = String(netlifySiteId ?? '').trim();
-    if (picked && !SITE_ID.test(picked)) throw new EngineError('That isn’t a Netlify site ID.', { kind: 'validation' });
+    const picked = idList(netlifySiteIds);
+    if (picked.some((x) => !SITE_ID.test(x))) throw new EngineError('That isn’t a Netlify site ID.', { kind: 'validation' });
     await store.update((s) => {
       s.netlify = { ...(s.netlify || {}), siteMap: { ...(s.netlify?.siteMap || {}), [id]: picked } };
     });
@@ -166,17 +168,18 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     const since = from ? Date.parse(`${from}T00:00:00Z`) : now() - 365 * DAY;
     const until = to ? Date.parse(`${to}T23:59:59Z`) : now();
     const rows = await Promise.all(Object.entries(matched)
-      .filter(([siteId, m]) => m.siteId && (!wanted || wanted.has(`site:${siteId}`)))
-      .map(async ([siteId, m]) => (await deploys(m.siteId).catch(() => []))
+      .filter(([siteId]) => !wanted || wanted.has(`site:${siteId}`))
+      .flatMap(([siteId, m]) => m.siteIds.map((id) => [siteId, id]))
+      .map(async ([siteId, id]) => (await deploys(id).catch(() => []))
         .filter((d) => d.context === 'production' && (d.state === 'ready' || FAILURE.has(d.state)) && d.created >= since && d.created <= until)
         .map((d) => ({
           id: `netlify-${d.id}`,
           date: isoDay(d.created),
           at: d.created,
-          label: `${FAILURE.has(d.state) ? 'Failed deploy' : 'Deploy'} on ${nameOf(m.siteId)}${d.commit ? `: ${d.commit}` : ''}`.slice(0, 140),
+          label: `${FAILURE.has(d.state) ? 'Failed deploy' : 'Deploy'} on ${nameOf(id)}${d.commit ? `: ${d.commit}` : ''}`.slice(0, 140),
           kind: 'deploy',
           source: 'netlify',
-          url: `https://app.netlify.com/sites/${encodeURIComponent(nameOf(m.siteId))}/deploys/${encodeURIComponent(d.id)}`,
+          url: `https://app.netlify.com/sites/${encodeURIComponent(nameOf(id))}/deploys/${encodeURIComponent(d.id)}`,
           scope: `site:${siteId}`,
         }))));
     return rows.flat();
@@ -226,14 +229,11 @@ export function matchNetlifySites(sites, netlifySites, siteMap = {}) {
   const out = {};
   for (const site of sites) {
     if (site.demo) continue;
-    if (Object.hasOwn(siteMap, site.id)) {
-      const manual = siteMap[site.id];
-      out[site.id] = { siteId: netlifySites.some((n) => n.id === manual) ? manual : '', manual: true };
-      continue;
-    }
     const host = bareHost(site.host);
-    const hit = host && netlifySites.find((n) => netlifyHosts(n).some((d) => bareHost(d) === host));
-    out[site.id] = { siteId: hit ? hit.id : '', manual: false };
+    const { ids, manual } = linksOf(site, netlifySites, siteMap, {
+      idOf: (n) => n.id, serves: (n) => Boolean(host) && netlifyHosts(n).some((d) => bareHost(d) === host),
+    });
+    out[site.id] = { siteId: ids[0] || '', siteIds: ids, manual };
   }
   return out;
 }
@@ -248,10 +248,10 @@ export function netlifyRoutes({ netlify, store }) {
       const matched = await netlify.matches(sites);
       return {
         netlifySites: list,
-        sites: sites.map((s) => ({ id: s.id, label: s.label || s.host, host: s.host || '', ...(matched[s.id] || { siteId: '', manual: false }) })),
+        sites: sites.map((s) => ({ id: s.id, label: s.label || s.host, host: s.host || '', ...(matched[s.id] || { siteId: '', siteIds: [], manual: false }) })),
       };
     }],
-    ['POST', /^\/api\/netlify\/match$/, async ({ body }) => netlify.setMatch(body.siteId, body.netlifySiteId)],
+    ['POST', /^\/api\/netlify\/match$/, async ({ body }) => netlify.setMatch(body.siteId, body.netlifySiteIds ?? body.netlifySiteId)],
     ['GET', /^\/api\/netlify\/sites\/([\w-]{1,80})\/deploys$/, async ({ match, query }) =>
       ({ deploys: await netlify.deploys(match[1], { fresh: query.has('fresh') }) })],
   ];

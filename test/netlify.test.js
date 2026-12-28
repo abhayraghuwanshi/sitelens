@@ -64,14 +64,14 @@ test('matchNetlifySites: custom domain, alias or *.netlify.app, www ignored; a h
     { id: 'e', host: 'nothing.example' },
   ];
   assert.deepEqual(matchNetlifySites(sites, list), {
-    a: { siteId: 's1', manual: false },
-    b: { siteId: 's2', manual: false },
-    c: { siteId: 's3', manual: false },
-    d: { siteId: 's1', manual: false },
-    e: { siteId: '', manual: false },
+    a: { siteId: 's1', siteIds: ['s1'], manual: false },
+    b: { siteId: 's2', siteIds: ['s2'], manual: false },
+    c: { siteId: 's3', siteIds: ['s3'], manual: false },
+    d: { siteId: 's1', siteIds: ['s1'], manual: false },
+    e: { siteId: '', siteIds: [], manual: false },
   });
-  assert.deepEqual(matchNetlifySites(sites, list, { c: 's1', a: '' }).c, { siteId: 's1', manual: true });
-  assert.deepEqual(matchNetlifySites(sites, list, { c: 's1', a: '' }).a, { siteId: '', manual: true }, 'an empty pick means “not on Netlify”');
+  assert.deepEqual(matchNetlifySites(sites, list, { c: 's1', a: '' }).c, { siteId: 's1', siteIds: ['s1'], manual: true });
+  assert.deepEqual(matchNetlifySites(sites, list, { c: 's1', a: '' }).a, { siteId: '', siteIds: [], manual: true }, 'an empty pick means “not on Netlify”');
 });
 
 test('saving a token checks it first; a bad one is refused and not saved', async () => {

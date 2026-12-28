@@ -94,7 +94,7 @@ test('setup.save writes the hosting choice through to Firebase and Vercel links'
   assert.deepEqual((await again.save({ label: 'App', siteId: 's1', hosting: { provider: 'firebase', firebase: { project: 'new-proj-1', service: 'web' } } })).linked, []);
   assert.equal(calls.length, 0);
   await setup.save({ label: 'App', siteId: 's1', hosting: { provider: 'vercel', vercel: { projectId: 'prj_abc123' } } });
-  assert.deepEqual(calls.at(-1), ['vercel', 's1', 'prj_abc123']);
+  assert.deepEqual(calls.at(-1), ['vercel', 's1', ['prj_abc123']]);
   assert.ok(saved);
 });
 
@@ -111,9 +111,9 @@ test('setup.save links the chosen Netlify site or Fly.io app to the site', async
     mentions: {},
   });
   assert.deepEqual((await setup.save({ label: 'App', siteId: 's1', hosting: { provider: 'netlify', netlify: { siteId: 'abc-123' } } })).linked, ['netlify']);
-  assert.deepEqual(calls.at(-1), ['netlify', 's1', 'abc-123']);
+  assert.deepEqual(calls.at(-1), ['netlify', 's1', ['abc-123']]);
   assert.deepEqual((await setup.save({ label: 'App', siteId: 's1', hosting: { provider: 'fly', fly: { app: 'my-app' } } })).linked, ['fly']);
-  assert.deepEqual(calls.at(-1), ['fly', 's1', 'my-app']);
+  assert.deepEqual(calls.at(-1), ['fly', 's1', ['my-app']]);
   // Bad IDs are refused before anything is linked.
   await assert.rejects(setup.save({ label: 'App', siteId: 's1', hosting: { provider: 'fly', fly: { app: 'Not An App' } } }), /Fly\.io app/);
   await assert.rejects(setup.save({ label: 'App', siteId: 's1', hosting: { provider: 'netlify', netlify: { siteId: 'a b' } } }), /Netlify site/);
@@ -136,19 +136,24 @@ test('a site can run on several hosts, and taking one out unlinks only that one'
     vercel: matcher('vercel'), netlify: matcher('netlify'), fly: matcher('fly'),
     journey: {}, mentions: {},
   });
-  const vercel = { provider: 'vercel', vercel: { projectId: 'prj_abc123' } };
-  const fly = { provider: 'fly', fly: { app: 'my-app' } };
+  const vercel = { provider: 'vercel', vercel: { projectIds: ['prj_abc123', 'prj_def456'] } };
+  const fly = { provider: 'fly', fly: { apps: ['my-app'] } };
   const firebase = { provider: 'firebase', firebase: { project: 'my-proj-1', service: 'web' } };
   const save = async (hosts, hostsBefore) => { calls.length = 0; return setup.save({ label: 'App', siteId: 's1', hosts, hostsBefore }); };
 
   const both = await save([vercel, fly, { provider: 'fly', fly: { app: 'other' } }], []);
   assert.deepEqual(both.hosts, [vercel, fly], 'one entry a host');
   assert.deepEqual(both.linked, ['vercel', 'fly']);
-  assert.deepEqual(calls, [['vercel', 's1', 'prj_abc123'], ['fly', 's1', 'my-app']]);
+  assert.deepEqual(calls, [['vercel', 's1', ['prj_abc123', 'prj_def456']], ['fly', 's1', ['my-app']]]);
 
   const one = await save([fly], [vercel, fly]);
   assert.deepEqual(one.unlinked, ['vercel']);
-  assert.deepEqual(calls, [['fly', 's1', 'my-app'], ['vercel', 's1', '']]);
+  assert.deepEqual(calls, [['fly', 's1', ['my-app']], ['vercel', 's1', []]]);
+
+  // One of two projects taken out: the other stays linked.
+  const fewer = await save([{ provider: 'vercel', vercel: { projectIds: ['prj_def456'] } }], [vercel]);
+  assert.deepEqual([fewer.unlinked, calls], [[], [['vercel', 's1', ['prj_def456']]]]);
+  await assert.rejects(save([{ provider: 'vercel', vercel: { projectIds: ['prj_abc123', 'nope'] } }], []), /Vercel project ID/);
 
   // Still picked, but no app chosen any more.
   assert.deepEqual((await save([{ provider: 'fly' }], [fly])).unlinked, ['fly']);
@@ -162,9 +167,9 @@ test('a site can run on several hosts, and taking one out unlinks only that one'
 });
 
 test('a product saved with one host reads as a list of hosts', async () => {
-  const saved = { products: [{ id: 'app', label: 'App', siteId: 's1', hosting: { provider: 'fly' } }, { id: 'b', label: 'B', siteId: 's2', hosts: [{ provider: 'vercel' }] }] };
+  const saved = { products: [{ id: 'app', label: 'App', siteId: 's1', hosting: { provider: 'fly', fly: { app: 'my-app' } } }, { id: 'b', label: 'B', siteId: 's2', hosts: [{ provider: 'vercel' }] }] };
   const products = createProducts({ store: { get: async () => saved } });
   const [a, b] = await products.list();
-  assert.deepEqual(a, { id: 'app', label: 'App', siteId: 's1', hosts: [{ provider: 'fly' }] });
+  assert.deepEqual(a, { id: 'app', label: 'App', siteId: 's1', hosts: [{ provider: 'fly', fly: { apps: ['my-app'] } }] }, 'and its single app as a list of apps');
   assert.deepEqual(b.hosts, [{ provider: 'vercel' }]);
 });

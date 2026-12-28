@@ -1,4 +1,5 @@
 import { githubStatus } from './github.mjs';
+import { idList } from './host-links.mjs';
 
 // How often each source syncs in the background (the timers in calendar-store,
 // bing, github-sync, cws and firebase), so the Jobs page can say when it runs next.
@@ -65,7 +66,7 @@ export function createTimelineSources({ store, history, auth, github, githubSour
         lastSync: link?.lastSync, settings: `${edit}&part=hosting`, timeline: {},
       });
     }
-    if (state.vercel?.projectMap?.[siteId]) {
+    if (idList(state.vercel?.projectMap?.[siteId]).length) {
       const status = await vercel.status();
       rows.push({
         id: 'vercel', label: 'Vercel', output: 'Production deploys in Trends',
@@ -78,7 +79,7 @@ export function createTimelineSources({ store, history, auth, github, githubSour
       if (matched[siteId]?.app) {
         const status = await fly.status();
         rows.push({
-          id: 'fly', label: 'Fly.io', output: `Releases of ${matched[siteId].app} in Trends`,
+          id: 'fly', label: 'Fly.io', output: `Releases of ${matched[siteId].apps.join(' and ')} in Trends`,
           status: status.lastError ? 'Connection needs attention' : 'Fetched when you open Trends',
           settings: '#/account?i=fly', timeline: {},
         });
