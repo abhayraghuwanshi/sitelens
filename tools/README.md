@@ -55,8 +55,8 @@ and Bing Webmaster Tools.
 
 Every public page (tools, guides, the home page) loads the Google tag from
 `tools/site.config.json` (`GTM-…` or `G-…`) via `assets/ga.js`, and
-`assets/site.js` pushes these events to the dataLayer. Nothing a visitor types
-is ever sent.
+`assets/site.js` sends these events straight to GA4 through that tag. Nothing a
+visitor types is ever sent.
 
 | Event | When | Parameters |
 |---|---|---|
@@ -67,13 +67,11 @@ is ever sent.
 | `cta_click` | Link to Kauzl, the demo, sign-in, a tool or a guide | `location`, `detail` (path) |
 | `guide_read` | 75% of a guide scrolled into view | `guide` |
 | `waitlist_join` | Early-access form sent (home, sign-in, /waitlist), or a sign-in by someone not invited | `detail` (where) |
-| `sign_up`, `login` | First / later Google sign-in, sent from the short /signed-in page | `detail` (`google`) |
+| `sign_up`, `login` | First / later Google sign-in, sent from the short /signed-in page | `method` (`google`) |
 
-To send them to GA4 from Tag Manager: create Data Layer Variables `tool`,
-`guide`, `detail` and `location`; a Custom Event trigger with event name
-`^(tool_|cta_|guide_|waitlist_join$|sign_up$|login$)` (regex); and a **GA4 Event** tag with event name
-`{{Event}}`, those four as parameters, fired by that trigger. Then register
-`tool`, `guide`, `detail` and `location` as event-scoped custom dimensions in GA4.
+Tag Manager needs only the Google tag (`G-…`); don't add triggers for these events
+there, or each would count twice. To split reports by `tool`, `guide`, `detail`,
+`location` or `method`, register them as event-scoped custom dimensions in GA4.
 
 ## Getting the traffic
 

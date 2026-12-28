@@ -876,8 +876,10 @@ async function readJson(req) {
   }
 }
 
+// Cloudflare, in front of kauzl.com, swaps a 502's body for a page of its own, which hid the
+// reason. 424 says the same (something we depend on failed) and gets through.
 function send(res, status, data, headers = {}) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.writeHead(status === 502 ? 424 : status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(data));
 }
 
@@ -886,7 +888,7 @@ function sendError(res, err) {
   if (err instanceof AuthError) return send(res, 401, { error: err.message, kind: 'auth' });
   if (err instanceof EngineError) return send(res, err.status, { error: err.message, kind: err.kind, hint: err.hint });
   if (err instanceof SourceError) {
-    const status = { validation: 400, notfound: 404, auth: 401, 'needs-github': 409, 'needs-listing-ga': 409 }[err.kind] || 502;
+    const status = { validation: 400, notfound: 404, auth: 401, permission: 403, 'needs-github': 409, 'needs-listing-ga': 409 }[err.kind] || 502;
     return send(res, status, { error: err.message, kind: err.kind, hint: err.hint });
   }
   if (err instanceof BigQueryError) {

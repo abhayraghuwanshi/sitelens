@@ -1,8 +1,13 @@
 // Helpers shared by every tool page.
 
 // ── Usage analytics ──────────────────────────────────────
-// Events go to Google Tag Manager's dataLayer (GTM-…, loaded by ga.js); GTM
-// forwards them to GA4. Only what was done is sent, never what was typed.
+// Events go straight to GA4 through the Google tag that ga.js loads, so Tag Manager
+// needs no triggers of its own. Only what was done is sent, never what was typed.
+function send(event, params) {
+  window.dataLayer = window.dataLayer || [];
+  // The Google tag reads commands as an arguments object, not an array.
+  (window.gtag || function () { window.dataLayer.push(arguments); })('event', event, params);
+}
 // The page says what it is on <body data-page="tool:utm-builder">.
 const [pageKind, pageSlug] = (document.body?.dataset.page || 'page:').split(':');
 const sent = new Set();
@@ -10,8 +15,7 @@ export function track(event, params = {}, { once = false } = {}) {
   const key = `${event}|${params.detail ?? ''}`;
   if (once && sent.has(key)) return;
   sent.add(key);
-  window.dataLayer = window.dataLayer || [];
-  window.dataLayer.push({ event, [pageKind === 'guide' ? 'guide' : 'tool']: pageSlug || undefined, ...params });
+  send(event, { ...(pageSlug ? { [pageKind === 'guide' ? 'guide' : 'tool']: pageSlug } : {}), ...params });
 }
 // A result: sent once per distinct detail, so typing doesn't flood GA4.
 export const trackResult = (detail) => track('tool_result', { detail: String(detail) }, { once: true });
@@ -134,14 +138,15 @@ if (pageKind === 'tool') {
 }
 // Something the server just did for this visitor (joined the waitlist, signed
 // in): <body data-event="waitlist_join" data-event-detail="home" data-then="/">.
-// Sent once; with data-then, the page moves on once GTM has sent it (or 1.5 s).
+// Sent once; with data-then, the page moves on once it's sent (or 1.5 s).
 {
   const { event, eventDetail, then } = document.body?.dataset || {};
   if (event) {
     let gone = false;
     const go = () => { if (then && !gone) { gone = true; location.replace(then); } };
-    window.dataLayer = window.dataLayer || [];
-    window.dataLayer.push({ event, detail: eventDetail || undefined, eventCallback: go, eventTimeout: 1500 });
+    // GA4's own name for how someone signed in is `method`.
+    const how = event === 'login' || event === 'sign_up' ? 'method' : 'detail';
+    send(event, { ...(eventDetail ? { [how]: eventDetail } : {}), ...(then ? { event_callback: go, event_timeout: 1500 } : {}) });
     if (then) setTimeout(go, 1500);
   }
 }

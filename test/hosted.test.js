@@ -859,3 +859,12 @@ test('the sign-in page offers starting in this browser before Google', async () 
   const page = (await call('/login')).body;
   assert.ok(page.indexOf('href="/start"') > 0 && page.indexOf('href="/start"') < page.indexOf('href="/login/google"'));
 });
+
+test('a source that fails says why: never a 502, whose body Cloudflare replaces', async () => {
+  const src = await readFile(new URL('../server/index.mjs', import.meta.url), 'utf8');
+  assert.match(src, /writeHead\(status === 502 \? 424 : status/);
+  const { cookie } = await signIn('alice@example.com');
+  const res = await call('/api/extensions/abcdefghijklmnopabcdefghijklmnop/analytics', { cookie });
+  assert.notEqual(res.status, 502);
+  assert.ok(JSON.parse(res.body).error);
+});
