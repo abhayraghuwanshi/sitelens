@@ -61,6 +61,7 @@ import { createRedditCycles, redditCycleRoutes } from './reddit-cycles.mjs';
 import { createPageJourney, pageJourneyRoutes } from './page-journey.mjs';
 import { createCalendarStore } from './calendar-store.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
+import { createPhoneLens } from './phone-lens.mjs';
 import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.mjs';
 import { createAnalyst, analystRoutes } from './claude-analyst.mjs';
 import { createCustomMetrics, customMetricRoutes } from './custom-metrics.mjs';
@@ -201,9 +202,10 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const automaticJobs = createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly, plausible, netlify });
   const timelineJobs = createTimelineJobs({ store, github, metrics: customMetrics, automaticJobs, fetchImpl });
   const connect = createConnect({ store, env, fetchImpl, baseUrl: env.STUDIO_HOST ? `https://${env.STUDIO_HOST}` : `http://127.0.0.1:${port}` });
-  const calendar = createCalendar({ store, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
+  const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
   const phone = createPhone({ calendar, history, engines, store });
+  const phoneLens = createPhoneLens({ calendar, store, auth });
   const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
   const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
   // Diagnose: run a check on one page; each run lands on that page's timeline.
@@ -278,7 +280,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...redditCycleRoutes({ cycles: redditCycles, siteOr404 }),
     ...articleEditorRoutes({ editor, siteOr404 }),
     ...calendarRoutes({ calendar, history }),
-    ...phoneRoutes({ phone }),
+    ...phoneRoutes({ phone, lens: phoneLens, analyst }),
     ...storyRoutes({ story, siteOr404 }),
     ...todoRoutes({ todos }),
     ...nextStepRoutes({ story, engines, outcomes, posts, store, siteOr404 }),
@@ -351,6 +353,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ['GET', /^\/api\/state$/, async () => {
       return {
         hosted,
+        name: (await store.get()).profileName || '',
         auth: await auth.status(),
         sites: (await store.sites()).map(publicSite),
         ranges: { ...engines.ranges, history: HISTORY_RANGES.map(({ key, label }) => ({ key, label })) },
@@ -363,6 +366,12 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
           extensions: (await extensions.list()).length,
         },
       };
+    }],
+    // What Home calls you.
+    ['POST', /^\/api\/profile$/, async ({ body }) => {
+      const name = String(body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      await store.update((s) => ({ ...s, profileName: name }));
+      return { name };
     }],
     // One status line per integration for Settings → Integrations.
     ['GET', /^\/api\/integrations$/, async () => {

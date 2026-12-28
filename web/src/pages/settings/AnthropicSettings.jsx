@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Steps, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
 
 // Claude: answer checks with live web search, in each site's AI search view.
 export function AnthropicSettings() {
@@ -34,15 +34,6 @@ export function AnthropicSettings() {
         ]} />
       </Section>
 
-      {!s.source && (
-        <Section title="Set up">
-          <Steps items={[
-            { title: 'Create an API key', body: 'In the Claude Console, under API keys.', href: 'https://console.anthropic.com/settings/keys', cta: 'Claude Console' },
-            { title: 'Paste it below', body: 'Kauzl checks it and keeps it on this machine.' },
-            { title: 'Add questions to a site', body: 'In the site’s AI search view, then press Run.' },
-          ]} />
-        </Section>
-      )}
 
       <Section title="API key">
         <SecretField label="Anthropic API key" placeholder="sk-ant-…" source={s.source || ''} envName="ANTHROPIC_API_KEY"

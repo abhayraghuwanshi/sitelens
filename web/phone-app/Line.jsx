@@ -1,13 +1,14 @@
-// The one graph: what came, dots for what is likely next, and your posts on it.
+// The one graph: what came, with its numbers up the side, and your posts on it.
 // It is always the same line. A new number, site or date bends it into a new shape.
 // Slide a finger along it and the big number above follows.
 import { useRef } from 'preact/hooks';
 import { Badge, kindOf, HUE } from './looks.jsx';
 import { useOnce, useSpring } from './motion.jsx';
-import { say } from './words.js';
+import { scaleOf } from './scale.js';
+import { short } from './words.js';
 
-const W = 342, H = 222, TOP = 46, FLOOR = 188, EDGE = 6;
-const CAME = 120, NEXT = 40; // points a moving line is drawn with
+const W = 342, H = 222, TOP = 34, FLOOR = 188, EDGE = 6;
+const CAME = 120; // points a moving line is drawn with
 const f = (n) => +n.toFixed(1);
 
 // Slopes that never let the line swing past its own points.
@@ -57,42 +58,33 @@ export function Line({ line, color, money, currency, tip, onTip, label }) {
   opened = true;
   const walk = useOnce(first.current, 1250);
 
-  const all = [...line.points, ...line.ahead];
-  const values = all.map((p) => p.v);
-  const hi = Math.max(...values, 1);
-  const lo = line.zero ? 0 : Math.min(...values);
-  // Unless it starts from nothing, the line leaves its quietest day a little off the floor.
-  const base = line.zero ? 0 : Math.max(0, lo - (hi - lo) * 0.18);
-  const x = (at) => EDGE + (at / Math.max(1, line.max)) * (W - EDGE * 2);
-  const y = (v) => FLOOR - ((FLOOR - TOP) * (v - base)) / (hi - base || 1);
+  const all = line.points;
+  const scale = scaleOf(Math.max(...all.map((p) => p.v)), { money });
+  const marks = scale.map((v) => ({ v, text: short(v, { money, currency }) }));
+  // The line starts right of the longest number.
+  const left = 14 + Math.max(...marks.map((m) => m.text.length)) * 7.5;
+  const x = (at) => left + (at / Math.max(0.01, line.max)) * (W - EDGE - left);
+  const y = (v) => FLOOR - ((FLOOR - TOP) * v) / scale.at(-1);
   const xy = (p) => [x(p.at), y(p.v)];
-  const done = line.points.map(xy);
-  const ahead = line.ahead.length ? [done.at(-1), ...line.ahead.map(xy)] : [];
+  const done = all.map(xy);
   const touched = tip !== null && all[tip];
   const spot = touched ? xy(all[tip]) : done.at(-1);
 
-  // With nothing ahead, the dots wait folded up on the last point.
-  const [shape, settled] = useSpring([...sample(done, CAME), ...sample(ahead.length ? ahead : [done.at(-1)], NEXT)].flat());
+  const [shape, settled] = useSpring(sample(done, CAME).flat());
   const [dot] = useSpring(spot, { speed: touched ? 34 : 11 });
   const ready = settled && walk === 1;
-  const moving = pairs(shape);
-  const upTo = EDGE + walk * (W - EDGE * 2);
-  const came = until(moving.slice(0, CAME), walk === 1 ? W : upTo);
-  const next = until(moving.slice(CAME), walk === 1 ? W : upTo);
+  const upTo = left + walk * (W - EDGE - left);
+  const came = until(pairs(shape), walk === 1 ? W : upTo);
   const at = walk < 1 && upTo < done.at(-1)[0] ? came.at(-1) || done[0] : dot;
 
-  const endTop = line.end ? Math.max(0, Math.min(...ahead.map((p) => p[1]), ...done.slice(-3).map((p) => p[1])) - 28) : 0;
-  // An icon that would sit on the words at the right goes under the line instead.
   const pins = (ready && line.pins ? line.pins : []).map((p) => {
-    const [px, py] = [x(p.i), y(line.points[p.i].v)];
-    const left = Math.max(13, Math.min(W - 13, px));
-    const clash = line.end && left > W - 190 && py - 42 < endTop + 20 && py - 16 > endTop - 4;
-    return { ...p, px, py, left, under: clash, top: clash ? Math.min(FLOOR - 22, py + 14) : Math.max(0, py - 42) };
+    const [px, py] = [x(p.i), y(all[p.i].v)];
+    return { ...p, px, py, left: Math.max(13, Math.min(W - 13, px)), top: Math.max(0, py - 42) };
   });
 
   const move = (e) => {
     const r = box.current.getBoundingClientRect();
-    const to = (((e.clientX - r.left) / r.width) * W - EDGE) / (W - EDGE * 2) * line.max;
+    const to = (((e.clientX - r.left) / r.width) * W - left) / (W - EDGE - left) * line.max;
     let best = 0;
     all.forEach((p, i) => { if (Math.abs(p.at - to) < Math.abs(all[best].at - to)) best = i; });
     if (best !== tip) onTip(best);
@@ -102,17 +94,17 @@ export function Line({ line, color, money, currency, tip, onTip, label }) {
   return (
     <div ref={box} class="line" role="img" aria-label={label} onPointerDown={move} onPointerMove={move} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}>
       <svg viewBox={`0 0 ${W} ${H}`} fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path class="hair" style={{ opacity: touched ? 1 : 0 }} d={`M${f(dot[0])} 30V${FLOOR + 4}`} stroke="#a3a8b3" stroke-width="1.500" />
-        {next.length > 1 && <path d={ready && ahead.length ? curve(ahead) : path(next)} stroke={color} stroke-width="3" stroke-dasharray="1 7" />}
+        {marks.map((m) => <path key={m.v} class="rule" d={`M${f(left - EDGE)} ${f(y(m.v))}H${W}`} />)}
+        <path class="hair" style={{ opacity: touched ? 1 : 0 }} d={`M${f(dot[0])} ${TOP - 4}V${FLOOR}`} stroke="#a3a8b3" stroke-width="1.500" />
         <path d={ready ? curve(done) : path(came)} stroke={color} stroke-width="3" />
         {pins.map((p) => <circle key={p.i} class="pin-dot" cx={f(p.px)} cy={f(p.py)} r="5" fill={HUE[kindOf(p)] || HUE.other} />)}
         <circle cx={f(at[0])} cy={f(at[1])} r="6" fill={color} />
       </svg>
-      {pins.map((p) => <span key={p.i} class={`pin${p.under ? ' pin-under' : ''}${tip === p.i ? ' pin-on' : ''}`} style={{ left: `${(p.left / W) * 100}%`, top: `${(p.top / H) * 100}%` }}><Badge small kind={kindOf(p)} /></span>)}
-      {ready && line.end && <span class="line-end" style={{ top: `${(endTop / H) * 100}%`, visibility: touched ? 'hidden' : undefined }}>{`About ${say(line.end.v, { money, currency })} ${line.end.text}`}</span>}
+      {pins.map((p) => <span key={p.i} class={`pin${tip === p.i ? ' pin-on' : ''}`} style={{ left: `${(p.left / W) * 100}%`, top: `${(p.top / H) * 100}%` }}><Badge small kind={kindOf(p)} /></span>)}
+      <div key={marks.map((m) => m.text).join()} class="marks">{marks.map((m) => <span key={m.v} style={{ top: `${(y(m.v) / H) * 100}%` }}>{m.text}</span>)}</div>
       <div key={line.ticks.map((t) => t.at + t.text).join()} class="ticks">
         {line.ticks.map((t) => (
-          <span key={t.at} class={`tick${t.at > line.points.at(-1).at ? ' tick-next' : ''}`} data-end={t.at === 0 ? 'left' : t.at === line.max ? 'right' : undefined} style={{ left: `${(x(t.at) / W) * 100}%` }}>{t.text}</span>
+          <span key={t.at} class="tick" data-end={t.at === line.max ? 'right' : undefined} style={{ left: `${(x(t.at) / W) * 100}%` }}>{t.text}</span>
         ))}
       </div>
     </div>
@@ -123,7 +115,7 @@ export function Line({ line, color, money, currency, tip, onTip, label }) {
 export function liveLine(points) {
   const smooth = points.map((_, i) => { const near = points.slice(Math.max(0, i - 2), i + 3); return near.reduce((a, b) => a + b, 0) / near.length; });
   return {
-    max: 29, zero: true, ahead: [], end: null, pins: [],
+    max: 29, pins: [],
     points: smooth.map((v, i) => ({ at: i, v, say: i === 29 ? 'Right now' : `${29 - i} min ago` })),
     ticks: [0, 10, 20, 29].map((at) => ({ at, text: at === 29 ? 'Now' : `${29 - at} min` })),
   };

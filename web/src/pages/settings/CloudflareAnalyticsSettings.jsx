@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Steps, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
 
 // Cloudflare Web Analytics: an account ID and an API token. Each Kauzl site is
 // matched to a Cloudflare siteTag/zone by domain; a hand-picked one wins.
@@ -48,14 +48,6 @@ export function CloudflareAnalyticsSettings() {
         ]} />
       </Section>
 
-      {!connected && (
-        <Section title="Set up">
-          <Steps items={[
-            { title: 'Create an API token', body: 'In Cloudflare: My Profile → API Tokens → Create Token, with Account → Analytics → Read.', href: 'https://dash.cloudflare.com/profile/api-tokens', cta: 'Cloudflare API tokens' },
-            { title: 'Paste it below', body: 'Kauzl reads Web Analytics for the sites in that account and matches them to your sites by domain.' },
-          ]} />
-        </Section>
-      )}
 
       <Section title="Account">
         <SecretField label="Cloudflare API token" placeholder="Paste the token" source={s.tokenSource || ''} envName="CLOUDFLARE_API_TOKEN"

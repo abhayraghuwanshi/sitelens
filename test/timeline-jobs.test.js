@@ -112,7 +112,7 @@ test('automatic jobs reflect connected sources for the selected site without cre
     ['analytics', 'Synced'], ['search', 'Waiting for first sync'], ['bing', 'History available'], ['github', 'Synced'], ['extensions', 'Synced'],
   ]);
   assert.equal(JSON.stringify(result).includes('test-secret'), false);
-  assert.deepEqual(result.automatic.find(({ id }) => id === 'bing').timeline, { by: 'bing', f: 'clicks' });
+  assert.deepEqual(result.automatic.find(({ id }) => id === 'bing').timeline, { by: 'query', f: 'bing' });
   delete configuredSite.propertyId;
   assert.equal((await jobs.list(site.id)).automatic.some(({ id }) => id === 'analytics'), false);
 });

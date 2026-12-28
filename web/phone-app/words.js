@@ -11,5 +11,18 @@ export function say(v, { money = false, currency = '' } = {}) {
   return Math.abs(v) >= 1_000_000 ? compact(v) : Math.round(v).toLocaleString('en-US');
 }
 export const compact = (v) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
+// The same for the graph's scale, where there is little room: 1,500 but 12K.
+export function short(v, { money = false, currency = '' } = {}) {
+  if (Math.abs(v) < 10_000) return say(v, { money, currency });
+  try {
+    if (money && currency) return new Intl.NumberFormat('en-US', { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(v);
+  } catch { /* an unknown currency code: show the plain amount */ }
+  return compact(v);
+}
 export const gap = (v) => `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('en-US')}`;
 export const ago = (min) => (min < 1 ? 'Now' : `${min} min`);
+// A spot on Google: 1st, 2nd, 3rd, 11th.
+export function nth(n) {
+  const end = n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
+  return `${n}${end}`;
+}

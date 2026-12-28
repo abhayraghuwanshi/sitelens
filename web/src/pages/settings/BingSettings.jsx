@@ -1,6 +1,6 @@
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Steps, Gets, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, SecretField } from './ConnectionKit.jsx';
 
 export function BingSettings() {
   const status = useAsync(() => api.get('/bing/status'), []);
@@ -29,18 +29,6 @@ export function BingSettings() {
         ]} />
       </Section>
 
-      {!s.source && (
-        <Section title="Set up">
-          <Steps items={canConnect ? [
-            { title: 'Add your sites to Bing Webmaster Tools', body: '“Import from Google Search Console” adds them all in one click.', href: 'https://www.bing.com/webmasters', cta: 'Bing Webmaster Tools' },
-            { title: 'Connect Bing below', body: 'Kauzl only reads, and matches Bing sites to yours by domain.' },
-          ] : [
-            { title: 'Add your sites to Bing Webmaster Tools', body: '“Import from Google Search Console” adds them all in one click.', href: 'https://www.bing.com/webmasters', cta: 'Bing Webmaster Tools' },
-            { title: 'Generate an API key', body: 'Settings (gear) → API access → API key → Generate.' },
-            { title: 'Paste it below', body: 'Sites are matched to yours by domain.' },
-          ]} />
-        </Section>
-      )}
 
       <Section title={canConnect ? 'Account' : 'API key'}>
         {canConnect && (

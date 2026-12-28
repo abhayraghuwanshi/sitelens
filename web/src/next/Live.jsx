@@ -144,6 +144,8 @@ export function LivePage({ site }) {
   const top = data.pages?.[0];
   return (
     <>
+      {/* Who's here sits beside the map, as tall as it is, so the breakdown is on the first screen. */}
+      <div class="lv-split">
       <section class="lv-night" aria-label="Right now">
         <div class="lv-top">
           <div class="lv-count">
@@ -171,6 +173,17 @@ export function LivePage({ site }) {
         {people && place && <button type="button" class="link-btn lv-pick" onClick={() => setPlace('')}>Showing {people.find((p) => REGION[p.country] === place)?.country || place} · show everyone</button>}
         <p class="lv-meta">Updates every 30 seconds{updated ? ` · checked ${updated}` : ''}{error ? ' · the last refresh failed, showing the one before' : ''}</p>
       </section>
+        <div class="lv-beside"><div>
+    {people ? <People people={place ? people.filter((p) => REGION[p.country] === place) : people} wins={data.wins} narrow={phone} /> : <Feed data={data} streamed={streamed} reason={crowd.data?.reason} loading={streamed && !crowd.data && !crowd.error} />}
+        </div></div>
+      </div>
+
+      <section class="card card-plain lv-grid" aria-label="Breakdown">
+        <Mini title="Reading now" icon="pages" kind="page" rows={data.pages.map((p) => ({ name: p.title, users: p.users }))} empty="Nobody reading" />
+        <Mini title="Countries" icon="globe" kind="country" rows={data.countries} empty="Nobody yet" />
+        <Mini title="Sources" icon="arrows" kind="source" rows={people ? tally(people.map((p) => p.source || '(not set)')) : data.sources} empty={people || data.sources ? 'Nobody yet' : 'Google doesn’t give this live'} />
+        <Mini title="Devices" icon="monitor" kind="device" rows={data.devices} empty="Nobody yet" />
+      </section>
 
       {data.recent?.length > 0 && (
         <section class="card card-plain">
@@ -186,15 +199,6 @@ export function LivePage({ site }) {
           </ul>
         </section>
       )}
-
-      {people ? <People people={place ? people.filter((p) => REGION[p.country] === place) : people} wins={data.wins} narrow={phone} /> : <Feed data={data} streamed={streamed} reason={crowd.data?.reason} loading={streamed && !crowd.data && !crowd.error} />}
-
-      <section class="card card-plain lv-grid" aria-label="Breakdown">
-        <Mini title="Reading now" icon="pages" kind="page" rows={data.pages.map((p) => ({ name: p.title, users: p.users }))} empty="Nobody reading" />
-        <Mini title="Countries" icon="globe" kind="country" rows={data.countries} empty="Nobody yet" />
-        <Mini title="Sources" icon="arrows" kind="source" rows={people ? tally(people.map((p) => p.source || '(not set)')) : data.sources} empty={people || data.sources ? 'Nobody yet' : 'Google doesn’t give this live'} />
-        <Mini title="Devices" icon="monitor" kind="device" rows={data.devices} empty="Nobody yet" />
-      </section>
 
       {!data.scopedByStream && !site.demo && (
         <p class="muted nx-live-note">This counts the whole Google Analytics property. Name this site’s data stream on its Edit page to count only {site.host || site.label}.</p>

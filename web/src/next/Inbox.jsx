@@ -21,7 +21,7 @@ import { pushPanel, pageOfLink } from './Panel.jsx';
 const FILTERS = [['all', 'All'], ['alerts', 'Alerts'], ['todos', 'To-dos'], ['goals', 'Goals']];
 // Goals you set on pages, by where they stand. All shows the ones behind.
 const GOAL_STATES = [['behind', 'Behind', 'down'], ['on-track', 'On track', 'up'], ['waiting', 'Not measured yet', 'muted'], ['reached', 'Reached', 'up']];
-const goalValue = (g, v) => (v === null || v === undefined ? '—' : g.metric === 'position' ? `#${Math.round(v * 10) / 10}` : ['ctr', 'rate', 'engagement'].includes(g.metric) ? `${(v * 100).toFixed(1)}%` : Math.round(v).toLocaleString('en-US'));
+export const goalValue = (g, v) => (v === null || v === undefined ? '—' : g.metric === 'position' ? `#${Math.round(v * 10) / 10}` : ['ctr', 'rate', 'engagement'].includes(g.metric) ? `${(v * 100).toFixed(1)}%` : Math.round(v).toLocaleString('en-US'));
 const alertsChanged = () => dispatchEvent(new Event('alerts-changed'));
 const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 

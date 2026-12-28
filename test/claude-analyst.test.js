@@ -105,3 +105,34 @@ test('analyze: explains a missing key, bad dates and a refusal', async () => {
     await rm(refused.dir, { recursive: true, force: true });
   }
 });
+
+const answered = async (analyst, id) => { for (let i = 0; i < 100; i++) { const a = analyst.answer(id); if (a.state !== 'working') return a; await new Promise((r) => { setTimeout(r, 5); }); } throw new Error('never answered'); };
+
+test('ask: answers a phone question from read-only tools, and saves nothing', async () => {
+  const { dir, store, annotations, analyst, client, fetched } = await setup([
+    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't1', name: 'daily_metrics', input: { from: '2026-10-01', to: '2026-10-31', site: 'a' } }] },
+    { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Mostly Hacker News.' }] },
+  ]);
+  try {
+    await store.update((s) => { s.sites = [SITE]; });
+    const { id } = await analyst.ask({ site: 'a', question: 'Why?', about: 'Visits: 10', said: [{ q: 'Before?', a: 'Yes.' }] });
+    await assert.rejects(analyst.ask({ site: 'a', question: 'Again?' }), /Still answering/);
+    assert.deepEqual(await answered(analyst, id), { state: 'done', answer: 'Mostly Hacker News.' });
+    assert.equal(fetched.length, 1);
+    const [first] = client.requests;
+    assert.deepEqual(first.messages.map((m) => m.role), ['user', 'assistant', 'user']);
+    assert.match(first.messages[2].content, /Cool Desk[\s\S]*Visits: 10[\s\S]*Question: Why\?/);
+    const names = first.tools.map((t) => t.name);
+    assert.ok(!names.some((n) => /save|add_|delete/.test(n)), 'nothing that writes');
+    assert.equal((await annotations.list?.({}))?.annotations?.length || 0, 0);
+    assert.equal(analyst.answer('gone').state, 'failed');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('ask: without a key it says so', async () => {
+  const { dir, analyst } = await setup([], { key: '' });
+  try {
+    await assert.rejects(analyst.ask({ question: 'Why?' }), (err) => err.kind === 'ai-key');
+    await assert.rejects(analyst.ask({ question: ' ' }), /Ask a question/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

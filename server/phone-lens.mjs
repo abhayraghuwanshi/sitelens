@@ -1,0 +1,146 @@
+// The tabs under a number on the phone: the same visits or searches, looked at
+// another way (where from, which page, which country…).
+//
+//   GET /api/phone/lens?site=&metric=visits|search&by=&from=&to=&back=
+//
+// Visits come from the Calendar's stored breakdowns. Searches are asked of
+// Search Console for the whole span at once: that is the only way to get the
+// spot on Google, and adding up stored days would miss the rarer searches.
+
+import { hostPageFilter, querySearchAnalytics } from '../shared/sitelens/gsc.js';
+import { addDays, demoDay } from './calendar.mjs';
+import { createCache } from './cache.mjs';
+import { placeOf } from './phone.mjs';
+import { ValidationError } from './store.mjs';
+
+export const VISIT_LENSES = ['source', 'page', 'country', 'device', 'browser'];
+export const SEARCH_LENSES = ['query', 'page', 'country', 'device'];
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const KEEP = 50;
+const HALF_HOUR = 30 * 60_000;
+
+// Search Console names countries with three letters; names need two.
+const ISO3 = 'abw:AW afg:AF ago:AO aia:AI ala:AX alb:AL and:AD are:AE arg:AR arm:AM asm:AS atg:AG aus:AU aut:AT aze:AZ bdi:BI bel:BE ben:BJ bes:BQ bfa:BF bgd:BD bgr:BG bhr:BH bhs:BS bih:BA blm:BL blr:BY blz:BZ bmu:BM bol:BO bra:BR brb:BB brn:BN btn:BT bwa:BW caf:CF can:CA che:CH chl:CL chn:CN civ:CI cmr:CM cod:CD cog:CG cok:CK col:CO com:KM cpv:CV cri:CR cub:CU cuw:CW cym:KY cyp:CY cze:CZ deu:DE dji:DJ dma:DM dnk:DK dom:DO dza:DZ ecu:EC egy:EG eri:ER esp:ES est:EE eth:ET fin:FI fji:FJ flk:FK fra:FR fro:FO fsm:FM gab:GA gbr:GB geo:GE ggy:GG gha:GH gib:GI gin:GN glp:GP gmb:GM gnb:GW gnq:GQ grc:GR grd:GD grl:GL gtm:GT guf:GF gum:GU guy:GY hkg:HK hnd:HN hrv:HR hti:HT hun:HU idn:ID imn:IM ind:IN irl:IE irn:IR irq:IQ isl:IS isr:IL ita:IT jam:JM jey:JE jor:JO jpn:JP kaz:KZ ken:KE kgz:KG khm:KH kir:KI kna:KN kor:KR kwt:KW lao:LA lbn:LB lbr:LR lby:LY lca:LC lie:LI lka:LK lso:LS ltu:LT lux:LU lva:LV mac:MO maf:MF mar:MA mco:MC mda:MD mdg:MG mdv:MV mex:MX mhl:MH mkd:MK mli:ML mlt:MT mmr:MM mne:ME mng:MN mnp:MP moz:MZ mrt:MR msr:MS mtq:MQ mus:MU mwi:MW mys:MY myt:YT nam:NA ncl:NC ner:NE nga:NG nic:NI niu:NU nld:NL nor:NO npl:NP nru:NR nzl:NZ omn:OM pak:PK pan:PA per:PE phl:PH plw:PW png:PG pol:PL pri:PR prk:KP prt:PT pry:PY pse:PS pyf:PF qat:QA reu:RE rou:RO rus:RU rwa:RW sau:SA sdn:SD sen:SN sgp:SG shn:SH slb:SB sle:SL slv:SV smr:SM som:SO spm:PM srb:RS ssd:SS stp:ST sur:SR svk:SK svn:SI swe:SE swz:SZ sxm:SX syc:SC syr:SY tca:TC tcd:TD tgo:TG tha:TH tjk:TJ tkm:TM tls:TL ton:TO tto:TT tun:TN tur:TR tuv:TV twn:TW tza:TZ uga:UG ukr:UA ury:UY usa:US uzb:UZ vct:VC ven:VE vgb:VG vir:VI vnm:VN vut:VU wlf:WF wsm:WS xkk:XK yem:YE zaf:ZA zmb:ZM zwe:ZW';
+const TWO = new Map(ISO3.split(' ').map((x) => x.split(':')));
+const names = new Intl.DisplayNames('en', { type: 'region' });
+export function countryName(code) {
+  const two = TWO.get(String(code).toLowerCase());
+  return two ? names.of(two) : 'Unknown';
+}
+
+const DEVICE = { mobile: 'Phone', desktop: 'Computer', tablet: 'Tablet', 'smart tv': 'TV' };
+
+// "/blog/how-to-press-leaves" → "How to press leaves", with the path as the small line.
+export function pageName(value) {
+  let path = String(value || '');
+  try { if (/^https?:/.test(path)) path = new URL(path).pathname; } catch { /* keep it as it came */ }
+  path = path.split(/[?#]/)[0];
+  if (path === '/') return { name: 'Home page', path: '/' };
+  if (!path.startsWith('/')) return { name: 'Unknown page', path: '' };
+  let last = path.replace(/\/+$/, '').split('/').at(-1);
+  try { last = decodeURIComponent(last); } catch { /* a stray % */ }
+  const words = last.replace(/\.(html?|php)$/i, '').replace(/[-_]+/g, ' ').trim();
+  return { name: words ? words[0].toUpperCase() + words.slice(1) : path, path };
+}
+
+// Adds up rows with the same key; the spot is weighted by how often each was shown.
+export function mergeSearch(lists, keyOf = (k) => k) {
+  const out = new Map();
+  for (const rows of lists) for (const r of rows) {
+    const key = keyOf(r.key);
+    const at = out.get(key) || { clicks: 0, impressions: 0, weighted: 0 };
+    at.clicks += r.clicks;
+    at.impressions += r.impressions;
+    at.weighted += r.position * r.impressions;
+    out.set(key, at);
+  }
+  return new Map([...out].map(([key, v]) => [key, { clicks: v.clicks, impressions: v.impressions, spot: v.impressions ? Math.round(v.weighted / v.impressions) : 0 }]));
+}
+
+const pathOf = (url) => { try { return new URL(url).pathname; } catch { return url; } };
+const asRows = (rows) => rows.map((r) => ({ key: r.key ?? r.keys?.[0] ?? '', clicks: r.clicks || 0, impressions: r.impressions || 0, position: r.position || 0 }));
+
+export function createPhoneLens({ calendar, store, auth, search = querySearchAnalytics, cache = createCache() }) {
+  async function sitesFor(site) {
+    const all = await store.sites();
+    if (site === 'all') return all.some((s) => !s.demo) ? all.filter((s) => !s.demo) : all;
+    const one = all.find((s) => s.id === site);
+    if (!one) throw new ValidationError('Unknown site.');
+    return [one];
+  }
+
+  function searchRows(site, by, from, to) {
+    if (site.demo) {
+      if (by !== 'query') return [];
+      const rows = [];
+      for (let d = from; d <= to; d = addDays(d, 1)) demoDay(site.id, d).queries.forEach((q, i) => rows.push({ key: q.query, clicks: q.clicks, impressions: q.clicks * 12, position: i + 2 }));
+      return rows;
+    }
+    return cache.wrap(`${site.id}:${site.searchSite}:${site.host}:${Boolean(site.includeSubdomains)}:${by}:${from}:${to}`, HALF_HOUR, false, async () => {
+      const filter = hostPageFilter(site.searchSite, site.host, { includeSubdomains: site.includeSubdomains });
+      return asRows(await search({
+        token: await auth.token(),
+        siteUrl: site.searchSite,
+        body: { startDate: from, endDate: to, dimensions: [by], rowLimit: 500, ...(filter ? { dimensionFilterGroups: [{ groupType: 'and', filters: [filter] }] } : {}) },
+      }));
+    });
+  }
+
+  async function bySearch(site, by, from, to, back) {
+    const list = (await sitesFor(site)).filter((s) => s.demo || s.searchSite);
+    const got = await Promise.all(list.map(async (s) => {
+      try {
+        // Only a search has a spot to compare with the span before.
+        const [now, before] = await Promise.all([searchRows(s, by, from, to), by === 'query' ? searchRows(s, by, addDays(from, -back), addDays(to, -back)) : []]);
+        return { s, now, before };
+      } catch (err) { return { s, error: err }; }
+    }));
+    const ok = got.filter((g) => !g.error);
+    const errors = got.filter((g) => g.error).map((g) => g.s.label);
+    if (!ok.length && errors.length) throw got[0].error;
+    const many = list.length > 1;
+    // The same path on two sites is two pages. A search or a country is the same everywhere.
+    const label = (g) => (k) => (by === 'page' ? `${many ? g.s.label : ''}\n${pathOf(k)}` : by === 'query' ? k : String(k).toLowerCase());
+    const add = (which) => mergeSearch(ok.map((g) => { const f = label(g); return g[which].map((r) => ({ ...r, key: f(r.key) })); }));
+    const now = add('now');
+    const before = add('before');
+    const all = [...now].sort((a, b) => b[1].clicks - a[1].clicks || b[1].impressions - a[1].impressions);
+    // Searches nobody clicked only show when there is nothing better.
+    const clicked = all.filter(([, v]) => v.clicks);
+    const rows = (clicked.length ? clicked : by === 'query' ? all : []).slice(0, KEEP).map(([key, v]) => {
+      const row = { n: v.clicks };
+      if (by === 'query') return { ...row, name: key, spot: v.spot, spotWas: before.get(key)?.spot || 0 };
+      if (by === 'page') { const [where, path] = key.split('\n'); const p = pageName(path); return { ...row, name: p.name, hint: [where, p.path].filter(Boolean).join(', ') }; }
+      return { ...row, name: by === 'country' ? countryName(key) : DEVICE[key] || key };
+    });
+    return { rows, errors };
+  }
+
+  async function byVisit(site, by, from, to, back) {
+    const res = await calendar.breakdown({ site, by, from, to, back, limit: KEEP });
+    const list = await sitesFor(site);
+    const many = list.length > 1;
+    if (!res.rows.length && res.errors?.length) throw new Error(res.errors[0].message);
+    const rows = res.rows.filter((r) => r.value > 0).map((r) => {
+      const row = { n: r.value };
+      const blank = !r.key || /^\(?(not set|other)\)?$/i.test(r.key);
+      if (by === 'source') return { ...row, name: blank ? 'Unknown' : r.key, place: placeOf(r.key) };
+      if (by === 'device') return { ...row, name: DEVICE[String(r.key).toLowerCase()] || (blank ? 'Unknown' : r.key) };
+      if (by !== 'page') return { ...row, name: blank ? 'Unknown' : r.key };
+      const s = many && list.find((x) => r.key.startsWith(`${x.label} `));
+      const p = pageName(s ? r.key.slice(s.label.length + 1) : r.key);
+      return { ...row, name: p.name, hint: [s && s.label, p.path].filter(Boolean).join(', ') };
+    });
+    return { rows, errors: (res.errors || []).map((e) => e.site) };
+  }
+
+  async function lens({ site = 'all', metric = 'visits', by = '', from = '', to = '', back = '' } = {}) {
+    if (!(metric === 'search' ? SEARCH_LENSES : metric === 'visits' ? VISIT_LENSES : []).includes(by)) throw new ValidationError('Unknown view.');
+    if (!DATE.test(from) || !DATE.test(to) || from > to) throw new ValidationError('Pass from and to as YYYY-MM-DD.');
+    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+    if (!(days <= 366)) throw new ValidationError('That is more than a year.');
+    const shift = Math.max(days, Math.min(366, Number(back) || 0));
+    return { site, metric, by, from, to, ...(await (metric === 'search' ? bySearch : byVisit)(site, by, from, to, shift)) };
+  }
+  return { lens };
+}

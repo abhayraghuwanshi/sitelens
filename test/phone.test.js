@@ -92,14 +92,14 @@ test('the menu lists the numbers a site has, its own goals included', async () =
   await assert.rejects(world().menu({ site: 'nope' }), /Unknown site/);
 });
 
-test('today is compared with a usual day up to this hour, and guesses the rest', async () => {
+test('today is compared with a usual day up to this hour, and the line stops at now', async () => {
   const n = await world().number({ metric: 'visits', range: 'today' });
   assert.equal(n.value, 50);
   assert.equal(n.line.points.at(-1).v, 50);
   assert.equal(n.line.points[0].v, 0);
-  // Half the day at a usual pace, plus the rest of a usual 100-visit day.
-  assert.ok(Math.abs(n.line.end.v - (50 + 100 * (1 - dayShare(null, 12)))) <= 1);
-  assert.equal(n.line.end.text, 'by midnight');
+  assert.equal(n.line.points.at(-1).at, n.line.max);
+  assert.equal(n.line.ticks.at(-1).text, 'Now');
+  assert.equal(n.line.ahead, undefined);
 });
 
 test('a week says what changed, and points at a post without claiming it as the cause', async () => {
@@ -163,4 +163,13 @@ test('the same goal on several sites is one number', () => {
   assert.equal(goalName('stream overlay Went live', sites), 'Went live');
   assert.equal(goalName('stream Went live', sites), 'Went live');
   assert.equal(goalName('Went live', [{ label: 'Went' }]), 'Went live');
+});
+
+test('the Posts tab looks back four weeks from one day, and says which days the number covers', async () => {
+  const n = await world().number({ metric: 'visits', range: 'today' });
+  assert.deepEqual(n.posts.map((p) => p.title), ['Hello', 'v2.0']);
+  assert.deepEqual(n.days, { from: '2026-12-28', to: '2026-12-28', back: 7 });
+  const week = await world().number({ metric: 'visits', range: '7d' });
+  assert.deepEqual(week.posts.map((p) => p.title), ['Hello']);
+  assert.deepEqual(week.days, { from: '2026-12-21', to: '2026-12-27', back: 7 });
 });

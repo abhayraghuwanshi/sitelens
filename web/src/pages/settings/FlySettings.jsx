@@ -3,7 +3,7 @@ import { formatNumber, formatRelative } from '@shared/format.js';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
-import { Section, Steps, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
 
 // Fly.io: a token, then each app with the site it serves, its machines, edge
 // traffic and recent releases. Releases show on the matched site's Timeline.
@@ -28,14 +28,6 @@ export function FlySettings() {
         ]} />
       </Section>
 
-      {!connected && (
-        <Section title="Set up">
-          <Steps items={[
-            { title: 'Make a read-only token', body: <>In a terminal: <code>fly tokens create readonly personal</code> (or your org’s name). <code>fly auth token</code> works too.</>, href: 'https://fly.io/dashboard/personal/tokens', cta: 'Fly tokens' },
-            { title: 'Paste it below', body: 'Kauzl lists your apps and matches each to a site by its domain.' },
-          ]} />
-        </Section>
-      )}
 
       <Section title="Access token">
         <SecretField label="Fly.io token" placeholder="FlyV1 fm2_…" source={s.tokenSource || ''} envName="FLY_API_TOKEN" onSave={saveToken} onRemove={() => saveToken('')} />

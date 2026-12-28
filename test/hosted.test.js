@@ -703,6 +703,7 @@ test('the server keeps one row per person per active day, and admin shows retent
   const today = new Date().toISOString().slice(0, 10);
   const rows = gateway.db.prepare("SELECT a.day FROM activity a JOIN users u ON u.id = a.user_id WHERE u.email = 'alice@example.com'").all();
   assert.deepEqual(rows.map((r) => r.day), [today]);
+  assert.deepEqual(JSON.parse((await call('/api/active-days', { cookie: alice })).body), { today, days: [today] });
   const page = await call('/admin', { cookie: alice });
   assert.match(page.body, /Activity and retention/);
   assert.match(page.body, /Started week of/);

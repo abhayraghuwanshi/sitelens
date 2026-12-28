@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Steps, Gets, Facts } from './ConnectionKit.jsx';
+import { Section, Gets, Facts } from './ConnectionKit.jsx';
 
 const DEFAULT_BASE = 'https://us.posthog.com';
 const EU_BASE = 'https://eu.posthog.com';
@@ -70,15 +70,6 @@ export function PostHogSettings() {
         ]} />
       </Section>
 
-      {!connected && (
-        <Section title="Set up">
-          <Steps items={[
-            { title: 'Create a personal API key', body: 'In PostHog: Settings → Personal API keys → Create personal API key. Kauzl only reads.', href: 'https://us.posthog.com/settings/user-api-keys', cta: 'PostHog API keys' },
-            { title: 'Find your project_id', body: 'In PostHog: Settings → Project → Project ID.' },
-            { title: 'Paste both below', body: 'Pick US or EU cloud, or a self-hosted PostHog URL. Kauzl matches sites by domain.' },
-          ]} />
-        </Section>
-      )}
 
       <Section title="PostHog">
         <form class="cx-key-form" onSubmit={save}>

@@ -35,7 +35,7 @@ export function createTimelineSources({ store, history, auth, github, githubSour
     if (bingStatus) rows.push({
       id: 'bing', label: 'Bing Webmaster Tools', output: 'Bing search clicks and impressions',
       status: bingStatus.status, lastReported: bingStatus.lastReported, settings: '#/account?i=bing',
-      timeline: bingStatus.siteUrl ? { by: 'bing', f: 'clicks' } : null,
+      timeline: bingStatus.siteUrl ? { by: 'query', f: 'bing' } : null,
     });
 
     const githubConnected = Boolean(githubSource(state.sources));

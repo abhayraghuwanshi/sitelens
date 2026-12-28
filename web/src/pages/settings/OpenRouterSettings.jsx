@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Steps, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
 
 // OpenRouter: one key for the answer checks in ChatGPT, Gemini, Perplexity and
 // Grok, each with its provider's own web search. Claude keeps its own page.
@@ -38,15 +38,6 @@ export function OpenRouterSettings() {
         ]} />
       </Section>
 
-      {!s.openrouter && (
-        <Section title="Set up">
-          <Steps items={[
-            { title: 'Create a key', body: 'One OpenRouter key reaches all four assistants.', href: 'https://openrouter.ai/keys', cta: 'OpenRouter keys' },
-            { title: 'Add a few dollars of credit', body: 'Checks are paid per question.', href: 'https://openrouter.ai/credits', cta: 'Credits' },
-            { title: 'Paste the key below' },
-          ]} />
-        </Section>
-      )}
 
       <Section title="API key">
         <SecretField label="OpenRouter API key" placeholder="sk-or-…" source={s.openrouter || ''} envName="OPENROUTER_API_KEY"

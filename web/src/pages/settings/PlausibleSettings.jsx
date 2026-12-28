@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Steps, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
 
 const DEFAULT_BASE = 'https://plausible.io';
 
@@ -52,14 +52,6 @@ export function PlausibleSettings() {
         ]} />
       </Section>
 
-      {!connected && (
-        <Section title="Set up">
-          <Steps items={[
-            { title: 'Create a Stats API key', body: 'In Plausible: Settings → API keys → New API key, choose Stats API.', href: 'https://plausible.io/settings/api-keys', cta: 'Plausible API keys' },
-            { title: 'Paste it below', body: 'Kauzl reads the sites in that key’s team and matches them to your sites by domain.' },
-          ]} />
-        </Section>
-      )}
 
       <Section title="API key">
         <SecretField label="Plausible Stats API key" placeholder="Paste the key" source={s.keySource || ''} envName="PLAUSIBLE_API_KEY"

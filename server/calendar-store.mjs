@@ -38,6 +38,9 @@ export const DIMS = {
   page: { engine: 'ga4', field: 'landingPage', settle: GA_SETTLE },
   country: { engine: 'ga4', field: 'country', settle: GA_SETTLE },
   query: { engine: 'gsc', field: 'query', settle: SC_SETTLE },
+  // Only fetched when someone looks: the daily sync leaves them out.
+  device: { engine: 'ga4', field: 'deviceCategory', settle: GA_SETTLE, asked: true },
+  browser: { engine: 'ga4', field: 'browser', settle: GA_SETTLE, asked: true },
 };
 
 const SCHEMA = `
@@ -379,7 +382,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
       try {
         await syncTraffic(site, { force: true });
         await syncSearch(site, { force: true });
-        for (const dim of Object.keys(DIMS)) await ensureBreakdown(site, dim, addDays(today, -7), addDays(today, -1));
+        for (const dim of Object.keys(DIMS).filter((k) => !DIMS[k].asked)) await ensureBreakdown(site, dim, addDays(today, -7), addDays(today, -1));
         r.ok = true;
       } catch (err) {
         r.error = err.message;
@@ -407,6 +410,8 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
   // Sessions per hour for one day (0–23), from GA4. Not stored: settled days are
   // kept in memory, the last few for 30 minutes.
   const hourCache = new Map();
+  // The time zone a property counts its hours in, once an hourly report has said it.
+  const zones = new Map();
   async function hours(site, date) {
     const key = `${site.id}:${date}`;
     const hit = hourCache.get(key);
@@ -423,6 +428,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
         limit: 24,
       },
     });
+    if (res.metadata?.timeZone) zones.set(site.id, res.metadata.timeZone);
     const rows = Array(24).fill(0);
     for (const r of res.rows) rows[Number(r.hour)] = r.sessions || 0;
     if (hourCache.size > 500) hourCache.clear();
@@ -434,6 +440,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
     series,
     breakdown,
     hours,
+    timeZone: (site) => zones.get(site.id) || '',
     syncTraffic,
     syncSearch,
     ensureBreakdown,

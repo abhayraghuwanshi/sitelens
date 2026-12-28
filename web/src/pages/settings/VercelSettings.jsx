@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Steps, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
 
 export function VercelSettings() {
   const status = useAsync(() => api.get('/vercel/status'), []);
@@ -40,16 +40,6 @@ export function VercelSettings() {
         ]} />
       </Section>
 
-      {!s.tokenSource && (
-        <Section title="Set up">
-          <Steps items={canConnect ? [
-            { title: 'Connect Vercel below', body: 'Pick the account or team that owns your projects. Kauzl only reads them.' },
-          ] : [
-            { title: 'Create an access token', body: 'Scope it to the team that owns your projects.', href: 'https://vercel.com/account/settings/tokens', cta: 'Vercel tokens' },
-            { title: 'Paste it below', body: 'Add the team ID if your projects aren’t in your default team.' },
-          ]} />
-        </Section>
-      )}
 
       <Section title={canConnect ? 'Account' : 'Access token'}>
         {canConnect && (

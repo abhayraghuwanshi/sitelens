@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { DOCS } from '../docs/docs.jsx';
 import { Icon } from '../components/icons.jsx';
 import { SECTIONS, hrefFor, viewsFor, hasWarehouse } from './nav.js';
 
@@ -20,6 +21,8 @@ export function Jump({ sites, scope, onClose, viewer }) {
     ...(cur ? Object.entries(SECTIONS)
       .filter(([k]) => (k !== 'journeys' && k !== 'raw') || hasWarehouse(cur))
       .flatMap(([k, sec]) => sec.tabs.map(([tk, tl]) => ({ t: tl, m: `${sec.label} · ${cur.label}`, href: hrefFor(cur.id, k, tk), i: 'layers' }))) : []),
+    { t: 'Docs', m: 'Every guide', href: '#/docs', i: 'layers' },
+    ...DOCS.map((d) => ({ t: d.title, m: 'Guide', href: `#/docs?d=${d.key}`, i: 'layers' })),
     ...(viewer ? [] : [
       { t: 'Account', m: 'Sites, sign-ins, keys', href: '#/account', i: 'settings' },
       { t: 'Connect Claude (MCP)', m: 'Account', href: '#/account?tab=mcp', i: 'terminal' },

@@ -8,10 +8,27 @@ import { LineChart } from '../charts/LineChart.jsx';
 const STEPS = 7; // --seq-1 … --seq-7
 const DAY = 86_400_000;
 
+// The average week by week, over every group old enough to have reached it.
+export function weekly(data) {
+  const { cohorts } = data;
+  // A cohort can only be measured for weeks that have started before the range ends.
+  const end = new Date(`${data.range.endDate}T12:00:00`);
+  const weeksFor = (c) => Math.floor((end - new Date(`${c.cohort}T12:00:00`)) / (7 * DAY)) + 1;
+  const width = Math.max(...cohorts.map(weeksFor));
+  const avg = Array.from({ length: width }, (_, w) => {
+    const eligible = cohorts.filter((c) => weeksFor(c) > w);
+    const users = eligible.reduce((a, c) => a + (c.cells[w]?.users || 0), 0);
+    const size = eligible.reduce((a, c) => a + c.size, 0);
+    return size ? { rate: users / size, users, size } : null;
+  });
+  return { end, weeksFor, width, avg };
+}
+
 // Retention: of the people who first visited in a given week, how many came
 // back in each week after. Explained on the page with one real example, read
-// in plain words, then the full table and the average curve.
-export function Retention({ site, range }) {
+// in plain words, then the full table and the average curve. Shown inside Journeys
+// (`embedded`), where the averages are already on the card above it.
+export function Retention({ site, range, embedded = false }) {
   const data = useAsync((o) => api.get(`/sites/${site.id}/warehouse/cohorts${qs({ range, fresh: o?.fresh })}`), [site.id, range]);
   const config = useAsync(() => api.get(`/sites/${site.id}/config`).catch(() => null), [site.id]);
   const outcome = (config.data?.config?.goals || []).find((g) => g.source === 'event' && g.role === 'outcome');
@@ -22,16 +39,7 @@ export function Retention({ site, range }) {
   const { cohorts, dataFrom } = data.data;
   if (!cohorts.length) return <p class="muted">No new visitors in this range.</p>;
 
-  // A cohort can only be measured for weeks that have started before the range ends.
-  const end = new Date(`${data.data.range.endDate}T12:00:00`);
-  const weeksFor = (c) => Math.floor((end - new Date(`${c.cohort}T12:00:00`)) / (7 * DAY)) + 1;
-  const width = Math.max(...cohorts.map(weeksFor));
-  const avg = Array.from({ length: width }, (_, w) => {
-    const eligible = cohorts.filter((c) => weeksFor(c) > w);
-    const users = eligible.reduce((a, c) => a + (c.cells[w]?.users || 0), 0);
-    const size = eligible.reduce((a, c) => a + c.size, 0);
-    return size ? { rate: users / size, users, size } : null;
-  });
+  const { end, weeksFor, width, avg } = weekly(data.data);
   const maxRate = Math.max(0.01, ...cohorts.flatMap((c) => c.cells.slice(1).map((x) => x.rate)));
   const newPeople = cohorts.reduce((a, c) => a + c.size, 0);
   const daysOfData = dataFrom ? Math.round((end - new Date(`${dataFrom}T12:00:00`)) / DAY) + 1 : width * 7;
@@ -57,12 +65,12 @@ export function Retention({ site, range }) {
             </p>
           )}
         </div>
-        <div class="nx-jsum-stats nx-tiles">
+        {!embedded && <div class="nx-jsum-stats nx-tiles">
           <div><b>{formatNumber(newPeople)}</b><span class="muted small">new visitors · {cohorts.length} weekly groups</span></div>
           <div><b>{avg[1] ? formatPercent(avg[1].rate) : '–'}</b><span class="muted small">came back the next week{avg[1] ? ` · ${formatNumber(avg[1].users)} of ${formatNumber(avg[1].size)}` : ''}</span></div>
           <div><b>{avg[4] ? formatPercent(avg[4].rate) : '–'}</b><span class="muted small">{avg[4] ? 'still coming back 4 weeks later' : 'week 4: needs 5 weeks of data'}</span></div>
           <div><b>{daysOfData}</b><span class="muted small">days of data{dataFrom ? ` · since ${weekLabel(dataFrom)}` : ''}</span></div>
-        </div>
+        </div>}
         {notes.length > 0 && (
           <div>
             <h3 class="nx-jsum-h">What it means</h3>
@@ -120,7 +128,7 @@ export function Retention({ site, range }) {
         <WarehouseMeta data={data.data} />
       </section>
 
-      {width >= 4 ? (
+      {width >= 4 && !embedded ? (
         <section class="card card-plain" aria-label="Average retention curve">
           <div class="nx-jsum-bar"><h3 class="nx-jsum-h">On average, how many are still coming back</h3></div>
           <LineChart labels={avg.map((_, w) => (w === 0 ? 'First week' : `Week ${w}`))} series={[{ label: 'Came back', values: avg.map((v) => (v ? v.rate : NaN)) }]}

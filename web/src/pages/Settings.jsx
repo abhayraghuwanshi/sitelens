@@ -21,6 +21,8 @@ import { FlySettings } from './settings/FlySettings.jsx';
 import { NetlifySettings } from './settings/NetlifySettings.jsx';
 import { FirebaseSettings } from './settings/FirebaseSettings.jsx';
 import { MentionsSettings } from './settings/MentionsSettings.jsx';
+import { Activity } from '../next/Activity.jsx';
+import { WithGuide } from '../docs/DocsPage.jsx';
 import { IntegrationGrid, connectionHero } from './settings/Integrations.jsx';
 import { ConnectionHero, CHANGED as CONNECTION_CHANGED } from './settings/ConnectionKit.jsx';
 import { McpSettings } from './settings/McpSettings.jsx';
@@ -36,6 +38,7 @@ const TABS = [
   { key: 'sites', label: 'Sites & products' },
   { key: 'integrations', label: 'Connections' },
   { key: 'mcp', label: 'Claude & agents' },
+  { key: 'activity', label: 'Your activity' },
 ];
 
 const PANELS = {
@@ -106,7 +109,8 @@ export function Settings({ state, params, onChange, siteExtras, siteMeasures }) 
       {tab === 'integrations' && (panel ? (
         <ConnectionDetail panel={panel}>{PANELS[panel].render({ state, params, onChange })}</ConnectionDetail>
       ) : <IntegrationGrid onOpen={(key) => navigate(`/settings?i=${key}`)} />)}
-      {tab === 'mcp' && <McpSettings hosted={state.hosted} />}
+      {tab === 'mcp' && <WithGuide guide="mcp"><McpSettings hosted={state.hosted} /></WithGuide>}
+      {tab === 'activity' && <Activity sites={state.sites || []} />}
       {tab === 'sites' && <SitesSettings state={state} params={params} onChange={onChange} siteExtras={siteExtras} siteMeasures={siteMeasures} />}
     </>
   );
@@ -124,11 +128,10 @@ function ConnectionDetail({ panel, children }) {
   }, [data.reload]);
   const hero = panel === 'metrics' || panel === 'netlify' ? null : connectionHero(panel, data.data);
   return (
-    <div class="cx-page">
-      <a class="back-link" href="#/account?tab=integrations">← All connections</a>
+    <WithGuide guide={panel} back={<a class="back-link" href="#/account?tab=integrations">← All connections</a>}>
       {hero && <ConnectionHero {...hero} />}
       <div class="cx-body">{children}</div>
-    </div>
+    </WithGuide>
   );
 }
 
@@ -611,7 +614,7 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
           <button class="btn self-start" type="submit" disabled={keyBusy || !key.trim()}>{keyBusy ? 'Checking…' : 'Use this key'}</button>
           {keyError && <p class="small text-bad m-0">{keyError.message}</p>}
         </form>
-        <GoogleServiceAccountHelp />
+        <p class="note m-0">No key yet? <a href="#/docs?d=google">How to make one, step by step</a></p>
         <div class="stack">
           <div class="stack">
             {hosted ? (
@@ -642,47 +645,6 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
         </>}
       </div>
     </Card>
-  );
-}
-
-const GOOGLE_SERVICE_ACCOUNT_COMMANDS = [
-  '(',
-  '  set -e',
-  '  umask 077',
-  '  PROJECT_ID="your-google-cloud-project-id"',
-  '  SA_NAME="kauzl-analytics"',
-  '  SA_EMAIL="$SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"',
-  '  KEY_FILE="$HOME/kauzl-analytics-key.json"',
-  '',
-  '  gcloud services enable analyticsadmin.googleapis.com analyticsdata.googleapis.com --project="$PROJECT_ID"',
-  '  gcloud iam service-accounts create "$SA_NAME" --display-name="Kauzl Analytics" --project="$PROJECT_ID"',
-  '  gcloud iam service-accounts keys create "$KEY_FILE" --iam-account="$SA_EMAIL" --project="$PROJECT_ID"',
-  '  printf "Service account email: %s\\nJSON key: %s\\n" "$SA_EMAIL" "$KEY_FILE"',
-  ')',
-].join('\n');
-
-function GoogleServiceAccountHelp() {
-  return (
-    <details class="advanced">
-      <summary>Help with creating a Google Analytics service account</summary>
-      <div class="stack">
-        <div>
-          <b>1. Create the service account and JSON key</b>
-          <p class="note m-0">Open Google Cloud Shell or use a terminal signed in with <code>gcloud auth login</code>. Replace <code>your-google-cloud-project-id</code> with your Google Cloud project ID, then run these commands. Use a project where you can enable APIs, create service accounts, and create keys.</p>
-        </div>
-        <div class="snippet"><pre><code>{GOOGLE_SERVICE_ACCOUNT_COMMANDS}</code></pre></div>
-        <div>
-          <b>2. Grant Viewer access in Google Analytics</b>
-          <p class="note m-0">In GA4, go to Admin → Property access management and add the printed service account email as a Viewer on each property Kauzl should read. Use the same email for web and app properties, including apps created directly in GA4.</p>
-          <p class="note m-0">For search reports, add the email in Search Console → Settings → Users and permissions. For daily Goals and returning visits, enable the BigQuery API in the billing project, grant BigQuery Job User on that project and BigQuery Data Viewer on the GA4 export dataset.</p>
-        </div>
-        <div>
-          <b>3. Upload the key and select your property</b>
-          <p class="note m-0">If you used Cloud Shell, download the JSON key to your computer first. Choose the file above and click <b>Use this key</b>. Then open Account → Sites → your site → Analytics, select the GA4 property, and save. Keep the JSON key private and outside your repository.</p>
-        </div>
-        <p class="note m-0">Prefer the Google Cloud Console? Open IAM &amp; Admin → Service Accounts, create the account, then choose Keys → Add key → Create new key → JSON. Enable the Analytics Admin API and Analytics Data API in the same project. If your organization blocks key creation, <a href="https://docs.cloud.google.com/iam/docs/keys-create-delete">see Google’s key creation requirements</a>.</p>
-      </div>
-    </details>
   );
 }
 

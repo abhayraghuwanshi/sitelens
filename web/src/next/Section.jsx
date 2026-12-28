@@ -5,7 +5,6 @@ import { Articles } from '../pages/Articles.jsx';
 import { ArticleEditor } from '../pages/ArticleEditor.jsx';
 import { AiSearch } from '../pages/AiSearch.jsx';
 import { Funnels } from '../pages/Funnels.jsx';
-import { Retention } from '../pages/Retention.jsx';
 import { Events } from '../pages/Events.jsx';
 import { Sessions } from '../pages/Sessions.jsx';
 import { Explore as SqlConsole } from '../pages/Explore.jsx';
@@ -39,7 +38,6 @@ const TABS = {
   journeys: {
     journeys: { own: JourneysPage },
     funnels: { mode: 'warehouse', component: Funnels },
-    retention: { mode: 'warehouse', component: Retention },
   },
   goals: {
     // Never shown: the Goals page opens the Timeline's Goals view (see below).
@@ -55,7 +53,7 @@ const TABS = {
   },
 };
 
-const WAREHOUSE_TABS = new Set(['paths', 'retention', 'events', 'sql']);
+const WAREHOUSE_TABS = new Set(['paths', 'events', 'sql']);
 
 export function Section({ view, tab: wanted, site, params, auth, ranges: lists }) {
   const [saved, setSaved] = usePersistent('range', '28d');
@@ -64,7 +62,7 @@ export function Section({ view, tab: wanted, site, params, auth, ranges: lists }
   const phone = usePhoneWidth();
   const sec = SECTIONS[view];
   const tabs = sec.tabs.filter(([k]) => !WAREHOUSE_TABS.has(k) || hasWarehouse(site));
-  // A few views live behind a link instead of in the tab row (Edit steps, Retention).
+  // A few views live behind a link instead of in the tab row (Edit steps); Retention is part of Journeys.
   const hidden = !tabs.some(([k]) => k === wanted) && Boolean(TABS[view][wanted]);
   const tab = hidden ? wanted : tabs.find(([k]) => k === wanted)?.[0] || tabs[0][0];
   const spec = TABS[view][tab];

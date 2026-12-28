@@ -343,3 +343,14 @@ test('Bing Timeline keeps unreleased days blank and charts reported zero clicks'
   const out = await calendar.breakdown({ from: '2026-10-13', to: '2026-10-15', site: 'a', by: 'bing', daily: true });
   assert.deepEqual(Object.fromEntries(out.rows.map((row) => [row.key, row.days])), { clicks: [0, 2, null], impressions: [4, 11, null] });
 });
+
+test('search clicks add Bing to Google, and Google still counts when Bing fails', async () => {
+  const site = { id: 'a', label: 'Site A', searchSite: 'sc-domain:a.com' };
+  const make = (bingDays) => createCalendar({
+    store: memoryStore({ sites: [site] }), annotations: { list: async () => [] }, now: () => NOW, bingDays,
+    history: { series: async () => ({ ga: null, sc: { values: new Map([['2026-10-13', 5], ['2026-10-14', 7]]), last: '2026-10-14' } }) },
+  });
+  const clicks = async (calendar) => (await calendar.metrics({ from: '2026-10-13', to: '2026-10-14', site: 'a' })).days.map((d) => d.clicks);
+  assert.deepEqual(await clicks(make(async () => [{ date: '2026-10-13', clicks: 2 }, { date: '2026-10-15', clicks: 9 }])), [7, 7]);
+  assert.deepEqual(await clicks(make(async () => { throw new Error('down'); })), [5, 7]);
+});

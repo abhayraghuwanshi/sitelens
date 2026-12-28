@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import { api, onRefreshed } from '../src/api.js';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { api } from '../src/api.js';
+import { Ask, AskButton } from './Ask.jsx';
+import { useData, warm } from './data.js';
 import { Badge, Glyph, HUE, ICON, kindOf, Owl, skyOf } from './looks.jsx';
 import { Line, liveLine } from './Line.jsx';
+import { looksFor, Looked, Posts, Tabs } from './Look.jsx';
 import { Roll, Rows, Slide, useLeaving } from './motion.jsx';
+import { swipeHandlers } from './swipe.js';
 import { ago, gap, say } from './words.js';
 
 const RANGES = [['today', 'Today'], ['7d', '7 days'], ['28d', '28 days'], ['90d', '3 months'], ['1y', '1 year']];
@@ -15,38 +19,6 @@ const DESK = HOSTED ? 'kauzl.com' : 'Kauzl';
 const kept = () => { try { return JSON.parse(localStorage.getItem('kauzl-phone')) || {}; } catch { return {}; } };
 const keep = (v) => { try { localStorage.setItem('kauzl-phone', JSON.stringify(v)); } catch { /* fine without it */ } };
 
-// Answers from the last few minutes, so going back to a number is instant. Each is asked for again anyway.
-const recent = new Map();
-const RECENT = 5 * 60_000;
-const known = (path) => { const hit = recent.get(path); return hit && Date.now() - hit.at < RECENT ? hit.data : null; };
-// Asks early for a screen you may open next.
-const warm = (path) => { if (!known(path)) api.get(path).then((data) => recent.set(path, { data, at: Date.now() })).catch(() => {}); };
-
-// Loads a path. Until the answer is here, `data` is still the last one and `waiting` is true,
-// so the screen changes from one thing to the next instead of going blank between them.
-function useData(path, { every = 0 } = {}) {
-  const [state, setState] = useState(() => { const data = known(path); return { path: data ? path : '', data, error: null }; });
-  const load = useCallback((quiet) => {
-    let live = true;
-    const have = !quiet && known(path);
-    if (have) setState({ path, data: have, error: null });
-    api.get(path).then((data) => { recent.set(path, { data, at: Date.now() }); if (live) setState({ path, data, error: null }); })
-      .catch((error) => live && setState((s) => ((quiet || have) && s.path === path && s.data ? s : { path, data: null, error })));
-    return () => { live = false; };
-  }, [path]);
-  useEffect(() => load(false), [load]);
-  useEffect(() => onRefreshed(() => load(true)), [load]);
-  useEffect(() => {
-    if (!every) return undefined;
-    const tick = () => document.visibilityState === 'visible' && load(true);
-    const id = setInterval(tick, every);
-    document.addEventListener('visibilitychange', tick);
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
-  }, [load, every]);
-  const here = state.path === path;
-  return { data: state.data, of: state.path, waiting: !here, error: here ? state.error : null, retry: () => load(false) };
-}
-
 // "Went live" reads as "26 went live"; a name like "GA signup" keeps its capitals.
 const lower = (s = '') => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const q = (o) => new URLSearchParams(o).toString();
@@ -55,6 +27,7 @@ export function Phone() {
   const [view, setView] = useState(() => ({ site: 'all', metric: '', range: 'today', tab: 'home', ...kept() }));
   const [panel, setPanel] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [asking, setAsking] = useState(null);
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
   const menu = useData(`/phone?${q({ site: view.site })}`);
@@ -77,6 +50,7 @@ export function Phone() {
   }, [lens, view.site, view.tab]);
   const panelIs = useLeaving(panel, 180);
   const addIs = useLeaving(adding, 260);
+  const askIs = useLeaving(Boolean(asking), 260);
   const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab }); setPanel(false); };
   useEffect(() => { document.querySelector('meta[name=theme-color]')?.setAttribute('content', top); }, [top]);
   const site = sites.find((s) => s.id === view.site);
@@ -87,11 +61,11 @@ export function Phone() {
       {view.tab === 'settings' ? <Settings />
         : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
         : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
-          : view.tab === 'home' ? <Home site={view.site} metric={metric} range={view.range} numbers={numbers} pick={(id) => set({ metric: id })} />
-            : <Timeline site={view.site} metric={lens} name={numbers.find((n) => n.id === lens)?.name} add={() => setAdding(true)} fresh={fresh} />}
+          : view.tab === 'home' ? <Home site={view.site} metric={metric} range={view.range} numbers={numbers} pick={(id) => set({ metric: id })} ask={setAsking} />
+            : <Timeline site={view.site} metric={lens} name={numbers.find((n) => n.id === lens)?.name} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />}
       {panel && <button type="button" class="scrim" aria-label="Close" onClick={() => setPanel(false)} />}
       {panelIs && (
-        <div class={`panel panel-${panelIs}`} role="group" aria-label="Sites and dates">
+        <div class={`panel panel-${panelIs}`} role="group" aria-label="Sites, dates and settings">
           <div class="strip">
             <Slide on={`${view.site}${sites.length}`} />
             {[{ id: 'all', name: 'All sites' }, ...sites].map((s) => <button type="button" key={s.id} class="site" aria-pressed={view.site === s.id} onClick={() => set({ site: s.id })}>{s.name}</button>)}
@@ -99,6 +73,7 @@ export function Phone() {
           {view.tab === 'home' && metric !== 'live' && (
             <div class="ranges"><Slide on={view.range} />{RANGES.map(([id, label]) => <button type="button" key={id} aria-pressed={view.range === id} onClick={() => set({ range: id })}>{label}</button>)}</div>
           )}
+          <button type="button" class="to-settings" onClick={() => go('settings')}><Glyph d={ICON.settings} size={22} width={1.6} />Settings</button>
         </div>
       )}
       <nav class="bar" aria-label="Main">
@@ -106,10 +81,10 @@ export function Phone() {
           <Slide on={view.tab} />
           <button type="button" aria-current={view.tab === 'home' ? 'page' : undefined} onClick={() => go('home')}><Glyph d={ICON.home} size={24} width={2} /><span>Home</span></button>
           <button type="button" aria-current={view.tab === 'timeline' ? 'page' : undefined} onClick={() => go('timeline')}><Glyph d={ICON.time} size={24} width={1.6} /><span>Timeline</span></button>
-          <button type="button" aria-current={view.tab === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Glyph d={ICON.settings} size={24} width={1.6} /><span>Settings</span></button>
         </div>
-        {view.tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>}
+        {view.tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates, or open settings`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>}
       </nav>
+      {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
       {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
     </div>
   );
@@ -130,13 +105,17 @@ function Names({ numbers, metric, pick }) {
 }
 
 // Home is one number and its line. Whatever you pick, they change in place.
-function Home({ site, metric, range, numbers, pick }) {
+function Home({ site, metric, range, numbers, pick, ask }) {
   const path = metric === 'live' ? `/phone/live?${q({ site })}` : `/phone/number?${q({ site, metric, range })}`;
   const got = useData(path, { every: metric === 'live' ? LIVE_EVERY : 0 });
   const [tip, setTip] = useState(null);
+  const [look, setLook] = useState('why');
   useEffect(() => setTip(null), [path]);
   const { data, error, waiting, retry } = got;
   const live = got.of.startsWith('/phone/live');
+  // Swiping sideways goes to the next number, and stops at the first and last.
+  const touch = useRef(null);
+  const swipe = swipeHandlers(touch, (way) => { const next = numbers[numbers.findIndex((n) => n.id === metric) + way]; if (next) pick(next.id); });
   const body = () => {
     if (error) return <Trouble error={error} retry={retry} />;
     if (!data) return <div class="wait" role="status" aria-label="Loading" />;
@@ -145,21 +124,33 @@ function Home({ site, metric, range, numbers, pick }) {
       return data.errors.length ? <Trouble error={{ status: 502, message: 'Google didn’t answer. It usually works again in a minute.' }} retry={retry} /> : <p class="quiet">No numbers here yet. Google can take a day or two to send the first ones.</p>;
     }
     const line = live ? liveLine(data.points.length ? data.points : [0, 0]) : data.line;
-    const at = tip === null || !line ? null : [...line.points, ...line.ahead][tip];
+    const at = tip === null || !line ? null : line.points[tip];
     const value = at ? at.v : data.value;
     const name = numbers.find((n) => n.id === data.metric)?.name;
     const unit = live ? (at ? 'came that minute' : value === 1 ? 'person here now' : 'people here now') : data.unit[value === 1 ? 0 : 1] || lower(name);
+    const looks = live ? [] : looksFor(data.metric);
+    // The same tab stays open from one number to the next, when both have it.
+    const on = looks.some(([id]) => id === look) ? look : looks[0]?.[0] || 'why';
     const text = at ? at.say : live ? 'In the last few minutes' : data.sentence.text;
     return (
       <div class={waiting ? 'now now-wait' : 'now'} aria-busy={waiting}>
         <Hero value={value} show={say(live ? Math.round(value) : value, data)} unit={unit} text={text} tone={at || live ? 'plain' : data.sentence.tone} touched={tip !== null} />
         {line && <Line line={line} color="var(--ink-line)" money={data.money} currency={data.currency} tip={tip} onTip={setTip} label={`${say(data.value, data)} ${unit}. ${text}`} />}
-        <section class="sheet"><div class="fill">{live ? <LiveMore data={data} /> : <Reasons data={data} />}</div></section>
+        <section class="sheet">
+          <div class={looks.length ? 'look' : 'look look-none'}>
+            {looks.length > 0 && <Tabs looks={looks} on={on} pick={setLook} />}
+            <AskButton onClick={() => ask({ kind: data.metric || 'live', about: `${name || 'Live'}: ${say(data.value, data)} ${unit}. ${live ? '' : data.sentence.text}${data.days ? ` (${data.days.from} to ${data.days.to})` : ''}` })} />
+          </div>
+          <div class="fill">
+            {live ? <LiveMore data={data} /> : on === 'why' ? <Reasons data={data} /> : on === 'posts' ? <><Behind {...data} /><Posts data={data} /></>
+              : <><Behind {...data} /><Looked site={data.site} metric={data.metric} by={on} days={data.days} /></>}
+          </div>
+        </section>
       </div>
     );
   };
   return (
-    <main class="home">
+    <main class="home" {...swipe}>
       <Names numbers={numbers} metric={metric} pick={pick} />
       {body()}
     </main>
@@ -181,7 +172,7 @@ function Reasons({ data }) {
       <Behind {...data} />
       {data.changes.length > 0 ? (
         <>
-          <h2>{data.metric === 'search' ? 'Searches that changed' : 'What changed'}</h2>
+          <h2>{'What changed'}</h2>
           <Rows items={data.changes} id={(c) => c.name} row={(c) => (
             <><Badge kind={c.place} /><span class="grow"><span class="one">{c.query ? `“${c.name}”` : c.name}</span>{c.hint && <small class="one">You posted there: {c.hint}</small>}</span><b class={c.place === 'rest' ? 'plain' : c.by > 0 ? 'good' : 'bad'}>{gap(c.by)}</b></>
           )} />
@@ -219,7 +210,7 @@ function LiveMore({ data }) {
   );
 }
 
-function Timeline({ site, metric, name, add, fresh }) {
+function Timeline({ site, metric, name, add, ask, fresh }) {
   const { data, error, waiting, retry } = useData(`/phone/timeline?${q({ site, metric })}`);
   const [day, setDay] = useState(null);
   useEffect(() => { if (fresh) retry(); }, [fresh]);
@@ -240,7 +231,7 @@ function Timeline({ site, metric, name, add, fresh }) {
       <div class="ends"><span>{data.days[0].say}</span><span>Today</span></div>
       <section class="sheet"><div class="fill">
         <Behind {...data} />
-        <header><h2>What you did lately</h2><button type="button" class="round" aria-label="Add something you did" onClick={add}><Glyph d={ICON.plus} size={20} /></button></header>
+        <header><h2>What you did lately</h2><span class="acts"><AskButton onClick={() => ask({ kind: 'timeline', about: `The Timeline: what they posted and released in the last 3 months, next to ${name}.` })} /><button type="button" class="round" aria-label="Add something you did" onClick={add}><Glyph d={ICON.plus} size={20} /></button></span></header>
         <p class="note">{name} over 2 days, against usual</p>
         {!data.items.length && <p class="quiet">Nothing yet. Add a post with the plus, or connect GitHub on your computer to see releases here.</p>}
         {groups.map((g, i) => (
@@ -294,7 +285,9 @@ function Settings() {
         <h2>Account</h2>
         {HOSTED ? <Account /> : <p class="note">This is Kauzl on your own computer, so there’s no account to sign out of.</p>}
         <h2>Sites and Google</h2>
-        <p class="note">To add a site or connect Google, open {DESK} on your computer.</p>
+        {/* target=_blank leaves the iPhone app for the browser, which has its own sign-in. */}
+        {HOSTED ? <><p class="note">Add a site or connect Google on the web. You may need to sign in there once.</p><a class="wide" href="/#/account?tab=sites" target="_blank" rel="noopener">Open kauzl.com</a></>
+          : <p class="note">To add a site or connect Google, open {DESK} on your computer.</p>}
       </section>
     </main>
   );

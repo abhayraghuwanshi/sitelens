@@ -60,7 +60,7 @@ export const LEGACY = {
   explore: ['pages', 'pages'],
 };
 
-const VIEW_KEYS = new Set([...VIEWS.map((v) => v.key), 'live', 'raw', 'setup']);
+const VIEW_KEYS = new Set([...VIEWS.map((v) => v.key), 'live', 'raw', 'setup', 'docs']);
 
 // The route as { scope, view, tab }. `scope` is a site id or 'all'; `view` is a
 // VIEWS key, 'live', 'raw', 'setup', 'account' or 'health' (the old all-sites page).

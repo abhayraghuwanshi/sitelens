@@ -846,6 +846,11 @@ export function createGateway({
     if (url.pathname === '/api/me') {
       return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify({ email: user.email, hosted: true, viewer: !invited }));
     }
+    // The days this person used Kauzl, for Home's activity row.
+    if (url.pathname === '/api/active-days' && req.method === 'GET') {
+      const from = new Date(now() - 371 * 864e5).toISOString().slice(0, 10);
+      return jsonOut(res, 200, { today: new Date(now()).toISOString().slice(0, 10), days: db.prepare('SELECT day FROM activity WHERE user_id = ? AND day >= ? ORDER BY day').all(user.id, from).map((r) => r.day) });
+    }
     if (invited && (url.pathname === '/api/mcp/tokens' || url.pathname.startsWith('/api/mcp/tokens/'))) return tokenRoutes(req, res, url, user);
     if (invited && url.pathname === '/api/shares') return shareRoutes(req, res, url, user);
 

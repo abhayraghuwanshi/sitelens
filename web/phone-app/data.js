@@ -1,0 +1,34 @@
+import { useCallback, useEffect, useState } from 'preact/hooks';
+import { api, onRefreshed } from '../src/api.js';
+
+// Answers from the last few minutes, so going back to a number is instant. Each is asked for again anyway.
+const recent = new Map();
+const RECENT = 5 * 60_000;
+const known = (path) => { const hit = recent.get(path); return hit && Date.now() - hit.at < RECENT ? hit.data : null; };
+// Asks early for a screen you may open next.
+export const warm = (path) => { if (!known(path)) api.get(path).then((data) => recent.set(path, { data, at: Date.now() })).catch(() => {}); };
+
+// Loads a path. Until the answer is here, `data` is still the last one and `waiting` is true,
+// so the screen changes from one thing to the next instead of going blank between them.
+export function useData(path, { every = 0 } = {}) {
+  const [state, setState] = useState(() => { const data = known(path); return { path: data ? path : '', data, error: null }; });
+  const load = useCallback((quiet) => {
+    let live = true;
+    const have = !quiet && known(path);
+    if (have) setState({ path, data: have, error: null });
+    api.get(path).then((data) => { recent.set(path, { data, at: Date.now() }); if (live) setState({ path, data, error: null }); })
+      .catch((error) => live && setState((s) => ((quiet || have) && s.path === path && s.data ? s : { path, data: null, error })));
+    return () => { live = false; };
+  }, [path]);
+  useEffect(() => load(false), [load]);
+  useEffect(() => onRefreshed(() => load(true)), [load]);
+  useEffect(() => {
+    if (!every) return undefined;
+    const tick = () => document.visibilityState === 'visible' && load(true);
+    const id = setInterval(tick, every);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+  }, [load, every]);
+  const here = state.path === path;
+  return { data: state.data, of: state.path, waiting: !here, error: here ? state.error : null, retry: () => load(false) };
+}

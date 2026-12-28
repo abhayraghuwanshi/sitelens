@@ -13,6 +13,11 @@
 // repo URLs, extension IDs) plus keywords from Settings. Everything lands in
 // .data/mentions.db. The first sync of a term backfills a year and is marked
 // backfill so alerts only fire for mentions found after that.
+//
+// A site or product named with an everyday word ("diagram") would match people who
+// never heard of it. When a name's first year of results nearly fills the page, it is
+// too common to mean you: it isn't searched, and what it found stays out of sight.
+// Adding it as a keyword in Settings brings it back.
 
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
@@ -29,6 +34,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const BACKFILL = 365 * DAY;
+const TOO_COMMON = 75; // of the 100 results one search returns
 export const SOURCES = { hn: 'Hacker News', reddit: 'Reddit', ph: 'Product Hunt' };
 
 const SCHEMA = `
@@ -237,6 +243,13 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
     return deriveTerms({ sites, products: s.products || [], extensions, keywords: (await settings()).keywords, declared });
   }
 
+  // Names too common to search for. Hosts, repos, extension IDs and Settings keywords always count.
+  async function ignored() {
+    const sure = new Set((await terms()).filter((t) => t.origins.some((o) => ['site', 'repo', 'extension', 'keyword'].includes(o))).map((t) => t.term));
+    return new Set(open().prepare('SELECT DISTINCT term FROM mentions WHERE backfill = 1 AND source != \'ph\' GROUP BY source, term HAVING COUNT(*) >= ?')
+      .all(TOO_COMMON).map((r) => r.term).filter((t) => !sure.has(t)));
+  }
+
   async function getJson(url, init = {}) {
     const res = await fetchImpl(url, { ...init, headers: { 'User-Agent': USER_AGENT, ...(init.headers || {}) }, signal: AbortSignal.timeout(20_000) });
     const json = await res.json().catch(() => ({}));
@@ -349,7 +362,8 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
   async function sync() {
     if (syncing) return syncing;
     syncing = (async () => {
-      const list = await terms();
+      const skip = await ignored();
+      const list = (await terms()).filter((t) => !skip.has(t.term));
       const cfg = await settings();
       const creds = await credentials();
       const result = { added: {}, errors: {} };
@@ -379,8 +393,9 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
     }
   }
 
-  function rows(from, to) {
-    return open().prepare('SELECT * FROM mentions WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC').all(from, to).map(rowOut);
+  async function rows(from, to) {
+    const skip = await ignored();
+    return open().prepare('SELECT * FROM mentions WHERE created_at >= ? AND created_at < ? ORDER BY created_at DESC').all(from, to).filter((r) => !skip.has(r.term)).map(rowOut);
   }
 
   async function overview({ rangeKey = '28d', source = '', scope = '' } = {}) {
@@ -388,7 +403,7 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
     const from = Date.parse(`${range.start}T00:00:00Z`);
     const to = Date.parse(`${range.end}T00:00:00Z`) + DAY;
     const { minPoints } = await settings();
-    const all = rows(from, to).filter((m) => (!scope || m.scopes.includes(scope)) && (m.kind === 'comment' || m.points >= minPoints));
+    const all = (await rows(from, to)).filter((m) => (!scope || m.scopes.includes(scope)) && (m.kind === 'comment' || m.points >= minPoints));
     const items = source ? all.filter((m) => m.source === source) : all;
     const dates = [];
     for (let t = from; t < to; t += DAY) dates.push(isoDay(t));
@@ -401,6 +416,7 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
       totals: Object.fromEntries(Object.keys(SOURCES).map((s) => [s, all.filter((m) => m.source === s).length])),
       top: [...all].filter((m) => m.kind !== 'comment').sort((a, b) => b.points - a.points).slice(0, 5),
       terms: await terms(),
+      ignored: [...await ignored()],
       sources: {
         hn: { ready: true, error: status.errors.hn || '' },
         reddit: { ready: Boolean(creds.reddit.id && creds.reddit.secret), credentialSource: creds.reddit.source, error: status.errors.reddit || '' },
@@ -414,12 +430,13 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
   // Stories and launches posted in [from, to) under any of `scopes`, for the journey's cause drawer.
   async function between(from, to, scopes = []) {
     const { minPoints } = await settings();
-    return rows(from, to).filter((m) => m.kind !== 'comment' && m.points >= minPoints && (!scopes.length || m.scopes.some((s) => scopes.includes(s))));
+    return (await rows(from, to)).filter((m) => m.kind !== 'comment' && m.points >= minPoints && (!scopes.length || m.scopes.some((s) => scopes.includes(s))));
   }
 
   // New since `since` (first seen, not part of a backfill), for alerts.
-  function newSince(since) {
-    return open().prepare('SELECT * FROM mentions WHERE first_seen > ? AND backfill = 0 ORDER BY created_at').all(since).map(rowOut);
+  async function newSince(since) {
+    const skip = await ignored();
+    return open().prepare('SELECT * FROM mentions WHERE first_seen > ? AND backfill = 0 ORDER BY created_at').all(since).filter((r) => !skip.has(r.term)).map(rowOut);
   }
 
   // Stories and launches as chart annotations, one per mention, under the first
@@ -428,7 +445,7 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
     const { minPoints } = await settings();
     const start = from ? Date.parse(`${from}T00:00:00Z`) : 0;
     const end = to ? Date.parse(`${to}T00:00:00Z`) + DAY : now() + DAY;
-    return rows(start, end).filter((m) => m.kind !== 'comment' && m.points >= minPoints).flatMap((m) => {
+    return (await rows(start, end)).filter((m) => m.kind !== 'comment' && m.points >= minPoints).flatMap((m) => {
       const scope = scopes?.length ? m.scopes.find((s) => scopes.includes(s)) : m.scopes[0];
       if (scopes?.length && !scope) return [];
       return [{
@@ -494,6 +511,7 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
     saveSettings,
     saveCredentials,
     terms,
+    ignored,
     start() {
       if (timers.length) return;
       const safe = () => sync().catch((err) => log.error('[mentions]', err.message));

@@ -28,6 +28,8 @@ import { Section, PickSite } from './Section.jsx';
 import { Jump } from './Jump.jsx';
 import { SECTIONS, resolve, hrefFor, viewsFor, hasWarehouse, PHONE_TABS, MORE_VIEWS } from './nav.js';
 import { SidePanel } from './Panel.jsx';
+import { localDays } from './Activity.jsx';
+import { DocsPage } from '../docs/DocsPage.jsx';
 import { ConfigFile } from './ConfigFile.jsx';
 import './next.css';
 
@@ -62,6 +64,18 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, []);
+  // A click anywhere else closes an open menu. Phone sheets have their own backdrop.
+  useEffect(() => {
+    if (!pop) return undefined;
+    const away = (e) => {
+      const menu = document.querySelector('.nx-anchor > .nx-pop');
+      if (menu?.getClientRects().length && !menu.parentElement.contains(e.target)) setPop(null);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [pop]);
+  // Counts today towards your streak where the server keeps no record of its own.
+  useEffect(() => { localDays(); }, []);
   const toggle = (name) => setPop((p) => (p === name ? null : name));
 
   // Setup moved onto the site's Edit page, as its "Config file" part; the sample site can't be edited, so it keeps a read-only page.
@@ -103,6 +117,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   let body;
   if (scope !== 'all' && !site) body = <ErrorState error={{ message: 'That site was removed or never existed.' }} />;
   else if (view === 'account') body = <Page title="Account" sub="Sites, sign-ins and keys, once for all your sites"><Settings state={state} params={route.params} onChange={onReload} siteExtras={siteExtras} siteMeasures={siteMeasures} /></Page>;
+  else if (view === 'docs') body = <DocsPage params={route.params} />;
   else if (view === 'alert-settings') body = <Page title="Alert settings" sub="What to watch on every site, and where alerts go" back={{ href: '#/inbox?tab=alerts', label: 'Inbox' }}><AlertSettings /></Page>;
   else if (view === 'inbox') body = <Inbox site={site} sites={sites} tab={tab} params={route.params} counts={{ alerts: unread(site?.id), todos: openTodos(site?.id) }} goals={goals} />;
   else if (view === 'live') body = site
@@ -111,7 +126,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   else if (view === 'jobs') body = <TimelineJobs site={site} sites={sites} />;
   else if (view === 'timeline') body = <Timeline key={site?.id || 'all'} site={site} sites={sites} params={route.params}
     inspectorCollapsed={inspectorCollapsed} setInspectorCollapsed={setInspectorCollapsed} toolbarTarget={timelineToolbar} />;
-  else if (view === 'story') body = <Sites sites={sites} auth={auth} viewer={state.viewer} browser={state.browser} goals={goals} />;
+  else if (view === 'story') body = <Sites sites={sites} auth={auth} viewer={state.viewer} browser={state.browser} goals={goals} name={state.name} onReload={onReload} />;
   else if (view === 'setup' && site?.shared) body = <ErrorState error={{ message: `Settings are for ${site.shared.by}, who shared ${site.label} with you to view.` }} />;
   else if (setupMoved) body = null;
   else if (view === 'setup' && site) body = <Page title="Config file" sub={`${site.label} is sample data, so this is read-only`}><Setup site={site} /></Page>;
@@ -136,7 +151,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   }
 
   // Switching scope keeps the view where the new scope has it.
-  const keep = view === 'account' || view === 'alert-settings' || view === 'health' || view === 'setup' || WIDE[view] ? 'story' : view;
+  const keep = view === 'account' || view === 'docs' || view === 'alert-settings' || view === 'health' || view === 'setup' || WIDE[view] ? 'story' : view;
   const scopeHref = (id) => {
     const s = sites.find((x) => x.id === id);
     // All sites has no reports; it goes to the Sites list.
@@ -186,6 +201,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     <div class="nx-pop-list" role="menu">
       {state.browser && <div class="nx-noacct-sheet"><NoAccount /></div>}
       {!state.viewer && <a role="menuitem" class="nx-pop-row" href="#/account"><Icon name="plug" />Sites and sign-ins</a>}
+      <a role="menuitem" class="nx-pop-row" href="#/docs"><Icon name="layers" />Docs</a>
       {!state.viewer && !state.browser && <a role="menuitem" class="nx-pop-row" href="#/account?tab=mcp"><Icon name="terminal" />Connect Claude (MCP)</a>}
       <button type="button" role="menuitem" class="nx-pop-row" onClick={() => { onTheme(); setPop(null); }}><Icon name={themeIcon} />{themeIcon === 'sun' ? 'Light theme' : 'Dark theme'}</button>
       {state.hosted && (
@@ -227,6 +243,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const inMore = MORE_KEYS.has(view) || Boolean(SECTIONS[view]);
   const moreView = MORE_VIEWS.find((v) => v.key === view) || (view === 'live' ? { icon: 'pulse', label: 'Live' } : view === 'raw' ? { icon: 'layers', label: 'Raw data' } : view === 'account' ? { icon: 'settings', label: 'Account' } : null);
   const inboxN = waiting(site?.id);
+  const homeN = waiting();
   const showTimelineToolbar = view === 'timeline' && (scope === 'all' || site);
   const showInspector = showTimelineToolbar && route.params.get('z') !== 'day';
   const inspectorLabel = inspectorCollapsed ? 'Expand Timeline details' : 'Collapse Timeline details';
@@ -244,16 +261,6 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         </div>
         {showTimelineToolbar && <div class="nx-dtimeline" ref={setTimelineToolbar} onPointerDown={() => setPop(null)} />}
         <div class="nx-dactions">
-          <button type="button" class="nx-icon-btn nx-djump" onClick={() => toggle('jump')} aria-haspopup="dialog"
-            aria-label="Jump to" title="Jump to">
-            <Icon name="search" size={17} />
-          </button>
-          <div class="nx-anchor">
-            <button type="button" class={`nx-avatar nx-daccount${view === 'account' ? ' on' : ''}`}
-              onClick={() => toggle('user')} aria-label={`${accountLabel} and theme, ${conn}`}
-              title={`${accountLabel} · ${conn}`} aria-expanded={pop === 'user'} aria-haspopup="true">{initial(auth, state)}</button>
-            {pop === 'user' && <div class="nx-pop nx-pop-user">{userRows}</div>}
-          </div>
           {showInspector && (
             <button type="button" class="nx-icon-btn tl-insp-toggle" aria-expanded={!inspectorCollapsed} aria-controls="tl-inspector"
               aria-label={inspectorLabel} title={inspectorLabel}
@@ -264,7 +271,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         </div>
       </header>
       <aside class="nx-side">
-        {site?.shared && <p class="nx-shared" title={`Shared by ${site.shared.by}`}><Icon name="eye" size={13} /><span>View only · shared by {site.shared.by}</span></p>}
+        {site?.shared && <p class="nx-shared" title={`Shared by ${site.shared.by}`}><Icon name="eye" size={13} /><span>View only</span></p>}
         <a class={`nx-livelink${view === 'live' ? ' on' : ''}`} href={hrefFor(scopeId, 'live')}
           aria-label={liveLabel}>
           <span class={`nx-live-dot${liveN ? ' on' : ''}`} aria-hidden="true" />
@@ -273,14 +280,26 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         </a>
         <nav class="nx-nav" aria-label="Views">
           {/* Reports open from the Timeline; page checks open from each page's Checks. */}
-          {views.filter((v) => !v.report).map((v) => (
-            <NavItem key={v.key} href={linkFor(v.key)} icon={v.icon} active={view === v.key}
-              label={`${v.label}${v.key === 'inbox' && inboxN ? `, ${inboxN} waiting` : ''}`}>
-              {v.label}
-              {v.key === 'inbox' && inboxN ? <span class="nx-count">{inboxN}</span> : null}
-            </NavItem>
+          {/* The Inbox opens from Home's "Waiting on you", so Home carries its count. */}
+          <NavItem href="#/" icon="grid" active={view === 'story' || view === 'inbox'} label={`Home, every site${homeN ? `, ${homeN} waiting` : ''}`}>
+            Home{homeN ? <span class="nx-count">{homeN}</span> : null}
+          </NavItem>
+          {views.filter((v) => !v.report && !['story', 'inbox'].includes(v.key)).map((v) => (
+            <NavItem key={v.key} href={linkFor(v.key)} icon={v.icon} active={view === v.key} label={v.label}>{v.label}</NavItem>
           ))}
         </nav>
+        <div class="nx-side-foot">
+          <button type="button" class="nx-item" onClick={() => toggle('jump')} aria-haspopup="dialog" aria-label="Search: jump to a site or page">
+            <Icon name="search" size={16} /> <span class="nx-item-text">Search</span>
+          </button>
+          <div class="nx-anchor">
+            <button type="button" class={`nx-item${view === 'account' ? ' active' : ''}`} onClick={() => toggle('user')}
+              aria-label={`${accountLabel} and theme, ${conn}`} title={conn} aria-expanded={pop === 'user'} aria-haspopup="true">
+              <span class="nx-avatar" aria-hidden="true">{initial(auth, state)}</span> <span class="nx-item-text">{accountLabel}</span>
+            </button>
+            {pop === 'user' && <div class="nx-pop nx-pop-user">{userRows}</div>}
+          </div>
+        </div>
       </aside>
 
       {/* Phone */}

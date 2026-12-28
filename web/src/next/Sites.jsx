@@ -1,47 +1,38 @@
+import { useState } from 'preact/hooks';
 import { formatRelative } from '@shared/format.js';
+import { SiteIcon } from '../components/SiteIcon.jsx';
 import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Page } from './Page.jsx';
 import { Icon } from '../components/icons.jsx';
-import { BrandIcon } from '../components/BrandIcon.jsx';
+import { pushPanel } from './Panel.jsx';
 import { useTodos } from '../components/Todos.jsx';
+import { JourneyLine } from './Journeys.jsx';
+import { Widgets } from './Widgets.jsx';
 import { grouped, headline, stageOf } from './Inbox.jsx';
 
 export const ADD_SITE = '#/account?tab=sites&edit=new';
 
 // All sites' home, the page you see when no site is picked (like an editor's
-// start page). Left: ways to start, then your sites, the one that moved most
-// first. Right: what's waiting on you across every site, and short walk-throughs.
+// start page). On top: a few numbers as widgets. Left: your sites, the one that moved most first, then journeys. Right: ways to start, what's waiting on you, and the docs.
 // Picking a site leaves this page for that site's Timeline.
-export function Sites({ sites, auth, viewer, browser = false, goals }) {
+export function Sites({ sites, auth, viewer, browser = false, goals, name = '', onReload }) {
   const stories = useAsync(() => Promise.all(sites.map((s) => api.get(`/sites/${s.id}/story?range=28d`).catch(() => null))), [sites.map((s) => s.id).join()]);
   const rows = sites.map((s, i) => ({ site: s, story: stories.data?.[i] || null }));
   if (stories.data) rows.sort((a, b) => Math.abs(b.story?.change ?? 0) - Math.abs(a.story?.change ?? 0));
   const fresh = !viewer && !sites.some((s) => !s.demo);
 
   return (
-    <Page title="Home" sub={`${sites.length} site${sites.length === 1 ? '' : 's'} · pick one to open its Timeline`}>
-      {fresh && (browser ? <GetStartedBrowser /> : <GetStarted auth={auth} />)}
+    <Page title={<Greeting name={name} canName={!viewer} onSaved={onReload} />} sub={fresh ? <>This is sample data. <a href={ADD_SITE}>Add your site</a> to see your own.</> : `${sites.length} site${sites.length === 1 ? '' : 's'} · pick one to open its Timeline`}>
+      <Widgets goals={goals} />
       <div class="nx-home">
         <div class="nx-home-col">
-          {!viewer && (
-            <section class="nx-home-sec k-start" aria-label="Start">
-              <h2 class="nx-label-sm">Start</h2>
-              <ul class="nx-home-links">
-                <li><a href={ADD_SITE}><Icon name="plus" size={15} />Add a site</a></li>
-                <li><a href="#/account?tab=integrations"><Icon name="plug" size={15} />Connect a data source</a></li>
-                <li><a href="#/timeline"><Icon name="calendar" size={15} />Timeline of every site</a></li>
-                <li><a href="#/inbox?add=1"><Icon name="check" size={15} />Add a to-do</a></li>
-                {!browser && <li><a href="#/account?tab=mcp"><Icon name="terminal" size={15} />Connect Claude (MCP)</a></li>}
-              </ul>
-            </section>
-          )}
           <section class="nx-home-sec k-sites" aria-label="Your sites">
             <h2 class="nx-label-sm">Your sites <span class="nx-home-note">last 28 days against the 28 before</span></h2>
             <div class="nx-home-sites">
               {rows.map(({ site, story }) => (
                 <a key={site.id} class="nx-home-site" href={`#/site/${site.id}`}>
-                  <span class="nx-home-sname"><b>{site.label}</b><small class="muted">{site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host}</small></span>
+                  <span class="nx-home-sname"><SiteIcon site={site} /><span><b>{site.label}</b><small class="muted">{site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host}</small></span></span>
                   <span class="nx-home-sline">{story ? story.headline : stories.loading ? 'Reading…' : 'No numbers yet: connect Google Analytics or Search Console in its settings.'}</span>
                   {story && (
                     <span class="nx-home-snum">
@@ -53,21 +44,69 @@ export function Sites({ sites, auth, viewer, browser = false, goals }) {
               ))}
             </div>
           </section>
+          {sites.some((s) => s.modes?.warehouse) && (
+            <section class="nx-home-sec k-journeys" aria-label="Journeys">
+              <h2 class="nx-label-sm">Journeys <span class="nx-home-note">how many reach your goal, and where they stop · last 28 days</span></h2>
+              <div class="nx-home-sites">{sites.filter((s) => s.modes?.warehouse).map((s) => <JourneyLine key={s.id} site={s} />)}</div>
+            </section>
+          )}
         </div>
         <div class="nx-home-col">
+          {!viewer && (
+            <section class="nx-home-sec k-start" aria-label="Start">
+              <h2 class="nx-label-sm">Start</h2>
+              <ul class="nx-home-links">
+                {!browser && !(auth?.connected && !auth.expired) && <li><a href="#/account?i=google"><Icon name="plug" size={15} />Connect Google</a></li>}
+                <li><a href={ADD_SITE}><Icon name="plus" size={15} />Add a site</a></li>
+                <li><a href="#/account?tab=integrations"><Icon name="layers" size={15} />All connections</a></li>
+                <li><a href="#/inbox?add=1"><Icon name="check" size={15} />Add a to-do</a></li>
+              </ul>
+            </section>
+          )}
           <Waiting sites={sites} auth={auth} viewer={viewer} goals={goals} />
-          <section class="nx-home-sec k-learn" aria-label="Walk-throughs">
-            <h2 class="nx-label-sm">Walk-throughs</h2>
+          <section class="nx-home-sec k-learn" aria-label="Docs">
+            <h2 class="nx-label-sm">Docs</h2>
             <ul class="nx-home-links">
-              <li><a href="#/timeline?tour=1"><Icon name="sparkles" size={15} /><span>Read the Timeline<small>What the colours, marks and side panel mean</small></span></a></li>
-              {!viewer && !browser && <li><a href="#/account?tab=mcp"><Icon name="terminal" size={15} /><span>Let Claude work your to-dos<small>It reads the data, makes the change and writes up what it did</small></span></a></li>}
-              <li><a href="#/inbox"><Icon name="inbox" size={15} /><span>How the Inbox works<small>Alerts, to-dos and goals behind, all in one place</small></span></a></li>
+              <li><a href={pushPanel({ kind: 'doc', key: 'how' })}><Icon name="sparkles" size={15} /><span>How Kauzl works<small>What it reads, and why it compares days</small></span></a></li>
+              <li><a href="#/docs?d=google"><Icon name="plug" size={15} /><span>Connect your data<small>Where to get each key: Google, GitHub, Vercel, Bing and more</small></span></a></li>
+              <li><a href={pushPanel({ kind: 'doc', key: 'safety' })}><Icon name="lock" size={15} /><span>How your data is kept safe<small>What Kauzl can see, and how to stop it</small></span></a></li>
             </ul>
+            <a class="nx-home-more" href="#/docs">All docs →</a>
           </section>
-          {!viewer && <TrackMore />}
         </div>
       </div>
     </Page>
+  );
+}
+
+// "Good morning, Abhay". Google only tells Kauzl an email, so the name is asked for once.
+function Greeting({ name, canName, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const [error, setError] = useState('');
+  const h = new Date().getHours();
+  const hello = h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const save = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/profile', { name: draft });
+      setError('');
+      setEditing(false);
+      onSaved?.();
+    } catch (err) { setError(err.message); }
+  };
+  if (editing) return (
+    <form class="nx-hello" onSubmit={save}>
+      <span>{hello},</span>
+      <input class="input" aria-label="Your name" placeholder="Your name" value={draft} maxLength={40} autoFocus onInput={(e) => setDraft(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Escape') setEditing(false); }} />
+      <button type="submit" class="btn">Save</button>
+      {error && <small class="bad">{error}</small>}
+    </form>
+  );
+  return (
+    <span class="nx-hello">{name ? `${hello}, ${name}` : hello}
+      {canName && <button type="button" class="nx-hello-edit" onClick={() => { setDraft(name); setEditing(true); }}>{name ? 'Change name' : 'Add your name'}</button>}
+    </span>
   );
 }
 
@@ -113,91 +152,7 @@ function Waiting({ sites, auth, viewer, goals }) {
             ))}
           </ul>
         )}
-      {items.length > shown.length && <a class="nx-home-more" href="#/inbox">All {items.length} in the Inbox →</a>}
-    </section>
-  );
-}
-
-// "Track more of what you ship": a few things not connected yet, each one click from here.
-const PROMOS = [
-  { key: 'vercel', title: 'Vercel deploys', text: 'Every production deploy, on the day it shipped.', href: '#/account?i=vercel', action: 'Connect', on: (i) => i.vercel?.source },
-  { key: 'github', title: 'GitHub releases & stars', text: 'Releases on the calendar; views, clones and stars daily.', href: '#/account?i=github', action: 'Connect', on: (i) => i.github?.source },
-  { key: 'extensions', title: 'Your browser extension', text: 'Installs, users, rating and every new version.', href: '#/extensions', action: 'Add', on: (i) => i.extensions?.count > 0 },
-  { key: 'netlify', title: 'Netlify deploys', text: 'Production deploys, failed ones too.', href: '#/account?i=netlify', action: 'Connect', on: (i) => i.netlify?.source },
-  { key: 'plausible', title: 'Plausible visits', text: 'Cookieless visitors and goals, next to what you shipped.', href: '#/account?i=plausible', action: 'Connect', on: (i) => i.plausible?.source },
-  { key: 'posthog', title: 'PostHog product data', text: 'Sessions, top pages and conversions.', href: '#/account?i=posthog', action: 'Connect', on: (i) => i.posthog?.source },
-  { key: 'cloudflare', title: 'Cloudflare Web Analytics', text: 'Privacy-first visits and referrers.', href: '#/account?i=cloudflare', action: 'Connect', on: (i) => i.cloudflare?.source },
-  { key: 'fly', title: 'Fly.io releases', text: 'Each release, and requests and errors per app.', href: '#/account?i=fly', action: 'Connect', on: (i) => i.fly?.source },
-  { key: 'bing', title: 'Bing search', text: 'Clicks and queries, plus what feeds Copilot and ChatGPT search.', href: '#/account?i=bing', action: 'Connect', on: (i) => i.bing?.source },
-];
-
-function TrackMore() {
-  const info = useAsync(() => api.get('/integrations').catch(() => null), []);
-  if (!info.data) return null;
-  const cards = PROMOS.filter((p) => !p.on(info.data)).slice(0, 4);
-  if (!cards.length) return null;
-  return (
-    <section class="nx-home-sec k-more" aria-label="Track more of what you ship">
-      <h2 class="nx-label-sm">Track more of what you ship</h2>
-      <ul class="nx-home-links">
-        {cards.map((p) => (
-          <li key={p.key}><a href={p.href}><BrandIcon name={p.key} /><span>{p.title}<small>{p.text}</small></span></a></li>
-        ))}
-      </ul>
-      <a class="nx-home-more" href="#/account?tab=integrations">All connections →</a>
-    </section>
-  );
-}
-
-// Browser mode (no sign-in): nothing to log in to. Add the site, paste a key
-// for where its numbers live, and sign in later only if you want cloud sync.
-function GetStartedBrowser() {
-  const steps = [
-    { title: 'Add your site', text: 'Just its address to start. No account needed: everything you set up stays in this browser.', href: ADD_SITE, action: 'Add a site', primary: true },
-    { title: 'Connect where its numbers come from', text: 'Paste a key for Plausible, PostHog or Cloudflare Web Analytics, or a Google access token to try it with your Analytics and Search Console. About a minute each.', href: '#/account?tab=integrations', action: 'Connections' },
-  ];
-  return (
-    <section class="card card-plain nx-start" aria-label="Get started">
-      <div>
-        <h2>Get started</h2>
-        <p class="muted">The sample site below shows what you’ll see. Two steps to see your own, no sign-in needed.</p>
-      </div>
-      <ol class="nx-steps">
-        {steps.map((s, i) => (
-          <li key={s.title}>
-            <span class="nx-step-num" aria-hidden="true">{i + 1}</span>
-            <span class="nx-step-text"><b>{s.title}</b><span class="muted">{s.text}</span></span>
-            {s.later ? <span class="nx-step-later">Later</span> : <a class={`btn${s.primary ? ' primary' : ''}`} href={s.href}>{s.action}</a>}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-// Until a real site is added: the three steps, each a link to where it's done.
-function GetStarted({ auth }) {
-  const google = auth?.connected && !auth.expired;
-  const steps = [
-    { done: google, title: 'Connect Google', text: 'Lets Kauzl read your Analytics, Search Console and BigQuery.', href: '#/account?i=google', action: 'Connect' },
-    { done: false, title: 'Add your site', text: 'Pick its GA4 property and Search Console property. BigQuery is found for you.', href: ADD_SITE, action: 'Add a site', primary: google },
-    { done: false, title: 'Connect the rest (optional)', text: 'Bing, Vercel, GitHub, Firebase and more, each with one click where it can be.', href: '#/account', action: 'Integrations' },
-  ];
-  return (
-    <section class="card card-plain nx-start" aria-label="Get started">
-      <div>
-        <h2>Get started</h2>
-        <p class="muted">The sample site below shows what you’ll see. Three steps to see your own.</p>
-      </div>
-      <ol class="nx-steps">
-        {steps.map((s, i) => (
-          <li key={s.title} class={s.done ? 'done' : ''}>
-            <span class="nx-step-num" aria-hidden="true">{s.done ? <Icon name="check" size={14} /> : i + 1}</span>
-            <span class="nx-step-text"><b>{s.title}</b><span class="muted">{s.done ? 'Done.' : s.text}</span></span>
-            {!s.done && <a class={`btn${s.primary ? ' primary' : ''}`} href={s.href}>{s.action}</a>}
-          </li>
-        ))}
-      </ol>
+      <a class="nx-home-more" href="#/inbox">{items.length > shown.length ? `All ${items.length} in the Inbox →` : 'Open the Inbox →'}</a>
     </section>
   );
 }

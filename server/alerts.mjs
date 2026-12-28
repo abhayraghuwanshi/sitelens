@@ -571,7 +571,7 @@ export function createAlerts({
     const since = state.lastRun?.at || t - HOUR;
     const rule = cfg.rules.mentions;
     if (rule.enabled) {
-      for (const m of mentions.newSince(since)) {
+      for (const m of await mentions.newSince(since)) {
         if (m.kind !== 'comment' && m.points < rule.minPoints) continue;
         const where = { hn: 'Hacker News', reddit: m.community || 'Reddit', ph: 'Product Hunt' }[m.source];
         out.alerts.push(alert(t, {
@@ -583,7 +583,7 @@ export function createAlerts({
         }));
       }
     }
-    const recent = mentions.newSince(t - DAY);
+    const recent = await mentions.newSince(t - DAY);
     if (recent.length) {
       const top = [...recent].sort((a, b) => b.points - a.points)[0];
       out.digest = { count: recent.length, top: top.title, link: top.permalink };
@@ -686,6 +686,12 @@ export function createAlerts({
     return run({ daily: due, digest: due });
   }
 
+  // Saved alerts, without mentions of a name that turned out to be an everyday word.
+  async function shown(s) {
+    const skip = mentions?.ignored ? await mentions.ignored() : new Set();
+    return (s.alerts || []).filter((a) => a.rule !== 'mentions' || !skip.has(a.subject?.id));
+  }
+
   return {
     run,
     tick,
@@ -700,7 +706,7 @@ export function createAlerts({
     // `site`: only alerts about that site, its product's repos or its extensions.
     async feed({ limit = 200, site = '' } = {}) {
       const s = await store.get();
-      const all = tagSites(s.alerts || [], s.products || []);
+      const all = tagSites(await shown(s), s.products || []);
       const mine = site ? all.filter((a) => a.site === site) : all;
       return {
         alerts: mine.slice(0, limit),
@@ -719,7 +725,7 @@ export function createAlerts({
       const bySite = {};
       const seen = new Set();
       let unread = 0;
-      for (const a of tagSites(s.alerts || [], s.products || [])) {
+      for (const a of tagSites(await shown(s), s.products || [])) {
         if (a.read) continue;
         const key = `${a.rule}:${a.subject?.type}:${a.subject?.id}:${a.site}`;
         if (seen.has(key)) continue;

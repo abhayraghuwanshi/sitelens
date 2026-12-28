@@ -506,6 +506,8 @@ export function createEngines({ auth, bigquery, cacheDb = null }) {
     return {
       ...meta(site, range, [result]),
       by,
+      // Every visit, not just the rows that fit the limit: what each row is compared with.
+      total: { sessions: Number(result.rows[0]?.all_sessions) || 0, converted: Number(result.rows[0]?.all_converted) || 0 },
       segments: result.rows.map((r) => ({
         name: r.name,
         sessions: Number(r.sessions) || 0,

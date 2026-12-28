@@ -62,7 +62,8 @@ export function MentionsSettings() {
   };
 
   const src = data.data?.sources;
-  const derived = (data.data?.terms || []).filter((t) => !t.origins.every((o) => o === 'keyword'));
+  const ignored = data.data?.ignored || [];
+  const derived = (data.data?.terms || []).filter((t) => !t.origins.every((o) => o === 'keyword') && !ignored.includes(t.term));
 
   return (
     <Card title="Mentions" sub="Hacker News (no key), Reddit and Product Hunt mentions of your sites, repos and extensions">
@@ -70,6 +71,12 @@ export function MentionsSettings() {
         {derived.length > 0 && (
           <p class="note m-0">
             Searched automatically: {derived.map((t) => <code key={t.term} style={{ marginRight: '6px' }}>{t.term}</code>)}
+          </p>
+        )}
+        {ignored.length > 0 && (
+          <p class="note m-0">
+            Not searched, because {ignored.length === 1 ? 'it’s an everyday word' : 'they’re everyday words'}: {ignored.map((t) => <code key={t} style={{ marginRight: '6px' }}>{t}</code>)}
+            Add a longer name below, like <code>k8s diagram</code>.
           </p>
         )}
         <form class="stack" onSubmit={saveSettings}>

@@ -583,7 +583,9 @@ export function segmentsSql(bq, range, { by = 'source', steps = [], outcome = ''
     range,
     `SELECT ${dim} AS name,
   COUNT(*) AS sessions,
-  COUNTIF(EXISTS(SELECT 1 FROM UNNEST(seq) WHERE k = 'event:${outcome}')) AS converted${cols}
+  COUNTIF(EXISTS(SELECT 1 FROM UNNEST(seq) WHERE k = 'event:${outcome}')) AS converted,
+  SUM(COUNT(*)) OVER () AS all_sessions,
+  SUM(COUNTIF(EXISTS(SELECT 1 FROM UNNEST(seq) WHERE k = 'event:${outcome}'))) OVER () AS all_converted${cols}
 FROM f${clean.length - 1}
 GROUP BY name
 ORDER BY sessions DESC

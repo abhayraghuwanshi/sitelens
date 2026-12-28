@@ -2,7 +2,7 @@ import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
-import { ConnectionHero, Section, Steps, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { ConnectionHero, Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
 
 // Netlify: a personal access token, then each site it hosts. Production deploys
 // — including the failed ones — show on the matched site's Timeline.
@@ -41,14 +41,6 @@ export function NetlifySettings() {
         ]} />
       </Section>
 
-      {!connected && (
-        <Section title="Set up">
-          <Steps items={[
-            { title: 'Make a personal access token', body: <>In Netlify, open User settings → Applications → Personal access tokens → New access token. Kauzl only reads your sites and deploys.</>, href: TOKENS_URL, cta: 'Netlify tokens' },
-            { title: 'Paste it below', body: 'Kauzl lists your sites and matches each one to a site in Kauzl by its domain.' },
-          ]} />
-        </Section>
-      )}
 
       <Section title="Personal access token">
         <SecretField label="Netlify token" placeholder="Paste your personal access token" source={s.tokenSource || ''} envName="NETLIFY_TOKEN" onSave={saveToken} onRemove={() => saveToken('')} />

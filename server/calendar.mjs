@@ -264,13 +264,29 @@ export function demoDay(siteId, date) {
   };
 }
 
+// How the sample site's day spreads over 24 hours; an event's extra visits follow its hour.
+const DEMO_SHAPE = [2, 1, 1, 1, 1, 2, 3, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 4, 2];
+const demoEventHour = (siteId, date) => 8 + Math.floor(unit(`${siteId}:hour:${date}`) * 7);
+export function demoHours(siteId, date, until = 24) {
+  const { sessions, event } = demoDay(siteId, date);
+  const total = DEMO_SHAPE.reduce((a, b) => a + b, 0);
+  const start = demoEventHour(siteId, date);
+  const calm = sessions / Math.max(1, event?.lift || 1);
+  const tail = [0.3, 0.22, 0.16, 0.11, 0.08, 0.06, 0.04, 0.03];
+  return DEMO_SHAPE.map((v, h) => {
+    const wobble = 0.85 + unit(`${siteId}:${date}:${h}`) * 0.3;
+    const share = Math.max(0, Math.min(1, until - h));
+    return Math.round(((calm * v * wobble) / total + (sessions - calm) * (tail[h - start] || 0)) * share);
+  });
+}
+
 function timelineAlert({ id, title, detail, rule, direction, link, value, baseline }) {
   return { id, title, detail, rule, direction, link, value, baseline };
 }
 
 /* ---------- The service ---------- */
 
-export function createCalendar({ store, history, annotations, extensions = null, githubDbPath = () => null, adDays = null, goalDays = null, customMetrics = null, citationDays = null, jobSeries = null, bingDays = null, now = () => Date.now() }) {
+export function createCalendar({ store, history, annotations, extensions = null, githubDbPath = () => null, adDays = null, goalDays = null, customMetrics = null, citationDays = null, jobSeries = null, bingDays = null, ignoredMentions = null, now = () => Date.now() }) {
   // Which sites, repos and extensions a view covers. 'all' = every real site
   // (the sample only when there's nothing else); a site adds its product's repos and extensions.
   async function scope(siteParam = 'all') {
@@ -312,7 +328,14 @@ export function createCalendar({ store, history, annotations, extensions = null,
   // { ga: Map date → {sessions, users, views} | null, sc: { values, last } | { error } | null }.
   async function siteSeries(site, from, to, { fresh = false } = {}) {
     if (site.demo) return demoSeries(site, from, to);
-    return history.series(site, from, to, { force: fresh });
+    const out = await history.series(site, from, to, { force: fresh });
+    if (!bingDays || !out.sc?.values) return out;
+    // Search clicks are Google's plus Bing's. Bing being unreachable never hides Google's.
+    const bing = await bingDays(site, from, to).catch(() => []);
+    if (!bing.length) return out;
+    const values = new Map(out.sc.values);
+    for (const r of bing) if (r.date <= (out.sc.last || r.date)) values.set(r.date, (values.get(r.date) || 0) + (r.clicks || 0));
+    return { ...out, sc: { ...out.sc, values } };
   }
 
   function demoAnnotations(sites, from, to) {
@@ -322,7 +345,9 @@ export function createCalendar({ store, history, annotations, extensions = null,
     for (const site of sites.filter((s) => s.demo)) {
       for (let d = from; d <= to; d = addDays(d, 1)) {
         const e = demoEvent(site.id, d);
-        if (e) out.push({ id: `demo-${site.id}-${d}`, date: d, label: e.label, kind: e.kind, source: 'demo', scope: `site:${site.id}` });
+        const [y, m, dd] = d.split('-').map(Number);
+        const at = new Date(y, m - 1, dd, demoEventHour(site.id, d), 5).getTime();
+        if (e && at <= now()) out.push({ id: `demo-${site.id}-${d}`, date: d, at, label: e.label, kind: e.kind, source: 'demo', scope: `site:${site.id}` });
       }
     }
     return out;
@@ -351,7 +376,9 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const repos = new Set(sc.repos || []);
     const exts = new Set(sc.extIds || []);
     const ids = new Set(sc.sites.map((s) => s.id));
+    const skip = ignoredMentions ? await ignoredMentions() : new Set(); // names that are everyday words
     return ((await store.get()).alerts || [])
+      .filter((a) => a.rule !== 'mentions' || !skip.has(a.subject?.id))
       .map((a) => ({ ...a, day: alertDay(a) }))
       .filter((a) => a.day >= from && a.day <= to)
       .filter((a) => sc.key === 'all' || (a.subject?.type === 'site' && ids.has(a.subject.id)) || (a.subject?.type === 'repo' && repos.has(a.subject.id)) || (a.subject?.type === 'extension' && exts.has(a.subject.id)));
@@ -461,7 +488,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const out = [];
     for (let d = from; d <= to; d = addDays(d, 1)) {
       const day = demoDay(site.id, d);
-      const rows = dim === 'source' ? day.sources : dim === 'page' ? day.pages : dim === 'country' ? day.countries || [] : day.queries.map((q) => ({ key: q.query, value: q.clicks }));
+      const rows = dim === 'source' ? day.sources : dim === 'page' ? day.pages : dim === 'country' ? day.countries || [] : dim === 'device' || dim === 'browser' ? [] : day.queries.map((q) => ({ key: q.query, value: q.clicks }));
       out.push(...rows.map((r) => ({ date: d, key: r.key, value: r.value })));
     }
     return out;
@@ -482,7 +509,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
   async function siteDay(site, date, today, { detail }) {
     const days = monthDays(date.slice(0, 7));
     const from = addDays(days[0], -7 * WEEKS);
-    const out = { id: site.id, label: site.label, sessions: null, baseline: null, sources: [], pages: [], countries: [], hours: null, search: null };
+    const out = { id: site.id, label: site.label, sessions: null, baseline: null, sources: [], pages: [], countries: [], hours: null, hoursUsual: null, timeZone: '', search: null };
     try {
       const { ga, sc } = await siteSeries(site, from, days.at(-1) < today ? days.at(-1) : today);
       if (ga) {
@@ -493,16 +520,22 @@ export function createCalendar({ store, history, annotations, extensions = null,
         out.trend = [...Array(29)].map((_, i) => addDays(date, i - 28)).map((d) => ({ date: d, sessions: series.get(d) || 0 }));
         if (detail && out.sessions + (out.baseline || 0) > 0) {
           const before = (rows) => rows.reduce((a, r) => a + r.value, 0);
-          const [src, land, ctry, hrs] = await Promise.all([
+          const byHour = (d) => (site.demo ? demoHours(site.id, d, d === today ? (now() - new Date(now()).setHours(0, 0, 0, 0)) / 3_600_000 : 24)
+            : history.hours ? history.hours(site, d).catch(() => null) : null);
+          const [src, land, ctry, hrs, one, two] = await Promise.all([
             breakdown(site, date, 'source'), breakdown(site, date, 'page'),
             breakdown(site, date, 'country').catch(() => null),
-            site.demo ? null : history.hours(site, date).catch(() => null),
+            byHour(date), byHour(addDays(date, -7)), byHour(addDays(date, -14)),
           ]);
           const scale = (rows) => (before(rows) ? (out.baseline || 0) / before(rows) : 0);
           out.sources = shiftRows(src.current, src.previous, { key: (r) => sourceFamily(r.key), scale: scale(src.previous) });
           out.pages = shiftRows(land.current, land.previous, { scale: scale(land.previous) });
           out.countries = ctry ? shiftRows(ctry.current, ctry.previous, { scale: scale(ctry.previous) }) : [];
           out.hours = hrs;
+          // The same weekday in the two weeks before: how a usual day spreads.
+          const usual = [one, two].filter(Boolean);
+          if (usual.length) out.hoursUsual = Array.from({ length: 24 }, (_, h) => usual.reduce((a, l) => a + (l[h] || 0), 0) / usual.length);
+          out.timeZone = (!site.demo && history.timeZone?.(site)) || '';
         }
       }
       if (sc?.error) out.search = { error: sc.error };
@@ -671,7 +704,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
   // `daily`: each row also gets `days`, its value on every date of [from, to] (the Timeline's lenses).
   // `key`: only that row (one page's days, for its own view).
   async function rangeBreakdown({ from = '', to = '', site = 'all', by = 'source', limit = 25, back = 0, daily = false, key: only = '' } = {}) {
-    if (!['source', 'page', 'query', 'country', 'goal', 'citation', 'metric', 'job', 'bing'].includes(by)) throw new ValidationError('by must be source, page, query, country, goal, citation, metric, job or bing.');
+    if (!['source', 'page', 'query', 'country', 'device', 'browser', 'goal', 'citation', 'metric', 'job', 'bing'].includes(by)) throw new ValidationError('by must be source, page, query, country, device, browser, goal, citation, metric, job or bing.');
     const r = span(from, to);
     const sc = await scope(site);
     const shift = Math.max(r.days, Math.min(366, Number(back) || 0));

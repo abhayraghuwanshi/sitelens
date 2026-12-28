@@ -4,7 +4,7 @@ import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
-import { ConnectionHero, Section, Steps, Facts } from './ConnectionKit.jsx';
+import { ConnectionHero, Section, Facts } from './ConnectionKit.jsx';
 
 // Single-quote for zsh/bash, so paths with spaces ("Kauzl.app") survive.
 const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
@@ -197,15 +197,6 @@ function HostedMcp() {
       <ConnectionHero brand="claude" name="Claude Code & Claude Desktop" tagline={AGENT_TAGLINE}
         status={{ on: live.length > 0, text: live.length ? `${live.length} access ${live.length === 1 ? 'token' : 'tokens'}` : 'No access token yet' }} />
 
-      {!live.length && !made && (
-        <Section title="Set up">
-          <Steps items={[
-            { title: 'Create an access token below', body: 'One per computer or agent, so you can revoke one without the others.' },
-            { title: 'Run the command it gives you', body: 'In a terminal for Claude Code, or in Claude Desktop’s config file.' },
-            { title: 'Ask Claude about your sites', body: 'Try “Why did traffic drop last Tuesday?”' },
-          ]} />
-        </Section>
-      )}
 
       <Section title="New access token">
         <form class="cx-key-form" onSubmit={create}>

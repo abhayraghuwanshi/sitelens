@@ -7,6 +7,7 @@ import {
   deriveTerms, containsTerm, parseHnHits, parseRedditListing, parsePhPost, dailyCounts, normalizeMentionSettings, createMentions,
 } from '../server/mentions.mjs';
 import { createAlerts } from '../server/alerts.mjs';
+import { createCalendar } from '../server/calendar.mjs';
 
 function fakeStore(state) {
   return {
@@ -142,6 +143,52 @@ test('mentions: Reddit uses app-only OAuth and site: search for hosts', async ()
     assert.equal(search.auth, 'Bearer tok');
     assert.equal(new URL(search.u).searchParams.get('q'), 'site:cool-desk.com');
     assert.match(search.ua, /kauzl/);
+  } finally {
+    mentions.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('mentions: a name that is an everyday word is dropped, alerts included, unless Settings asks for it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'mentions-'));
+  let clock = Date.parse('2026-10-30T12:00:00Z');
+  const at = (ago) => Math.floor(clock / 1000) - ago;
+  const talk = Array.from({ length: 100 }, (_, i) => ({ objectID: `d${i}`, _tags: ['comment'], comment_text: 'a nice diagram', story_title: 'Physics', created_at_i: at(86_400 * 3 + i) }));
+  let found = { diagram: talk, 'k8sdiagram.fun': [] };
+  const asked = [];
+  const fetchImpl = async (url) => {
+    const term = new URL(url).searchParams.get('query');
+    asked.push(term);
+    return Response.json({ hits: found[term] || [] });
+  };
+  const old = { id: 'a1', key: 'mention:hn:x', rule: 'mentions', at: clock, title: 'Mentioned on Hacker News: Comment on “Physics”', subject: { type: 'mention', id: 'diagram', label: 'diagram' } };
+  const real = { id: 'a2', key: 'k', rule: 'traffic', at: clock, title: 'Visits doubled', subject: { type: 'site', id: 's1' } };
+  const state = { sites: [{ id: 's1', host: 'k8sdiagram.fun' }], products: [{ id: 'p', label: 'diagram', siteId: 's1', repos: [], extensionIds: [] }], extensions: [], sources: {}, alerts: [old, real] };
+  const store = fakeStore(state);
+  const mentions = createMentions({ dbPath: join(dir, 'm.db'), store, env: {}, fetchImpl, now: () => clock });
+  const alerts = createAlerts({ store, engines: {}, github: { hasDb: () => false }, extensions: { list: async () => [] }, auth: {}, mentions, now: () => clock,
+    notify: { desktop: async () => ({ ok: true }), webhook: async () => ({ ok: true }) }, log: { error() {}, warn() {} } });
+  try {
+    await mentions.sync();
+    assert.deepEqual([...await mentions.ignored()], ['diagram']);
+    assert.deepEqual((await alerts.feed()).alerts.map((a) => a.id), ['a2'], 'alerts it already raised are hidden');
+    assert.equal((await alerts.unread()).unread, 1);
+    const calendar = createCalendar({ store, history: null, annotations: { list: async () => [] }, ignoredMentions: mentions.ignored, now: () => clock });
+    const shown = JSON.stringify(await calendar.month({ month: '2026-10' }));
+    assert.ok(shown.includes('Visits doubled') && !shown.includes('Physics'), 'nor on the Timeline');
+    assert.equal((await mentions.overview({ rangeKey: '90d' })).items.length, 0);
+
+    // The site's own address still counts, and the word alone is no longer asked for.
+    clock += 3_600_000;
+    asked.length = 0;
+    found = { ...found, 'k8sdiagram.fun': [{ objectID: 'r1', _tags: ['story'], title: 'Show HN: k8sdiagram.fun', points: 9, created_at_i: at(60) }] };
+    await mentions.sync();
+    assert.deepEqual(asked, ['k8sdiagram.fun']);
+    await alerts.run({ deliverNew: false });
+    assert.ok((await alerts.feed()).alerts.some((a) => /Show HN: k8sdiagram\.fun/.test(a.title)));
+
+    state.mentions = { keywords: [{ term: 'diagram' }] };
+    assert.equal((await mentions.ignored()).size, 0, 'a keyword in Settings always counts');
   } finally {
     mentions.stop();
     await rm(dir, { recursive: true, force: true });
