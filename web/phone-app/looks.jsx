@@ -19,11 +19,11 @@ const PATH = {
 export const Glyph = ({ d, size = 20, width = 1.75 }) => (
   <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={width} stroke-linecap="round" stroke-linejoin="round"><path d={d} /></svg>
 );
-export function Badge({ kind, small }) {
+export function Badge({ kind }) {
   const news = NEWS[kind] && newsLook(NEWS[kind]);
   return (
-    <span class={`badge${small ? ' badge-small' : ''}${news?.flip ? ' badge-flip' : ''}`} style={news ? { background: news.bg, color: news.ink } : { background: HUE[kind] || HUE.other }}>
-      <Glyph d={news ? PATHS[news.icon] : PATH[kind] || PATH.other} size={small ? 16 : 20} />
+    <span class={`badge${news?.flip ? ' badge-flip' : ''}`} style={news ? { background: news.bg, color: news.ink } : { background: HUE[kind] || HUE.other }}>
+      <Glyph d={news ? PATHS[news.icon] : PATH[kind] || PATH.other} size={20} />
     </span>
   );
 }

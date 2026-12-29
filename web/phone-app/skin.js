@@ -1,21 +1,14 @@
-// Trends follows the phone's light or dark; Home is still light only. The page behind, Safari's bar
-// and the iPhone app's clock change with the screen that is open.
-import { useEffect, useState } from 'preact/hooks';
+// The app follows the phone's light or dark by itself (phone.css, and theme-color in phone.html).
+// Only the iPhone app's clock has to be told.
+import { useEffect } from 'preact/hooks';
 
-const HOME = '#c6ddfb';
-const PAGE = { light: '#e4e7ea', dark: '#0e1016' };
 const night = matchMedia('(prefers-color-scheme: dark)');
 
-export function useSkin(trends) {
-  const [dark, setDark] = useState(night.matches);
+export function useSkin() {
   useEffect(() => {
-    const change = () => setDark(night.matches);
-    night.addEventListener('change', change);
-    return () => night.removeEventListener('change', change);
+    const tell = () => { window.Capacitor?.nativePromise?.('SystemBars', 'setStyle', { style: night.matches ? 'DARK' : 'LIGHT' }).catch(() => {}); };
+    tell();
+    night.addEventListener('change', tell);
+    return () => night.removeEventListener('change', tell);
   }, []);
-  useEffect(() => {
-    document.documentElement.classList.toggle('on-trends', trends);
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', !trends ? HOME : dark ? PAGE.dark : PAGE.light);
-    window.Capacitor?.nativePromise?.('SystemBars', 'setStyle', { style: trends && dark ? 'DARK' : 'LIGHT' }).catch(() => {});
-  }, [trends, dark]);
 }

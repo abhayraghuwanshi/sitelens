@@ -95,7 +95,7 @@ export function buildFeed({ events = [], alerts = [], pulls = [], issues = [], r
     put(e.date, EVENT_KIND[e.kind] || 'note', ownerOf({ type, id: rest.join(':') }), { type: e.kind, text: e.label, ...(e.at ? { at: e.at } : {}), url: e.url || '', source: EVENT_SOURCE[e.kind] || '', via: eventHandles(e) });
   }
   for (const p of pulls) put(p.date, 'pull', ownerOf({ type: 'repo', id: p.repo }), { text: p.title, repo: p.repo, number: p.number, by: p.author, state: p.state, source: 'github', via: ['github'] });
-  for (const x of issues) put(x.date, 'issue', ownerOf({ type: 'repo', id: x.repo }), { text: x.title, repo: x.repo, number: x.number, by: x.author, state: x.state, source: 'github', via: ['github'] });
+  for (const x of issues) put(x.date, 'issue', ownerOf({ type: 'repo', id: x.repo }), { text: x.title, repo: x.repo, number: x.number, by: x.author, state: x.state, comments: x.comments ?? null, source: 'github', via: ['github'] });
   for (const a of alerts) {
     if (a.rule === 'mentions' || a.rule === 'stars') continue; // already here as a mention, or as new stars
     const product = ownerOf(a.siteId ? { type: 'site', id: a.siteId } : a.subject || {});

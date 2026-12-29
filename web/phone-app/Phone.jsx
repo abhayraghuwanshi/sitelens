@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../src/api.js';
 import { Ask } from './Ask.jsx';
-import { Bar } from './Bar.jsx';
+import { Bar, Panel } from './Bar.jsx';
 import { signOut, useData, useOld, warm } from './data.js';
 import { Goals } from './Goals.jsx';
-import { Glyph, ICON } from './looks.jsx';
+import { homePath } from './home.js';
+import { Home } from './Home.jsx';
 import { Slide, useLeaving } from './motion.jsx';
-import { News, newsPath } from './News.jsx';
 import { LimitSheet } from './LimitSheet.jsx';
 import { LinkSheet } from './LinkSheet.jsx';
 import { DESK, Empty, HOSTED, Trouble } from './states.jsx';
@@ -34,8 +34,10 @@ export function Phone() {
   const [shown, setShown] = useState(null); // stays while the sheet slides away
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
-  // Home's feed is asked for with the menu, not after it: the app opens on it.
-  useState(() => { if (view.tab === 'home') warm(newsPath(view.site === 'all' ? '' : `site:${view.site}`)); });
+  // Whose day Home shows: a site by its id, a product without one or a repo by its key.
+  const of = view.site === 'all' ? view.of || '' : `site:${view.site}`;
+  // Home is asked for with the menu, not after it: the app opens on it.
+  useState(() => { if (view.tab === 'home') warm(homePath(of)); });
   const menu = useData(`/phone?${q({ site: view.site })}`);
 
   // A site that was removed, or a menu that no longer has the chosen number.
@@ -49,15 +51,14 @@ export function Phone() {
     : (numbers.find((n) => n.id.startsWith('goal:') && !n.quiet) || numbers.find((n) => n.id === 'visits') || numbers[0])?.id || '';
   const range = RANGES.some(([id]) => id === view.range) ? view.range : '28d';
   const trends = view.tab === 'timeline';
-  useSkin(trends);
+  useSkin();
   useEffect(() => {
     // The other tab loads early, so changing to it is instant.
     if (!metric || view.tab === 'settings') return undefined;
-    const next = trends ? newsPath(view.site === 'all' ? '' : `site:${view.site}`)
-      : trendPath({ site: view.site, metric, range });
+    const next = trends ? homePath(of) : trendPath({ site: view.site, metric, range });
     const id = setTimeout(() => warm(next), 900);
     return () => clearTimeout(id);
-  }, [metric, range, view.site, view.tab]);
+  }, [metric, range, of, view.tab]);
   const panelIs = useLeaving(panel, 180);
   const addIs = useLeaving(adding, 260);
   const goalsIs = useLeaving(goaling, 260);
@@ -72,33 +73,23 @@ export function Phone() {
   const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, look: '', ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
   const pick = (id) => { scrollTo(0, 0); set({ metric: id }); setPanel(false); };
   const site = sites.find((s) => s.id === view.site);
+  const leave = (then) => () => { setPanel(false); then(); };
 
   return (
-    <div class={trends ? 'phone on-trends' : 'phone'}>
-      <div class="sky" />
+    <div class="phone">
       {view.tab === 'settings' ? <Settings />
         : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
-        : view.tab === 'home' && sites.length ? <News of={view.site === 'all' ? view.of || '' : `site:${view.site}`} sites={sites} look={look} open={open} show={show} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
+        : view.tab === 'home' && sites.length ? <Home of={of} sites={sites} look={look} open={open} show={show} ask={setAsking} fresh={fresh} />
           : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
             : <Trends site={view.site} siteName={site?.name || 'All your sites'} sites={sites} metric={metric} range={range} numbers={numbers} first={view.look} pick={pick} go={(id) => { scrollTo(0, 0); set({ site: id, metric: 'visits', of: '', from: '' }); }} ask={setAsking} show={show} />}
       {panel && <button type="button" class="scrim" aria-label="Close" onClick={() => setPanel(false)} />}
       {panelIs && (
-        <div class={`panel panel-${panelIs}`} role="group" aria-label="Sites, dates and settings">
-          <div class="strip">
-            <Slide on={`${view.site}${sites.length}`} />
-            {[{ id: 'all', name: 'All sites' }, ...sites].map((s) => <button type="button" key={s.id} class="site" aria-pressed={view.site === s.id} onClick={() => set({ site: s.id, of: '', from: '' })}>{s.name}</button>)}
-          </div>
-          {trends && metric !== 'live' && (
-            <div class="ranges"><Slide on={range} />{RANGES.map(([id, label]) => <button type="button" key={id} aria-pressed={range === id} onClick={() => set({ range: id })}>{label}</button>)}</div>
-          )}
-          <div class="panel-end">
-            <button type="button" class="to-settings" onClick={() => go('settings')}><Glyph d={ICON.settings} size={22} width={1.6} />Settings</button>
-            {CAN_SET && sites.length > 0 && <button type="button" class="to-settings" onClick={() => { setPanel(false); setGoaling(true); }}><Glyph d={ICON.goal} size={22} width={1.6} />Goals</button>}
-          </div>
-        </div>
+        <Panel is={panelIs} home={!trends} of={of} site={view.site} sites={sites} look={look} range={range}
+          setSite={(id) => set({ site: id, of: '', from: '' })} setRange={trends && metric !== 'live' ? (id) => set({ range: id }) : null}
+          add={!trends && sites.length > 0 ? leave(() => setAdding(true)) : null} settings={() => go('settings')} goals={CAN_SET && sites.length > 0 ? leave(() => setGoaling(true)) : null} />
       )}
       {view.tab !== 'settings' && <Old />}
-      <Bar tab={view.tab} go={go} numbers={numbers} metric={metric} pick={pick} site={site} panel={panel} toggle={() => setPanel(!panel)} />
+      <Bar tab={view.tab} go={go} numbers={numbers} metric={metric} pick={pick} name={site?.name || (trends ? 'All sites' : 'All products')} panel={panel} toggle={() => setPanel(!panel)} />
       {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
       {linkIs && shown.limit && <LimitSheet is={linkIs} w={shown.limit} close={() => setLink(null)} />}
       {linkIs && !shown.limit && <LinkSheet is={linkIs} link={shown} graph={(to) => { setLink(null); open(to); }} close={() => setLink(null)} />}

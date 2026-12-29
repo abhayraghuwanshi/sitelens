@@ -72,6 +72,8 @@ import { createPhone, phoneRoutes } from './phone.mjs';
 import { createPhoneLens } from './phone-lens.mjs';
 import { createPhoneTrend, phoneTrendRoutes } from './phone-trend.mjs';
 import { createPhoneNews, phoneNewsRoutes } from './phone-news.mjs';
+import { createPhoneHome, phoneHomeRoutes } from './phone-home.mjs';
+import { createUptime } from './phone-home-uptime.mjs';
 import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.mjs';
 import { createAnalyst, analystRoutes } from './claude-analyst.mjs';
 import { createCustomMetrics, customMetricRoutes } from './custom-metrics.mjs';
@@ -258,6 +260,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   }
   const feed = createFeed({ pictures: vitals.pictures, warnings: () => alerts.warnings(), links, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
+  const phoneHome = createPhoneHome({ feed, calendar, store, products, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneLens = createPhoneLens({ calendar, store, auth, links });
   const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
   const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
@@ -340,6 +343,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...phoneRoutes({ phone, lens: phoneLens, analyst }),
     ...phoneTrendRoutes({ trends }),
     ...phoneNewsRoutes({ phoneNews }),
+    ...phoneHomeRoutes({ phoneHome }),
     ...storyRoutes({ story, siteOr404 }),
     ...todoRoutes({ todos }),
     ...nextStepRoutes({ story, engines, outcomes, posts, store, siteOr404 }),

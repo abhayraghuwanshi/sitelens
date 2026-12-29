@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS issues (
   repo_id INTEGER NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', labels TEXT NOT NULL DEFAULT '[]', comments INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT,
+  last_by TEXT DEFAULT NULL, last_at TEXT DEFAULT NULL, last_text TEXT DEFAULT NULL,
   PRIMARY KEY (repo_id, number)
 );
 CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT);
@@ -74,6 +75,9 @@ export function openWritable(path) {
   db.exec(SCHEMA);
   // Databases from before Home listed open-source repos: unknown until the next sync.
   if (!db.prepare('PRAGMA table_info(repos)').all().some((c) => c.name === 'private')) db.exec('ALTER TABLE repos ADD COLUMN private BOOLEAN DEFAULT NULL');
+  // And from before Home said who is waiting for an answer: who spoke last isn't known until it's read.
+  const issueColumns = new Set(db.prepare('PRAGMA table_info(issues)').all().map((c) => c.name));
+  for (const name of ['last_by', 'last_at', 'last_text']) if (!issueColumns.has(name)) db.exec(`ALTER TABLE issues ADD COLUMN ${name} TEXT DEFAULT NULL`);
   return db;
 }
 
@@ -88,6 +92,17 @@ export function readable(body) {
     .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt, url) => `[${alt && !/^image$/i.test(alt) ? `Image: ${alt}` : 'Image'}](${url})`)
     .replace(/<\/?(?:details|summary|br|p|div|sub|sup|kbd)\b[^>]*>/gi, ' ')
     .trim();
+}
+
+// The start of a comment as plain words: what it quotes from others, code marks and addresses left out.
+const SAID = 300;
+export function saidText(body) {
+  const words = readable(String(body || '').split('\n').filter((line) => !/^\s*(>|On .+ wrote:\s*$)/.test(line)).join('\n'))
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<?https?:\/\/[^\s>]+>?/g, 'link')
+    .replace(/[`*#]+|(?<!\w)_+|_+(?!\w)/g, '')
+    .replace(/\s+/g, ' ').trim();
+  return words.length > SAID ? `${words.slice(0, SAID).replace(/\s+\S*$/, '')}…` : words;
 }
 
 const todayKey = (now = Date.now()) => `${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`;
@@ -182,6 +197,26 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
     return { rows: rows.filter((r) => !r.pull_request), at: rows.at(-1)?.updated_at || (since ? seen : 'none') };
   }
 
+  // Who spoke last on each open issue, in one request for the whole repo, and only when one of them
+  // has changed since it was read (last_by is NULL until then). GitHub sends the newest 100 comments,
+  // pull requests' too; an issue whose last one is older stays unknown ('') and isn't asked about again.
+  async function readLastComments(db, repo, token) {
+    const open = db.prepare("SELECT number FROM issues WHERE repo_id = ? AND state = 'open' AND comments > 0 AND last_by IS NULL").all(repo.id);
+    if (!open.length) return;
+    const res = await gh(`/repos/${repo.full_name}/issues/comments?sort=created&direction=desc&per_page=100`, token, { optional: true });
+    if (!res) return;
+    const last = new Map();
+    for (const c of res.data) {
+      const number = Number(/\/(\d+)$/.exec(c.issue_url || '')?.[1]);
+      if (!last.has(number)) last.set(number, c);
+    }
+    const stmt = db.prepare('UPDATE issues SET last_by = ?, last_at = ?, last_text = ? WHERE repo_id = ? AND number = ?');
+    for (const { number } of open) {
+      const c = last.get(number);
+      stmt.run(c?.user?.login || '', c?.created_at || '', saidText(c?.body), repo.id, number);
+    }
+  }
+
   // One issue or pull request with its text and comments, read from GitHub when it's opened.
   async function item(repo, number) {
     const token = await getToken();
@@ -251,9 +286,11 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
 
     const issueStmt = db.prepare(`INSERT INTO issues (repo_id, number, title, author, state, reason, labels, comments, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title, state = excluded.state, reason = excluded.reason, labels = excluded.labels,
+        last_by = CASE WHEN updated_at = excluded.updated_at AND comments = excluded.comments THEN last_by END,
         comments = excluded.comments, updated_at = excluded.updated_at, closed_at = excluded.closed_at`);
     for (const x of issues.rows) issueStmt.run(repo.id, x.number, x.title || '', x.user?.login || '', x.state, x.state_reason || '', JSON.stringify(labelNames(x.labels)), x.comments || 0, x.created_at, x.updated_at, x.closed_at || null);
     if (issues.at) db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(`issues:${repo.id}`, issues.at);
+    await readLastComments(db, repo, token).catch(() => {}); // tried again next time
 
     const relStmt = db.prepare(`INSERT INTO releases (repo_id, id, tag_name, name, published_at, prerelease, draft) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(repo_id, id) DO UPDATE SET tag_name = excluded.tag_name, name = excluded.name,

@@ -4,7 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Kauzl</title>
-    <meta name="theme-color" content="#c6ddfb" />
+    <meta name="theme-color" content="#e4e7ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1016" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Kauzl" />
@@ -13,8 +15,10 @@
     <link rel="icon" href="/phone-icon.png" />
     <style>
       /* The same owl, size and place as iPhone's launch screen, so opening is one picture. */
+      :root { --page: #e4e7ea; --owl: #16181d; --owl-eye: #fff; --owl-look: #16181d; }
+      @media (prefers-color-scheme: dark) { :root { --page: #0e1016; --owl: #fff; --owl-eye: #2a2e3a; --owl-look: #fff; } }
       #splash { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; pointer-events: none; }
-      #splash::before { content: ''; position: absolute; inset: 0; background: #c6ddfb; }
+      #splash::before { content: ''; position: absolute; inset: 0; background: var(--page); }
       #splash.leaving::before { opacity: 0; transition: opacity .36s ease-out; }
       #splash svg { position: relative; width: 10.54vmax; will-change: transform; }
       #splash .eyes { transform-origin: 32px 34px; animation: blink-wait 2.6s .7s ease-in-out infinite; }
@@ -23,7 +27,7 @@
     </style>
   </head>
   <body>
-    <div id="splash"><svg viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" fill="#16181d"/><g class="eyes"><circle cx="22.500" cy="34" r="9.500" fill="#fff"/><circle cx="41.500" cy="34" r="9.500" fill="#fff"/><circle cx="22.500" cy="34" r="4.600" fill="#16181d"/><circle cx="41.500" cy="34" r="4.600" fill="#16181d"/></g></svg></div>
+    <div id="splash"><svg viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" style="fill:var(--owl)"/><g class="eyes"><circle cx="22.500" cy="34" r="9.500" style="fill:var(--owl-eye)"/><circle cx="41.500" cy="34" r="9.500" style="fill:var(--owl-eye)"/><circle cx="22.500" cy="34" r="4.600" style="fill:var(--owl-look)"/><circle cx="41.500" cy="34" r="4.600" style="fill:var(--owl-look)"/></g></svg></div>
     <div id="phone"></div>
     <script type="module" src="/phone-app/main.jsx"></script>
   </body>

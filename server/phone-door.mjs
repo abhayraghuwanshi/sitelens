@@ -11,7 +11,7 @@ import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { encode } from 'uqr';
 
-const OPEN = [/^\/phone\/?$/, /^\/assets\/[\w.-]+$/, /^\/phone-icon\.png$/, /^\/api\/phone(\/(sites|news|link|number|live|trend|why|lens|row))?$/];
+const OPEN = [/^\/phone\/?$/, /^\/assets\/[\w.-]+$/, /^\/phone-icon\.png$/, /^\/api\/phone(\/(sites|home|news|link|number|live|trend|why|lens|row))?$/];
 const COOKIE = 'kauzl_phone';
 
 // Kept between starts, so the link on your phone keeps working. Delete the file to lock every phone out.
@@ -42,7 +42,7 @@ export function createPhoneDoor({ handle, key, port }) {
     // The Home Screen icon opens with the key, because iPhone keeps its cookies apart from Safari's.
     if (req.method === 'GET' && url.pathname === '/phone.webmanifest') {
       res.writeHead(200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify({ name: 'Kauzl', short_name: 'Kauzl', start_url: `/phone?key=${key}`, scope: '/', display: 'standalone', background_color: '#c6ddfb', theme_color: '#c6ddfb', icons: [{ src: '/phone-icon.png', sizes: '512x512', type: 'image/png' }] }));
+      return res.end(JSON.stringify({ name: 'Kauzl', short_name: 'Kauzl', start_url: `/phone?key=${key}`, scope: '/', display: 'standalone', background_color: '#e4e7ea', theme_color: '#e4e7ea', icons: [{ src: '/phone-icon.png', sizes: '512x512', type: 'image/png' }] }));
     }
     const fine = (req.method === 'GET' && OPEN.some((re) => re.test(url.pathname))) || (req.method === 'POST' && url.pathname === '/api/timeline');
     if (!fine) return say(res, 404, 'Not on the phone.');

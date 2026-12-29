@@ -4,8 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createGitHubSync, openWritable, readable } from '../server/github-sync.mjs';
-import { githubIssues, githubOverview, githubRepo, githubRepoSeries } from '../server/github.mjs';
+import { createGitHubSync, openWritable, readable, saidText } from '../server/github-sync.mjs';
+import { githubIssues, githubLastWords, githubOverview, githubRepo, githubRepoSeries } from '../server/github.mjs';
 
 const today = new Date().toISOString().slice(0, 10);
 const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -235,4 +235,78 @@ test('an opened issue comes with its text and comments, and loads no images', as
   assert.deepEqual([pull.type, pull.state, pull.files, pull.text, pull.url], ['pull', 'merged', 2, '', 'https://github.com/me/app/pull/5']);
   await assert.rejects(sync.item('me/app', 9), /won’t show/);
   assert.equal(readable('<img width="9" src="https://x.test/b.png">'), '[Image](https://x.test/b.png)');
+});
+
+test('who spoke last on an open issue is read once per repo, and only when one of them changed', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghsync-'));
+  try {
+    const base = fakeGitHub().fetchImpl;
+    const at = (n) => `${daysAgo(n)}T10:00:00Z`;
+    const issue = (number, comments, updated, extra = {}) => ({ number, title: `Issue ${number}`, user: { login: 'ana' }, state: 'open', labels: [], comments, created_at: at(50), updated_at: updated, ...extra });
+    const said = (number, login, when, body = 'Hi') => ({ issue_url: `https://api.github.com/repos/me/app/issues/${number}`, user: login && { login }, created_at: when, body });
+    let rows = [issue(2, 3, at(5)), issue(3, 0, at(50)), issue(4, 1, at(40)), issue(5, 2, at(9), { state: 'closed' })];
+    // Newest first, as GitHub sends them; 9 is a pull request.
+    let comments = [said(9, 'zoe', at(1)), said(2, 'cosi', at(5), '> did you retry?\nI tried, see ![shot](https://x.test/a.png)'), said(2, 'me', at(20))];
+    let status = 200;
+    let asked = 0;
+    const fetchImpl = async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname === '/repos/me/app/issues') return new Response(JSON.stringify(rows), { status: 200 });
+      if (u.pathname !== '/repos/me/app/issues/comments') return base(url, init);
+      asked += 1;
+      assert.equal(u.search, '?sort=created&direction=desc&per_page=100');
+      return new Response(JSON.stringify(status === 200 ? comments : { message: 'no' }), { status });
+    };
+    const sync = createGitHubSync({ dbPath: join(dir, 'github.db'), getToken: async () => 'tok', fetchImpl, log: {} });
+    const last = () => Object.fromEntries(githubLastWords(sync.dbPath).issues.map((x) => [x.number, [x.by, x.text]]));
+
+    status = 500;
+    await sync.sync();
+    assert.deepEqual([asked, sync.status().lastError, last()[2]], [1, '', ['', '']], 'a failed read is quiet, and nobody is said to have spoken');
+    status = 200;
+    await sync.sync();
+    // 4's comment is older than the ones GitHub sent, so it stays unknown; 3 has only its author.
+    assert.deepEqual([asked, last()], [2, { 2: ['cosi', 'I tried, see Image: shot'], 3: ['ana', ''], 4: ['', ''] }]);
+    assert.equal(githubLastWords(sync.dbPath).login, 'me');
+
+    await sync.sync();
+    assert.equal(asked, 2, 'nothing changed, so nothing is asked');
+    rows = [issue(2, 4, at(0))];
+    status = 403;
+    await sync.sync();
+    assert.deepEqual([asked, last()[2]], [3, ['', '']], 'it changed: what was known no longer counts');
+    status = 200;
+    comments = [said(2, 'me', at(0)), ...comments];
+    await sync.sync();
+    assert.deepEqual([asked, last()[2]], [4, ['me', 'Hi']]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a database from before last comments were read says it doesn’t know, and gains the columns', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghsync-'));
+  try {
+    const path = join(dir, 'github.db');
+    openWritable(path).close();
+    const db = new DatabaseSync(path);
+    for (const name of ['last_by', 'last_at', 'last_text']) db.exec(`ALTER TABLE issues DROP COLUMN ${name}`);
+    db.exec("INSERT INTO repos (id, name) VALUES (1, 'me/app')");
+    for (const [number, comments] of [[1, 2], [2, 0]]) db.prepare("INSERT INTO issues (repo_id, number, title, author, state, comments, created_at, updated_at) VALUES (1, ?, 'Old', 'ana', 'open', ?, '2026-12-01', '2026-12-01')").run(number, comments);
+    db.close();
+    const by = () => githubLastWords(path).issues.map((x) => [x.number, x.by]).sort();
+    assert.deepEqual(by(), [[1, ''], [2, 'ana']]);
+    openWritable(path).close();
+    openWritable(path).close();
+    assert.deepEqual(by(), [[1, ''], [2, 'ana']]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a comment is kept as short plain words', () => {
+  assert.equal(saidText('On Monday ana wrote:\n> old\n\n**It** `works` on [my page](https://x.test/a) and https://x.test/b\nsnake_case'), 'It works on my page and link snake_case');
+  const long = saidText('word '.repeat(200));
+  assert.ok(long.length <= 301 && long.endsWith('word…'));
+  assert.equal(saidText(null), '');
 });

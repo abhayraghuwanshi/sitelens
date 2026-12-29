@@ -15,7 +15,7 @@ const HOUR = 3_600_000;
 test('only this account’s numbers are shown, and the rest are deleted', () => {
   const rows = [
     { path: '/phone?site=all', at: NOW - HOUR, who: 'me' },
-    { path: '/phone/news?site=all', at: NOW - 2 * HOUR, who: 'someone-else' },
+    { path: '/phone/home', at: NOW - 2 * HOUR, who: 'someone-else' },
     { path: '/phone/trend?a', at: NOW - 20 * 24 * HOUR, who: 'me' },
   ];
   assert.deepEqual(sort(rows, 'me', NOW), { mine: [rows[0]], drop: [rows[1].path, rows[2].path] });
@@ -25,7 +25,7 @@ test('only this account’s numbers are shown, and the rest are deleted', () => 
 });
 
 test('numbers and the feed are saved, not who you are, what you asked or who’s here now', () => {
-  assert.ok(['/phone?site=all', '/phone/news?site=all', '/phone/trend?site=a', '/phone/lens?site=a'].every(keeps));
+  assert.ok(['/phone?site=all', '/phone/home', '/phone/trend?site=a', '/phone/lens?site=a'].every(keeps));
   assert.ok(!['/me', '/phone/live?site=a', '/phone/ask?id=1', '/sites/a/config', '/claude/status'].some(keeps));
 });
 

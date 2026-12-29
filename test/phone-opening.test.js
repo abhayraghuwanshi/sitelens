@@ -10,6 +10,6 @@ test('everything the opening waits for is still on the phone’s pages', () => {
   const [, list] = /READY = '([^']+)'/.exec(read('opening.js'));
   const names = new Set(list.match(/\.[\w-]+/g).map((c) => c.slice(1)));
   const used = new Set(readdirSync(dir).filter((f) => f.endsWith('.jsx')).flatMap((f) => [...read(f).matchAll(/class(?:Name)?=(?:"([^"]*)"|\{([^}]*)\})/g)].flatMap((m) => (m[1] ?? m[2]).split(/[^\w-]+/))));
-  assert.ok(names.has('posts'));
+  assert.ok(names.has('h-day'));
   assert.deepEqual([...names].filter((n) => !used.has(n)), []);
 });

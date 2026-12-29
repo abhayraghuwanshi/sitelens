@@ -1,0 +1,129 @@
+// The phone app's Home: one minute in the morning, about people. What needs you, what happened, each
+// site's day, and the smaller things, said in whole sentences (phone-home-*.mjs, one file per part).
+//
+//   GET /api/phone/home?site=<id>  or  ?of=product:<id> | repo:<full name>   (neither: everything)
+//
+// It reads one feed and what is already stored; nothing is asked of GitHub or of the sites. Each
+// source is caught by itself: one that fails is named in `errors` and leaves out only its own part.
+import { addDays } from './calendar.mjs';
+import { FEED_DAYS } from './feed.mjs';
+import { githubLastWords, githubRepoSeries } from './github.mjs';
+import { showsOnHome } from './home-repos.mjs';
+import { downNeeds, failedNeeds, limitNeeds, needCards, oldQuestions, questionNeeds, waitingPeople } from './phone-home-needs.mjs';
+import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo } from './phone-home-news.mjs';
+import { lastCounted, moneyPair, searchRow, siteDays, sitesList, topOf } from './phone-home-sites.mjs';
+import { dayName, fullDay, post } from './phone-home-words.mjs';
+import { ValidationError } from './store.mjs';
+
+const OLD = 2; // old questions shown at once
+const nobody = () => new ValidationError('That product was removed or never existed.');
+
+// Every product, named as the feed names them, and the shown repos that aren't part of one.
+export function productList({ sites, products, shown }) {
+  const known = new Set(sites.map((s) => s.id));
+  const real = sites.filter((s) => !s.demo);
+  const loose = products.filter((p) => !known.has(p.siteId));
+  const mine = new Set(products.flatMap((p) => p.repos || []));
+  return [
+    ...(real.length || loose.length ? real : sites).map((s) => ({ key: `site:${s.id}`, label: products.find((p) => p.siteId === s.id)?.label || s.label || s.host, site: s.id, host: s.host || '', demo: Boolean(s.demo) })),
+    ...loose.map((p) => ({ key: `product:${p.id}`, label: p.label, site: '', host: '' })),
+    ...shown.filter((name) => !mine.has(name)).map((name) => ({ key: `repo:${name}`, label: name.split('/').pop(), site: '', host: '' })),
+  ];
+}
+
+// Pure: everything read → the answer.
+export function buildHome({ of = '', today, all, feed, sites = [], uptime = new Map(), talk = {}, stars = [], ownerOf = () => null, usage = null, errors = [] }) {
+  const own = Boolean(of);
+  const ctx = { today, own, login: talk.login || '' };
+  const waiting = waitingPeople(talk, { ownerOf, today });
+  const failed = failedNeeds(feed.items, { today, own });
+  const needs = [...downNeeds(sites, uptime), ...limitNeeds(feed.warnings || []), ...questionNeeds(waiting, today), ...failed];
+  const old = oldQuestions(waiting, today).slice(0, OLD);
+
+  const asked = new Set([...needs, ...old].filter((x) => x.repo).map((x) => `${x.repo}#${x.number}`));
+  const gone = new Set(failed.map((x) => x.item));
+  let bits = bitsOf(feed.items).filter((b) => !(b.kind === 'issue' && asked.has(`${b.entries[0].repo}#${b.entries[0].number}`)) && !gone.has(b.item));
+  const without = (used) => { bits = bits.filter((b) => !used.has(b.id)); };
+
+  const news = happened({ bits, day: lastCounted(sites), stars, back: backCards(sites, uptime, ctx), ctx });
+  without(news.used);
+  const minute = minuteRows({ bits, first: [...old.map((x) => x.row), searchRow(sites, ctx)].filter(Boolean), goals: news.goals, ctx });
+  without(minute.used);
+  const top = sites.length ? topOf(sites, { today, uptime, own }) : null;
+  const list = own ? null : sitesList(sites, ctx);
+  const main = [...needCards(needs), ...news.cards];
+  const money = sites.length ? moneyPair(sites, { today, own, usage, warned: (feed.warnings || []).some((w) => w.source === 'hosting') }) : null;
+  return {
+    site: of.startsWith('site:') ? of.slice(5) : 'all', of, today, date: fullDay(today),
+    products: all.map((p) => ({ key: p.key, name: p.label, site: p.site, host: p.host })),
+    top,
+    cards: [
+      ...(main.length ? main : [quiet({ top, empty: !top && !bits.length && !minute.rows.length, errors, name: own ? all.find((p) => p.key === of)?.label : '', today })]),
+      ...[list, money, minute.rows.length ? { type: 'list', id: 'minute', title: 'If you have a minute', rows: minute.rows } : null].filter(Boolean),
+    ],
+    end: { title: 'That’s everything', text: needs.length ? `Of all this, ${needs[0].who} comes first.` : errors.length ? 'Some of it couldn’t be read just now.' : 'Nothing here needs you.' },
+    earlier: earlierDays(bits, ctx),
+    errors: [...new Set(errors)],
+  };
+}
+
+function quiet({ top, empty, errors, name, today }) {
+  const say = errors.length ? ['Not everything is in yet', 'Some of it couldn’t be read just now.']
+    : empty ? ['Nothing here yet', 'What people do with the things you make shows up here.']
+      : top?.more.startsWith('Google') ? ['Not everything is in yet', 'Google’s numbers are late, so this may not be all of it.'] : ['A quiet day', 'Nothing stands out right now.'];
+  return post({ id: 'quiet', name: name || 'Your products', when: dayName(today, today), title: say[0], text: say[1] });
+}
+
+export function createPhoneHome({ feed, calendar, store, products = null, history = null, uptime = null, githubDbPath = () => null, now = () => new Date() }) {
+  async function home({ site = 'all', of = site === 'all' ? '' : `site:${site}` } = {}) {
+    const errors = [];
+    const attempt = async (name, fn, none) => {
+      try { return await fn() ?? none; } catch (err) { errors.push(`${name}: ${err.message}`); return none; }
+    };
+    const [allSites, list, saved] = await Promise.all([store.sites(), attempt('Products', () => products?.list(), []), attempt('Settings', () => store.get?.(), {})]);
+    const isRepo = of.startsWith('repo:');
+    const sample = !of && !list.length && allSites.length > 0 && allSites.every((s) => s.demo) ? `site:${allSites[0].id}` : '';
+    const got = await feed.get(of && !isRepo ? { of } : sample ? { of: sample } : {}).catch((err) => {
+      if (err instanceof ValidationError) throw err;
+      errors.push(`News: ${err.message}`);
+      return { items: [], warnings: [], openSource: [], errors: [] };
+    });
+    const today = got.today || now().toLocaleDateString('en-CA');
+
+    // GitHub, as it was last synced: who spoke last on each question, and the last 7 days' stars.
+    const path = githubDbPath();
+    const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+    const talk = await attempt('GitHub', () => path && githubLastWords(path), {});
+    const repos = await attempt('GitHub', () => path && githubRepoSeries(path, null, { start: week[0], end: today, dates: week }), null);
+    const shown = repos ? repos.filter((r) => showsOnHome(r, saved.homeRepos, talk.login)).map((r) => r.name) : (got.openSource || []).map((r) => r.name);
+    const all = productList({ sites: allSites, products: list, shown });
+    if (isRepo && !shown.includes(of.slice(5))) throw nobody();
+
+    const ownerOf = (repo) => {
+      const p = list.find((x) => x.repos?.includes(repo) && (!of || isRepo || of === `product:${x.id}` || of === `site:${x.siteId}`));
+      const key = isRepo ? (of.slice(5) === repo ? of : '') : p ? (allSites.some((s) => s.id === p.siteId) ? `site:${p.siteId}` : `product:${p.id}`) : !of && shown.includes(repo) ? `repo:${repo}` : '';
+      return key ? all.find((x) => x.key === key) || { key, label: repo.split('/').pop(), site: '', host: '' } : null;
+    };
+    const stars = (repos || []).map((r) => ({ repo: r.name, name: ownerOf(r.name)?.label, n: r.starsGained })).filter((s) => s.name);
+
+    const heard = new Map((await attempt('Visits', () => history?.status().sites, [])).map((r) => [r.site, r]));
+    const mine = all.filter((p) => p.site && (!of || p.key === of));
+    const last = addDays(today, -1);
+    const sites = await Promise.all(mine.map(async (p) => {
+      // The same days the feed has just read, so this comes from what is kept.
+      const read = await attempt(p.label, () => calendar.metrics({ site: p.site, from: addDays(last, -(FEED_DAYS - 1)), to: today }), { days: [] });
+      errors.push(...(read.errors || []).map((e) => `${e.site}: ${e.message}`));
+      const saw = allSites.find((s) => s.id === p.site);
+      return { ...p, measured: Boolean(saw.demo || saw.propertyId || read.days.some((d) => Number.isFinite(d.sessions))), ...siteDays({ got: read, heard: heard.get(p.site), today }) };
+    }));
+    const up = await attempt('Uptime', () => uptime?.(allSites.filter((s) => mine.some((p) => p.site === s.id))), new Map());
+
+    const part = isRepo ? { ...got, items: ofRepo(got.items, of), warnings: (got.warnings || []).filter((w) => w.product.key === of) } : got;
+    return buildHome({ of, today, all, feed: part, sites, uptime: up, talk, stars, ownerOf, usage: saved.fly?.usage, errors: [...(got.errors || []), ...errors] });
+  }
+  return { home };
+}
+
+export const phoneHomeRoutes = ({ phoneHome }) => [
+  ['GET', /^\/api\/phone\/home$/, async ({ query }) => phoneHome.home({ site: query.get('site') || 'all', of: query.get('of') || undefined })],
+];

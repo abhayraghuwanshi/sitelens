@@ -338,5 +338,17 @@ export function githubPulls(path, from, to) {
 export function githubIssues(path, from, to) {
   return withDb(path, (db) => loadIssues(db)
     .filter((x) => day(x.created_at) >= from && day(x.created_at) <= to)
-    .map((x) => ({ repo: x.repo, number: x.number, title: x.title, author: x.author, state: x.state, date: day(x.created_at) })));
+    .map((x) => ({ repo: x.repo, number: x.number, title: x.title, author: x.author, state: x.state, comments: x.comments, date: day(x.created_at) })));
+}
+
+// Open issues with who spoke last on each: { login, issues: [{ repo, number, title, author, comments, by, at, text }] }.
+// `by` is '' when that isn't known: a comment nobody has read yet, or a database from before they were.
+export function githubLastWords(path) {
+  return withDb(path, (db) => ({
+    login: readMeta(db).login || '',
+    issues: loadIssues(db).filter((x) => x.state === 'open').map((x) => ({
+      repo: x.repo, number: x.number, title: x.title, author: x.author, comments: x.comments,
+      ...(x.comments > 0 ? (x.last_by ? { by: x.last_by, at: x.last_at || '', text: x.last_text || '' } : { by: '', at: '', text: '' }) : { by: x.author, at: x.created_at, text: '' }),
+    })),
+  }));
 }
