@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHosting } from '../server/hosting.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
+import { createAlerts } from '../server/alerts.mjs';
+import { createFeed } from '../server/feed.mjs';
+import { createPhoneNews } from '../server/phone-news.mjs';
 
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 const at = (day) => Date.parse(`${day}T10:00:00Z`);
@@ -104,4 +107,61 @@ test('all hosting: a project two sites share is listed once', async () => {
   const two = { ...store, sites: async () => [site, { id: 's2', host: 'b.com', label: 'B' }] };
   const o = await make({ store: two, vercel: { ...vercel, matches: async () => ({ s1: { projectIds: ['prj_1'] }, s2: { projectIds: ['prj_1'] } }), charges: async () => ({ amount: 0, currency: 'USD', days: new Map(), parts: [], tagged: true, any: false }) } }).all('28d');
   assert.deepEqual(o.hosts.map((h) => [h.item, h.site.label, h.cost.amount]), [['vercel:prj_1', 'A', null]]);
+});
+
+test('every Fly app is checked once for room, and one that can’t be read says so', async () => {
+  const fly = { status: async () => ({ tokenSource: 'env' }), matches: async ([s]) => ({ [s.id]: { apps: s.id === 's1' ? ['a', 'b'] : ['a'] } }), apps: async () => [{ name: 'a', org: 'o' }, { name: 'b', org: 'o' }],
+    room: async (name) => { if (name === 'b') throw new Error('no metrics'); return { disk: { value: 9, of: 10, among: 1 }, memory: null }; } };
+  const two = { ...store, sites: async () => [site, { id: 's2', host: 'b.com', label: 'B' }] };
+  const got = await make({ store: two, vercel: off, fly }).check();
+  assert.deepEqual(got.map((x) => [x.id, x.siteId, x.use.map((u) => u.key), x.error]), [['fly:a', 's1', ['disk'], ''], ['fly:b', 's1', [], 'no metrics']]);
+  assert.deepEqual(await make({ vercel: off }).check(), []);
+  await assert.rejects(make({ vercel: off, fly: { ...fly, matches: async () => { throw new Error('bad token'); } } }).check(), /bad token/);
+});
+
+test('Fly nearly full: one alert at 80% and one when full, and it stays on top of Home until it’s fixed', async () => {
+  let t = NOW;
+  const state = { sites: [site], alerts: [] };
+  const mem = { get: async () => state, update: async (fn) => fn(state), sites: async () => state.sites };
+  const app = { id: 'fly:a-web', name: 'a-web', platform: 'Fly.io', siteId: 's1', url: 'https://fly.io/apps/a-web', error: '' };
+  const GB = 1024 ** 3;
+  let answer = [];
+  const alerts = createAlerts({ store: mem, engines: {}, extensions: { list: async () => [] }, auth: {}, now: () => t, notify: { desktop: async () => ({}), webhook: async () => ({}) },
+    hosting: { check: async () => { if (answer instanceof Error) throw answer; return answer; } } });
+  const disk = (gb) => [{ ...app, use: [{ key: 'disk', value: gb * GB, of: 10 * GB, among: 1 }] }];
+  const hour = async (next) => { answer = next; t += 3_600_000; const { fired } = await alerts.run(); return [fired.map((a) => a.title), (await alerts.warnings()).map((w) => w.title)]; };
+  assert.deepEqual(await hour(disk(7.9)), [[], []]);
+  assert.deepEqual(await hour(disk(8.6)), [['a-web: disk 86% used'], ['a-web: disk 86% used']]);
+  assert.deepEqual(await hour(disk(9)), [[], ['a-web: disk 90% used']], 'told once, and the number on Home stays current');
+  // Fly not answering isn't the same as fixed.
+  assert.deepEqual((await hour([{ ...app, use: [], error: 'timed out' }]))[1], ['a-web: disk 90% used']);
+  assert.deepEqual((await hour(new Error('bad token')))[1], ['a-web: disk 90% used']);
+  assert.deepEqual(await hour(disk(9.9)), [['a-web: disk is full'], ['a-web: disk is full']]);
+
+  // Its disk and its memory are two things to fix, so two rows in the Inbox.
+  const both = [{ ...app, use: [{ key: 'disk', value: 99, of: 100, among: 1 }, { key: 'memory', value: 90, of: 100, among: 1 }] }];
+  assert.deepEqual((await hour(both))[0], ['a-web: memory 90% used']);
+  assert.equal((await alerts.unread()).unread, 2);
+  assert.deepEqual((await alerts.feed()).alerts.map((a) => a.from), ['fly', 'fly', 'fly']);
+  await hour(disk(9.9));
+  state.alerts = state.alerts.filter((a) => a.part === 'disk');
+
+  const day = new Date(NOW).toLocaleDateString('en-CA');
+  const feed = createFeed({ store: mem, products: { list: async () => [] }, extensions: { list: async () => [] }, warnings: () => alerts.warnings(), today: () => day,
+    calendar: { events: async () => ({ events: [], alerts: state.alerts.map((a) => ({ ...a, date: day })) }) }, outcomes: { claims: async () => new Map(), goalDays: async () => ({ goals: [], rows: [] }), productDays: async () => null } });
+  const [home, one] = [await feed.get(), await feed.get({ of: 'site:s1' })];
+  for (const got of [home, one]) assert.deepEqual(got.warnings.map((w) => [w.product.label, w.app, w.title, w.full, w.via, w.source]), [['A', 'a-web', 'Disk is full', true, ['fly'], 'hosting']]);
+  assert.deepEqual(home.items.flatMap((x) => x.entries.map((e) => e.text)), ['disk 86% used'], 'what’s on top isn’t a post as well');
+  const phone = await createPhoneNews({ feed, calendar: { metrics: async () => null }, store: mem }).news();
+  assert.deepEqual(phone.warnings.map((w) => [w.key, w.from, w.logo, w.title]), [['site:s1', '@fly', 'fly', 'Disk is full']]);
+
+  assert.deepEqual((await hour(disk(3)))[1], [], 'gone once it’s fixed');
+  await hour(disk(8.6));
+  await alerts.saveSettings({ rules: { hosting: { enabled: true, full: 0.9 } } });
+  assert.deepEqual(await alerts.warnings(), []);
+  // After a day without an answer it's no longer known.
+  await alerts.saveSettings({});
+  await hour(disk(8.6));
+  t += 25 * 3_600_000;
+  assert.deepEqual((await hour(new Error('bad token')))[1], []);
 });

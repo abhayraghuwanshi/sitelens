@@ -12,9 +12,9 @@ import { ADD_SITE, Waiting, useStay } from './Sites.jsx';
 import { Widgets } from './Widgets.jsx';
 
 // Home with one product picked: All sites' Home (Sites.jsx) for just that product. Its feed, where
-// its web analytics, app numbers, GitHub and social posts meet, is in the middle; its numbers are
+// its web analytics, app numbers, GitHub, hosting and social posts meet, is in the middle; its numbers are
 // on the left, its journey and what's waiting on the right. `site` is null for a product without one.
-const MARK = { web: 'up', app: 'download', github: 'github', social: 'post' };
+const MARK = { web: 'up', app: 'download', github: 'github', hosting: 'hosting', social: 'post' };
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 
 export function ProductFeed({ site, of, auth, browser, goals }) {
@@ -26,8 +26,8 @@ export function ProductFeed({ site, of, auth, browser, goals }) {
   const base = site ? `#/site/${site.id}` : '';
   const edit = site && !site.demo ? `#/account?tab=sites&edit=${encodeURIComponent(site.id)}` : '';
   // Where to connect a source that's missing, and where a connected one's full numbers are.
-  const connect = { web: site ? edit : ADD_SITE, app: edit ? `${edit}&part=distribution` : '#/extensions?add=chrome', github: edit ? `${edit}&part=code` : '#/account?i=github', social: '#/account?i=reddit' };
-  const full = site ? { web: `${base}/traffic`, app: site.sections?.extensions && `${base}/extensions`, github: site.sections?.github ? `${base}/github` : site.sections?.hosting && `${base}/hosting`, social: '#/posts' }
+  const connect = { web: site ? edit : ADD_SITE, app: edit ? `${edit}&part=distribution` : '#/extensions?add=chrome', github: edit ? `${edit}&part=code` : '#/account?i=github', hosting: edit ? `${edit}&part=hosting` : '', social: '#/account?i=reddit' };
+  const full = site ? { web: `${base}/traffic`, app: site.sections?.extensions && `${base}/extensions`, github: site.sections?.github && `${base}/github`, hosting: site.sections?.hosting && `${base}/hosting`, social: '#/posts' }
     : product?.href ? { [product.href.startsWith('#/github') ? 'github' : 'app']: product.href } : {};
   return (
     <div class="nx-page nx-homepage">

@@ -4,7 +4,7 @@ import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { BrandIcon } from '../components/BrandIcon.jsx';
+import { BrandIcon, hasBrand } from '../components/BrandIcon.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Logo } from '../components/Logo.jsx';
 import { useTodos, todoApi, NewTodo, TodoData, WriteUp, TodoGoal, CHANGED } from '../components/Todos.jsx';
@@ -188,7 +188,7 @@ export function Inbox({ site, sites, tab, params, counts, goals }) {
               </>
             )}
             <p class="muted small m-0">
-              {feed.data.lastRun ? `Last checked ${formatRelative(feed.data.lastRun.at)}` : 'Not checked yet'} · GitHub and Web Store hourly, GA4 and Search Console daily
+              {feed.data.lastRun ? `Last checked ${formatRelative(feed.data.lastRun.at)}` : 'Not checked yet'} · GitHub, Web Store, databases and Fly.io hourly, GA4 and Search Console daily
               {failed ? <> · <a href={hrefWith('open', 'checks')}>{failed} source{failed === 1 ? '' : 's'} couldn’t be read</a></> : null}
             </p>
           </>
@@ -244,11 +244,11 @@ function Swipe({ label, onAct, children }) {
   );
 }
 
-// The same rule on the same thing is one row: the newest alert, earlier ones inside.
+// The same rule on the same thing (and `part` of it: its disk, its memory) is one row: the newest alert, earlier ones inside.
 export function grouped(alerts) {
   const groups = new Map();
   for (const a of alerts) {
-    const key = `${a.rule}:${a.subject?.type}:${a.subject?.id}:${a.site}`;
+    const key = `${a.rule}:${a.subject?.type}:${a.subject?.id}:${a.site}:${a.part || ''}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(a);
   }
@@ -260,8 +260,11 @@ const SOURCE = { traffic: 'analytics', search: 'search', issues: 'github', stars
 function sourceOf(a) {
   if (a.rule === 'mentions') return /reddit/i.test(a.title) ? 'reddit' : /product hunt/i.test(a.title) ? 'producthunt' : 'hn';
   if (isApp(a.subject?.id)) return 'appstore';
+  if (hasBrand(a.from)) return a.from;
   return SOURCE[a.rule] || null;
 }
+// A database or an app that is nearly full or in trouble didn't go up or down.
+const needsLook = (a) => a.rule === 'databases' || a.rule === 'hosting';
 // The change, pulled out of the title ("+571%", "-14%"), or a plain count; the title keeps the words.
 const PCT = /\s*\(?([+\-−]\d[\d,.]*%)\)?/;
 function deltaOf(a) {
@@ -274,7 +277,8 @@ export function headline(a) {
   let t = a.title;
   const lead = `${a.subject?.label}: `;
   if (a.subject?.label && t.startsWith(lead)) t = t.slice(lead.length);
-  return t.replace(PCT, '').replace(/^Mentioned on [^:]+:\s*/, '');
+  t = t.replace(PCT, '').replace(/^Mentioned on [^:]+:\s*/, '');
+  return needsLook(a) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 }
 const shortName = (label = '') => label.split('/').pop();
 const fmtN = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
@@ -304,12 +308,15 @@ function Group({ label, n, children }) {
 // The line under the page title: how much is waiting, and which way it leans.
 function Summary({ items, behind, site }) {
   const open = items.filter((x) => !x.done);
-  const up = open.filter((x) => x.kind === 'alert' && x.group[0].direction === 'up').length;
-  const down = open.filter((x) => x.kind === 'alert' && x.group[0].direction !== 'up').length;
+  const alerts = open.filter((x) => x.kind === 'alert').map((x) => x.group[0]);
+  const look = alerts.filter(needsLook).length;
+  const up = alerts.filter((a) => !needsLook(a) && a.direction === 'up').length;
+  const down = alerts.length - look - up;
   const todo = open.filter((x) => x.kind === 'todo').length;
   const total = open.length + behind.length;
   if (!total) return <span>Nothing waiting{site ? ` on ${site.label}` : ''}. Kauzl keeps watching.</span>;
   const bits = [
+    look > 0 && <span key="l" class="nx-sum warn">{look} need{look === 1 ? 's' : ''} a look</span>,
     up > 0 && <span key="u" class="nx-sum up">{up} went up</span>,
     down > 0 && <span key="d" class="nx-sum down">{down} went down</span>,
     todo > 0 && <span key="t" class="nx-sum">{todo} to-do{todo === 1 ? '' : 's'}</span>,
@@ -342,7 +349,7 @@ function Row({ item, labels, site, on, onRead }) {
         <a class="nx-imain" href={hrefWith('open', item.id)}>
           <span class="nx-ico">
             {src ? <BrandIcon name={src} /> : <span class="brand-tile"><Icon name="bell" size={15} /></span>}
-            {a.rule !== 'mentions' && <span class={`nx-dir ${up ? 'up' : 'down'}`} aria-label={up ? 'Went up' : 'Went down'}><Icon name="trend" size={10} /></span>}
+            {a.rule !== 'mentions' && !needsLook(a) && <span class={`nx-dir ${up ? 'up' : 'down'}`} aria-label={up ? 'Went up' : 'Went down'}><Icon name="trend" size={10} /></span>}
           </span>
           <span class="nx-ibody">
             <span class="nx-ititle">{headline(a)}</span>
@@ -429,7 +436,7 @@ function AlertPanel({ group, label, site, onClose, onRead }) {
       <div class="nx-ahero">
         {src ? <BrandIcon name={src} large /> : <span class="brand-tile lg"><Icon name="bell" size={18} /></span>}
         <div>
-          {delta ? <span class={`nx-delta big ${up ? 'up' : 'down'}`}>{delta}</span> : <b>{up ? 'Went up' : 'Went down'}</b>}
+          {delta ? <span class={`nx-delta big ${up ? 'up' : 'down'}`}>{delta}</span> : <b>{needsLook(a) ? headline(a) : up ? 'Went up' : 'Went down'}</b>}
           <small>{[label || 'Alert', formatRelative(a.at), site?.label].filter(Boolean).join(' · ')}</small>
         </div>
       </div>
@@ -442,7 +449,7 @@ function AlertPanel({ group, label, site, onClose, onRead }) {
       )}
       {a.detail && <p class="nx-why">{a.detail}</p>}
       <div class="nx-btns">
-        {a.link && <a class="btn primary" href={a.link} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>Open what moved</a>}
+        {a.link && <a class="btn primary" href={a.link} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>{needsLook(a) ? 'See the numbers' : 'Open what moved'}</a>}
         {site && <a class="btn" href={`#/site/${site.id}/timeline?month=${iso.slice(0, 7)}&day=${iso}`}>See the day</a>}
         {!group.every((x) => x.read) && <button type="button" class="btn" onClick={onRead}>{group.length > 1 ? 'Mark all read' : 'Mark read'}</button>}
       </div>

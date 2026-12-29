@@ -381,7 +381,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
       .filter((a) => a.rule !== 'mentions' || !skip.has(a.subject?.id))
       .map((a) => ({ ...a, day: alertDay(a) }))
       .filter((a) => a.day >= from && a.day <= to)
-      .filter((a) => sc.key === 'all' || (a.subject?.type === 'site' && ids.has(a.subject.id)) || (a.subject?.type === 'repo' && repos.has(a.subject.id)) || (a.subject?.type === 'extension' && exts.has(a.subject.id)));
+      .filter((a) => sc.key === 'all' || (a.subject?.type === 'site' && ids.has(a.subject.id)) || (a.subject?.type === 'repo' && repos.has(a.subject.id)) || (a.subject?.type === 'extension' && exts.has(a.subject.id)) || (a.siteId && ids.has(a.siteId)));
   }
 
   /* --- month --- */
@@ -848,7 +848,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
       from: r.from, to: r.to, site: sc.key,
       events: events.map(({ id, date, at, label, kind, source, url, scope: sc2, page, author, body, eventType, value }) => ({ id, date, label, kind, source, url, scope: sc2, ...(kind === 'deploy' && at ? { at } : {}), ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, 400) : undefined } : {}) })),
       customTypes,
-      alerts: alerts.map((a) => ({ ...timelineAlert(a), date: a.day, subject: a.subject, read: Boolean(a.read) })),
+      alerts: alerts.map((a) => ({ ...timelineAlert(a), date: a.day, key: a.key, subject: a.subject, siteId: a.siteId || '', read: Boolean(a.read) })),
     };
   }
 

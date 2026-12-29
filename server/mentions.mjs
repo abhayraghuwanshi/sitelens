@@ -400,7 +400,7 @@ export function createMentions({ dbPath, store, env = process.env, siteConfig = 
   }
 
   async function overview({ rangeKey = '28d', source = '', scope = '' } = {}) {
-    const range = historyRange(rangeKey);
+    const range = historyRange(rangeKey, now());
     const from = Date.parse(`${range.start}T00:00:00Z`);
     const to = Date.parse(`${range.end}T00:00:00Z`) + DAY;
     const { minPoints } = await settings();

@@ -52,6 +52,7 @@ const SOURCES = [
 const SEARCH = new Set(['google', 'bing', 'duckduckgo', 'yahoo', 'ecosia', 'brave', 'yandex', 'baidu']);
 const SOCIAL = new Set(['reddit', 'hackernews', 'producthunt', 'x', 'linkedin', 'facebook', 'instagram', 'threads', 'bluesky',
   'mastodon', 'lobsters', 'devto', 'medium', 'youtube', 'tiktok', 'pinterest', 'discord', 'slack', 'telegram', 'whatsapp']);
+export const isSocial = (source) => SOCIAL.has(source);
 const EMAIL = new Set(['gmail', 'newsletter', 'email', 'mailchimp', 'substack', 'convertkit', 'beehiiv', 'buttondown']);
 
 // Hand-typed mediums → the few that mean something.

@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { isApp } from '../shared/stores.js';
+import { alertHandles } from './handles.mjs';
 import { ValidationError } from './store.mjs';
 
 const HOUR = 60 * 60_000;
@@ -30,6 +31,7 @@ export const DEFAULT_RULES = Object.freeze({
   mentions: { enabled: true, minPoints: 0 },
   // `full`: how much of a limit is used before it's worth a warning.
   databases: { enabled: true, full: 0.8 },
+  hosting: { enabled: true, full: 0.8 },
   // Thresholds live on each goal in the site's .sitelens.yml.
   goals: { enabled: true },
 });
@@ -54,6 +56,7 @@ export const RULE_LABELS = {
   mentions: 'New mentions (HN, Reddit, Product Hunt)',
   goals: 'Goals marked alert: in .sitelens.yml',
   databases: 'Databases nearly full, paused or not answering',
+  hosting: 'Fly.io disk or memory nearly full',
 };
 
 /* ---------- Pure helpers (unit-tested) ---------- */
@@ -268,6 +271,7 @@ export function createAlerts({
   cloudflare = null,
   cloudflareAnalytics = null,
   databases = null,
+  hosting = null,
   fetchImpl = fetch,
   now = () => Date.now(),
   notify = null,
@@ -643,13 +647,51 @@ export function createAlerts({
         const reached = share >= 1;
         const show = (v) => (u.unit === 'bytes' ? sizeText(v) : num(v));
         out.alerts.push(alert(t, { ...base, direction: 'up',
-          key: `db:${db.id}:${u.key}:${reached ? 'full' : 'near'}:${localDay(t).slice(0, 7)}`,
+          part: u.key, key: `db:${db.id}:${u.key}:${reached ? 'full' : 'near'}:${localDay(t).slice(0, 7)}`,
           title: `${db.name}: ${u.label.toLowerCase()} ${reached ? 'limit reached' : `${Math.floor(share * 100)}% used`}`,
           detail: `${show(u.value)} of ${show(u.of)} on ${db.platform}.`,
-          value: u.value, baseline: u.of, change: null }));
+          value: u.value, baseline: u.of, change: null, share }));
       }
     }
     return out;
+  }
+
+  // A Fly app running out of disk or memory: warns once at the rule's share and once when it's full, each month.
+  async function checkHosting(cfg, t) {
+    const out = { alerts: [], errors: [], missed: [] };
+    const rule = cfg.rules.hosting;
+    if (!hosting || !rule.enabled) return out;
+    for (const app of await hosting.check()) {
+      if (app.error) {
+        out.errors.push(`${app.name}: ${app.error}`);
+        out.missed.push(app.id);
+        continue;
+      }
+      for (const u of app.use) {
+        const share = u.value / u.of;
+        if (share < rule.full) continue;
+        const { full, say, todo } = ROOM[u.key];
+        const reached = share >= full;
+        out.alerts.push(alert(t, { rule: 'hosting', direction: 'up', subject: { type: 'host', id: app.id, label: app.name }, siteId: app.siteId, link: `#/hosting?item=${encodeURIComponent(app.id)}`, url: app.url,
+          part: u.key, key: `host:${app.id}:${u.key}:${reached ? 'full' : 'near'}:${localDay(t).slice(0, 7)}`,
+          title: `${app.name}: ${u.key} ${reached ? 'is full' : `${Math.floor(share * 100)}% used`}`,
+          detail: `${sizeText(u.value)} of ${sizeText(u.of)} on ${app.platform}${u.among > 1 ? `, the fullest of ${u.among}` : ''}${say}. ${todo}`,
+          value: u.value, baseline: u.of, change: null, share, full: reached }));
+      }
+    }
+    return out;
+  }
+
+  // What is close to a limit right now, for the top of Home until it's fixed. A source that couldn't
+  // be read keeps what it last said, for a day.
+  function openNow(state, checked, t) {
+    const old = (state.warnings || []).filter((w) => t - w.seen < DAY);
+    return Object.entries(checked).flatMap(([rule, got]) => {
+      const before = old.filter((w) => w.rule === rule);
+      if (!got) return before;
+      return [...got.alerts.filter((a) => a.share).map(({ key, title, detail, subject, siteId, link, url = '', share, full = share >= 1 }) => ({ key, rule, title, detail, subject, siteId, link, url, share, full, seen: t })),
+        ...before.filter((w) => got.missed?.includes(w.subject.id))];
+    });
   }
 
   /* --- orchestration --- */
@@ -678,7 +720,7 @@ export function createAlerts({
       const gh = await capture('GitHub', () => checkGitHub(cfg, t, state));
       const ext = await capture('Extensions', () => checkExtensions(cfg, t, { daily }));
       const talk = await capture('Mentions', () => checkMentions(cfg, t, state));
-      await capture('Databases', () => checkDatabases(cfg, t));
+      const [dbs, hosts] = [await capture('Databases', () => checkDatabases(cfg, t)), await capture('Hosting', () => checkHosting(cfg, t))];
       const sites = daily ? await capture('Sites', () => checkSites(cfg, t, day)) : null;
 
       let fresh = [];
@@ -691,6 +733,7 @@ export function createAlerts({
           ...(s.alertState || {}),
           issues: gh?.issues || s.alertState?.issues || {},
           lastRun: { at: t, daily, fired: fresh.length, errors },
+          warnings: openNow(s.alertState || {}, { databases: dbs, hosting: hosts }, t),
           ...(daily ? { lastDaily: localDay(t) } : {}),
         };
         if (digest) {
@@ -771,7 +814,7 @@ export function createAlerts({
       const all = tagSites(await shown(s), s.products || []);
       const mine = site ? all.filter((a) => a.site === site) : all;
       return {
-        alerts: mine.slice(0, limit),
+        alerts: mine.slice(0, limit).map((a) => (NEEDS_A_LOOK.has(a.rule) ? { ...a, from: alertHandles(a)[0] } : a)),
         unread: mine.filter((a) => !a.read).length,
         digest: s.alertDigests?.[0] || null,
         digests: (s.alertDigests || []).map(({ day, at }) => ({ day, at })),
@@ -779,6 +822,15 @@ export function createAlerts({
         settings: normalizeSettings(s.alertSettings || {}),
         labels: RULE_LABELS,
       };
+    },
+    // What is close to a limit as of the last check, the fullest first, each with its alert's id.
+    async warnings() {
+      const s = await store.get();
+      const cfg = normalizeSettings(s.alertSettings || {});
+      if (!cfg.enabled) return [];
+      return (s.alertState?.warnings || []).filter((w) => cfg.rules[w.rule]?.enabled && w.share >= cfg.rules[w.rule].full)
+        .map((w) => ({ ...w, id: (s.alerts || []).find((a) => a.key === w.key)?.id || '' }))
+        .sort((a, b) => b.share - a.share);
     },
     // Unread count overall and per site, for the sidebar and the phone badge.
     // Repeats of one rule on one subject count once, as the Inbox lists them.
@@ -789,7 +841,7 @@ export function createAlerts({
       let unread = 0;
       for (const a of tagSites(await shown(s), s.products || [])) {
         if (a.read) continue;
-        const key = `${a.rule}:${a.subject?.type}:${a.subject?.id}:${a.site}`;
+        const key = `${a.rule}:${a.subject?.type}:${a.subject?.id}:${a.site}:${a.part || ''}`;
         if (seen.has(key)) continue;
         seen.add(key);
         unread++;
@@ -833,6 +885,12 @@ export function createAlerts({
   };
 }
 
+const NEEDS_A_LOOK = new Set(['databases', 'hosting']); // news from a service, not a number that moved
+// `full`: from here an app is as good as out of it. A machine is stopped before its memory reads 100%.
+const ROOM = {
+  disk: { full: 0.98, say: '', todo: 'Make its volume bigger, or delete files it doesn’t need.' },
+  memory: { full: 0.95, say: ', for at least half an hour', todo: 'Give its machine more memory, or find what uses so much.' },
+};
 const sizeText = (bytes) => (bytes >= 1024 ** 3 ? `${Number((bytes / 1024 ** 3).toFixed(1))} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
 
 function change(series) {

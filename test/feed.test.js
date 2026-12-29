@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFeed, createFeed, followed, mainResult, readChange } from '../server/feed.mjs';
-import { aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
+import { SOURCES, isFrom, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
 import { setHomeRepo, showsOnHome } from '../server/home-repos.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
 
@@ -123,7 +123,20 @@ test('every entry says where it came from', () => {
     ownerOf,
   });
   const sources = Object.fromEntries(items.map((x) => [x.kind, x.entries.map((e) => e.source).sort()]));
-  assert.deepEqual(sources, { change: ['app'], result: ['app'], ship: ['app', 'github'], talk: ['social'], note: ['web'] });
+  assert.deepEqual(sources, { change: ['app'], result: ['app'], ship: ['app', 'hosting'], talk: ['social'], note: ['web'] });
+  const [release] = buildFeed({ events: [on('release')], ownerOf });
+  assert.equal(release.entries[0].source, 'github');
+  // A full database or a host in trouble is hosting news.
+  const [low] = buildFeed({ alerts: [{ ...alert('db', { rule: 'databases', subject: { type: 'database', id: 'd', label: 'Cache' } }), value: undefined }], ownerOf: () => shop });
+  assert.equal(low.entries[0].source, 'hosting');
+});
+
+test('a link’s visits from a social site are under Web and under Social; a newsletter’s only under Web', () => {
+  const link = (name, from) => ({ date: '2026-12-28', product: shop, name, value: 12, first: true, from });
+  const [{ entries }] = buildFeed({ links: [link('launch', 'reddit'), link('hn', 'news.ycombinator.com'), link('weekly', 'newsletter')], ownerOf });
+  const under = (source) => entries.filter((e) => isFrom(e, source)).map((e) => e.name);
+  assert.deepEqual([under('web'), under('social'), under('hosting')], [['launch', 'hn', 'weekly'], ['launch', 'hn'], []]);
+  assert.deepEqual(SOURCES.map(([key]) => key), ['web', 'app', 'github', 'hosting', 'social']);
 });
 
 test('a change says what went out that day and the day before, and never more than when', () => {

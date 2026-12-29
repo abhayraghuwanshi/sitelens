@@ -10,9 +10,10 @@
 // Beside it: each product with its main result, and the open-source repos you show on Home.
 // A repo that is neither a product's nor shown on Home stays out of the feed.
 //
-// Each entry has the source it came from (web, app, github or social: shared/sitelens/news.js),
+// Each entry has the source it came from (web, app, github, hosting or social: shared/sitelens/news.js),
 // and the sources are tied together by day: a change says what went out around it (`around`),
 // a post or release says what followed it (`after`). With `of`, it's one product's own feed.
+import { isSocial } from '../shared/traffic-source.js';
 import { alertHandles, changeHandles, eventHandles, goalHandles, linkHandles } from './handles.mjs';
 import { githubIssues, githubPulls, githubRepoSeries, githubStatus } from './github.mjs';
 import { showsOnHome } from './home-repos.mjs';
@@ -33,10 +34,10 @@ const CHANGE_RULES = new Set(['traffic', 'search', 'installs', 'goals']);
 const WORK = new Set(['deploys', 'pulls']);
 const METRIC = { sessions: 'Visits', users: 'Visitors', 'search clicks': 'Search clicks', 'listing installs': 'Extension installs' };
 
-// Which of the four sources a goal, an event or an alert belongs to.
-const goalSource = (source) => (source === 'installs' ? 'app' : ['downloads', 'stars', 'pulls', 'deploys'].includes(source) ? 'github' : 'web');
-const EVENT_SOURCE = { deploy: 'github', release: 'github', extension: 'app', post: 'social', mention: 'social', ad: 'web' };
-const ALERT_SOURCE = { site: 'web', repo: 'github', extension: 'app', ext: 'app' };
+// Which of the sources a goal, an event or an alert belongs to.
+const goalSource = (source) => (source === 'installs' ? 'app' : ['downloads', 'stars', 'pulls'].includes(source) ? 'github' : source === 'deploys' ? 'hosting' : 'web');
+const EVENT_SOURCE = { deploy: 'hosting', release: 'github', extension: 'app', post: 'social', mention: 'social', ad: 'web' };
+const ALERT_SOURCE = { site: 'web', repo: 'github', extension: 'app', ext: 'app', host: 'hosting', database: 'hosting' };
 const wentLive = (e) => e.type === 'deploy' && !/^Failed /.test(e.text);
 const CAUSES = ['post', 'release', 'extension', 'ad', 'mention', 'deploy']; // what can go out before a change
 
@@ -88,7 +89,7 @@ export function buildFeed({ events = [], alerts = [], pulls = [], issues = [], r
     groups.get(key).entries.push(entry);
   };
   for (const r of results) if (r.value > 0) put(r.date, 'result', r.product, { label: r.label, value: r.value, ...resultDays(seriesOf(r.product.key, r.label), r.date), source: r.source || 'web', via: viaOf(r.product.key, r.label) });
-  for (const { date, product, ...link } of [...links].sort((a, b) => b.value - a.value)) put(date, 'link', product, { ...link, source: 'web', via: linkHandles(link.from) });
+  for (const { date, product, ...link } of [...links].sort((a, b) => b.value - a.value)) put(date, 'link', product, { ...link, source: 'web', ...(linkHandles(link.from).some(isSocial) ? { also: 'social' } : {}), via: linkHandles(link.from) });
   for (const e of events) {
     const [type, ...rest] = String(e.scope || '').split(':');
     put(e.date, EVENT_KIND[e.kind] || 'note', ownerOf({ type, id: rest.join(':') }), { type: e.kind, text: e.label, ...(e.at ? { at: e.at } : {}), url: e.url || '', source: EVENT_SOURCE[e.kind] || '', via: eventHandles(e) });
@@ -97,7 +98,7 @@ export function buildFeed({ events = [], alerts = [], pulls = [], issues = [], r
   for (const x of issues) put(x.date, 'issue', ownerOf({ type: 'repo', id: x.repo }), { text: x.title, repo: x.repo, number: x.number, by: x.author, state: x.state, source: 'github', via: ['github'] });
   for (const a of alerts) {
     if (a.rule === 'mentions' || a.rule === 'stars') continue; // already here as a mention, or as new stars
-    const product = ownerOf(a.subject || {});
+    const product = ownerOf(a.siteId ? { type: 'site', id: a.siteId } : a.subject || {});
     if (!product) continue;
     if (CHANGE_RULES.has(a.rule) && Number.isFinite(a.value) && Number.isFinite(a.baseline)) {
       const change = readChange(a, seriesOf(product.key, readChange(a).what));
@@ -183,7 +184,9 @@ function onlyThing({ extensionIds = [], repos = [] }) {
   return repos.length ? `#/github?repo=${encodeURIComponent(repos[0])}` : `#/extensions?item=${extensionIds[0]}`;
 }
 
-export function createFeed({ store, products, extensions, calendar, outcomes, links = null, pictures = () => [], githubDbPath = () => null, today = () => new Date().toLocaleDateString('en-CA') }) {
+const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export function createFeed({ store, products, extensions, calendar, outcomes, links = null, warnings = async () => [], pictures = () => [], githubDbPath = () => null, today = () => new Date().toLocaleDateString('en-CA') }) {
   // `of`: one product's own feed, 'site:<id>' or 'product:<id>'. Without it, every product's.
   async function get({ of = '' } = {}) {
     const to = today();
@@ -283,13 +286,17 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     }));
     // "2 new open issues" says less than the issues themselves, once those can be read.
     const read = new Set(repos.filter((r) => r.issuesRead === 'yes').map((r) => r.name));
-    const alerts = (happened?.alerts || []).filter((a) => a.rule !== 'issues' || !read.has(a.subject?.id));
+    // What is nearly full right now stays on top instead of on the day it was first seen.
+    const open = (await warnings().catch(failed('Warnings')) || []).map((w) => ({ w, product: ownerOf(w.siteId ? { type: 'site', id: w.siteId } : w.subject) })).filter((x) => x.product);
+    const openKeys = new Set(open.map((x) => x.w.key));
+    const alerts = (happened?.alerts || []).filter((a) => !openKeys.has(a.key) && (a.rule !== 'issues' || !read.has(a.subject?.id)));
     if (of && sites[0]?.demo) alerts.push(...sampleChanges(visits.get(card.key) || [], card, last));
     const picturesFor = (product, ships) => (product.demo ? samplePictures(ships) : pictureDays(ships, pictures(product.host)));
     const items = buildFeed({ picturesFor, seriesOf: (key, what) => series.get(`${key}:${what}`) || null, sourceOf: (key, what) => goalFrom.get(`${key}:${what}`) || 'web', viaOf: (key, what) => via.get(`${key}:${what}`) || [], storesOf: (s) => [storeOf.get(s?.id)].filter(Boolean), trackOf: (key) => tracks.get(key) || null, events: happened?.events, alerts, pulls: pulls || [], issues: issues || [], results, links: shared.flat(), ownerOf });
     return {
       today: to,
       items,
+      warnings: open.map(({ w, product }) => ({ id: w.id || w.key, product, app: w.subject.label, source: ALERT_SOURCE[w.subject.type], title: sentence(w.title.replace(`${w.subject.label}: `, '')), detail: w.detail, share: w.share, full: w.full, link: w.link, url: w.url, via: alertHandles(w) })),
       ...(of ? { product: { ...card, ...(await about({ card, mine, own: all[0].own, days: visits.get(card.key) || [], repos, items, last, split })) } } : {}),
       products: all.map(({ card, own }) => ({ ...card, result: mainResult({ goals: own.goals, rows: own.rows.filter((r) => r.date <= last) }, split) })),
       github: repos.length > 0,
@@ -299,7 +306,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
       errors: [...new Set(errors)],
     };
   }
-  // One product's four sources over the last 28 days, and its visits day by day. A source that
+  // One product's sources over the last 28 days, and its visits day by day. A source that
   // isn't connected is null.
   function about({ card, mine, own, days, repos, items, last, split }) {
     const recent = items.filter((x) => x.date >= split);
@@ -309,13 +316,17 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     const app = own.goals.find((g) => g.source === 'installs');
     const kept = app && mainResult({ goals: [app], rows: own.rows.filter((r) => r.date <= last) }, split);
     const mineRepos = repos.filter((r) => mine?.repos?.includes(r.name));
-    const work = count(['ship'], (e) => e.source === 'github');
+    const releases = count(['ship'], (e) => e.source === 'github');
+    // The host's own count where a goal has it, as beside it in the widgets; else the ones in the feed that worked.
+    const goal = own.goals.find((g) => g.source === 'deploys');
+    const deploys = goal ? sum(own.rows.filter((r) => r.key === goal.key && r.date >= split && r.date <= last).map((r) => r.value)) : count(['ship'], wentLive);
     return {
       sources: {
         web: known.length ? { label: 'visits', value: sum(known.filter((d) => d.date >= split).map((d) => d.sessions)), previous: before.length < HALF ? null : sum(before.map((d) => d.sessions)) } : null,
         app: kept || (mine?.extensionIds?.length ? { label: 'No numbers yet', value: null, previous: null } : null),
         github: mineRepos.length ? { label: 'stars', value: sum(mineRepos.map((r) => r.stars)), previous: null, gained: sum(mineRepos.map((r) => r.starsGained || 0)) }
-          : work ? { label: 'deploys and releases', value: work, previous: null } : null,
+          : releases ? { label: releases === 1 ? 'release' : 'releases', value: releases, previous: null } : null,
+        hosting: deploys ? { label: deploys === 1 ? 'deploy' : 'deploys', value: deploys, previous: null } : null,
         social: { label: 'posts and mentions', value: count(['talk']), previous: null },
       },
       days: Object.fromEntries(days.filter((d) => Number.isFinite(d.sessions)).map((d) => [d.date, d.sessions])),

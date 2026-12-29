@@ -255,6 +255,24 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
       }
       return { range, errors: [...errors.values()], hosts: await Promise.all([...jobs.values()].map(([host, site]) => pageOf(host, site, range))) };
     },
+    // Every linked Fly app for the alerts: how full its disk and memory are. The other hosts don't say.
+    // An app that couldn't be read has `error` instead.
+    async check() {
+      if (!(await connected(fly))) return [];
+      const jobs = new Map();
+      for (const site of await store.sites()) {
+        const got = await look(site);
+        const failed = got.errors.find((e) => e.key === 'fly');
+        if (failed) throw new EngineError(failed.message);
+        for (const host of got.hosts) if (host.key === 'fly' && !jobs.has(host.id)) jobs.set(host.id, [host, site]);
+      }
+      return Promise.all([...jobs.values()].map(async ([host, site]) => {
+        const app = { id: `fly:${host.id}`, name: host.project, platform: host.name, siteId: site.id, url: `https://fly.io/apps/${host.id}`, use: [], error: '' };
+        const room = await attempt(() => fly.room(host.id, host.org));
+        if (room instanceof Error) return { ...app, error: room.message };
+        return { ...app, use: ['disk', 'memory'].filter((key) => room[key]).map((key) => ({ key, ...room[key] })) };
+      }));
+    },
     // Fly forgets each day after about two weeks, so it's read twice a day whether or not anyone looks.
     start() {
       const run = async () => {

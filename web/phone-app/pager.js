@@ -39,7 +39,7 @@ export function usePager({ tabs, on, pick }) {
       if (leaving) return;
       const p = e.touches[0];
       // Two fingers, the screen's very edge (Safari's back), and rows that scroll sideways themselves are not ours.
-      const ours = e.touches.length === 1 && p.clientX > 12 && p.clientX < innerWidth - 12 && !e.target.closest('.names, .looks');
+      const ours = e.touches.length === 1 && p.clientX > 12 && p.clientX < innerWidth - 12 && !e.target.closest('.names, .looks, .people');
       t = ours ? { x: p.clientX, y: p.clientY, dx: 0, axis: '', trail: [], target: e.target } : null;
     };
     const move = (e) => {

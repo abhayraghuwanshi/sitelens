@@ -26,7 +26,7 @@ const FIELDS = {
 const GROUPS = [
   { label: 'Sites', rules: { traffic: 'Sessions & users', search: 'Search Console clicks', goals: 'Goals', }, note: { goals: 'Goals marked to alert in each site’s .sitelens.yml' } },
   { label: 'Apps & extensions', rules: { installs: 'Installs & downloads', extUsers: 'Users drop', rating: 'Rating drop' } },
-  { label: 'Databases', rules: { databases: 'Nearly full, paused or not answering' } },
+  { label: 'Databases & hosting', rules: { databases: 'Database nearly full, paused or not answering', hosting: 'Fly.io disk or memory nearly full' } },
   { label: 'GitHub & mentions', rules: { stars: 'Stars spike', issues: 'New issues', mentions: 'Mentions on HN, Reddit, Product Hunt' } },
 ];
 
@@ -76,7 +76,7 @@ export function AlertSettings() {
         <h2 class="nx-h2">Checking</h2>
         <label class="alert-toggle">
           <input type="checkbox" checked={form.enabled} onChange={(e) => set({ enabled: e.currentTarget.checked })} />
-          <span><b>Check in the background</b><span class="muted small">GitHub, Web Store and databases every hour, GA4 and Search Console once a day.</span></span>
+          <span><b>Check in the background</b><span class="muted small">GitHub, Web Store, databases and Fly.io every hour, GA4 and Search Console once a day.</span></span>
         </label>
         <label class="alert-toggle">
           <input type="checkbox" checked={form.includeDemo} onChange={(e) => set({ includeDemo: e.currentTarget.checked })} />

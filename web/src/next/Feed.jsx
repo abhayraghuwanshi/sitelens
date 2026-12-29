@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { tidyDeploy } from '@shared/deploy.js';
-import { SOURCES, aroundText, afterText, brandOf, figuresOf, lookOf, newsLook, fromText, toneOf, whatText } from '@shared/news.js';
+import { SOURCES, aroundText, afterText, brandOf, figuresOf, isFrom, lookOf, newsLook, fromText, toneOf, whatText } from '@shared/news.js';
 import { BrandIcon as BrandTile, hasBrand } from '../components/BrandIcon.jsx';
-import { NumberCard, PictureCard } from '../components/PostCards.jsx';
+import { Meter, NumberCard, PictureCard } from '../components/PostCards.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
+import { hrefWith } from './Drawer.jsx';
 import { hrefFor } from './nav.js';
 import { GitHubState, ghKey } from './GitHubItem.jsx';
 import { linkKey } from './LinkItem.jsx';
@@ -23,7 +24,7 @@ const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const plural = (n, one) => `${num(n)} ${one}${n === 1 ? '' : 's'}`;
 // One source's part of an entry, or null when it has none.
 function only(item, source) {
-  const entries = item.entries.filter((e) => e.source === source);
+  const entries = item.entries.filter((e) => isFrom(e, source));
   return !entries.length ? null : entries.length === item.entries.length ? item : { ...item, entries };
 }
 
@@ -33,27 +34,39 @@ function dayName(date, today) {
   return [back <= 0 ? 'Today' : back === 1 ? 'Yesterday' : as({ weekday: 'long' }), as({ day: 'numeric', month: 'short' })];
 }
 
+const filterNow = () => new URLSearchParams(location.hash.split('?')[1] || '').get('show') || 'all';
+
 // Reads like a social feed, the same for All sites and for one product (ProductFeed.jsx, `own`):
 // one column of posts, each with what you can do about it under it. `children` go above the posts.
 export function Feed({ feed, own = false, children }) {
-  const [filter, setFilter] = useState('all');
+  // The filter is in the address, so going back or reloading keeps it, and Home clears it.
+  const [asked, setFilter] = useState(filterNow);
+  useEffect(() => {
+    const read = () => setFilter(filterNow());
+    addEventListener('hashchange', read);
+    return () => removeEventListener('hashchange', read);
+  }, []);
   const [shown, setShown] = useState(DAYS_AT_ONCE);
-  useEffect(() => setShown(DAYS_AT_ONCE), [filter]);
   const items = feed.data?.items || [];
-  const tabs = [['all', 'All'], ...SOURCES.filter(([k]) => items.some((x) => only(x, k)))];
+  const warnings = feed.data?.warnings || [];
+  const tabs = [['all', 'All'], ...SOURCES.filter(([k]) => items.some((x) => only(x, k)) || warnings.some((w) => isFrom(w, k)))];
+  const filter = tabs.some(([k]) => k === asked) ? asked : 'all';
+  useEffect(() => setShown(DAYS_AT_ONCE), [filter]);
+  const nearlyFull = warnings.filter((w) => filter === 'all' || isFrom(w, filter));
   const picked = filter === 'all' ? items : items.map((x) => only(x, filter)).filter(Boolean);
   const days = [...new Set(picked.map((x) => x.date))];
   return (
     <section class="nx-stream" aria-label="What’s new">
       {tabs.length > 2 && (
         <div class="nx-stream-tabs" role="group" aria-label="Show">
-          {tabs.map(([k, label]) => <button key={k} type="button" aria-pressed={filter === k} class={filter === k ? 'on' : ''} onClick={() => { setFilter(k); toTop(); }}><span>{label}</span></button>)}
+          {tabs.map(([k, label]) => <button key={k} type="button" aria-pressed={filter === k} class={filter === k ? 'on' : ''} onClick={() => { setFilter(k); history.replaceState(history.state, '', hrefWith('show', k === 'all' ? '' : k)); toTop(); }}><span>{label}</span></button>)}
         </div>
       )}
       {children}
+      {nearlyFull.map((w) => <Warning key={w.id} w={w} />)}
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
         : !items.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
-        : !days.length ? <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
+        : !days.length ? !nearlyFull.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
         : days.slice(0, shown).map((date) => {
           const [name, on] = dayName(date, feed.data.today);
           return (
@@ -65,6 +78,28 @@ export function Feed({ feed, own = false, children }) {
       {days.length > shown && <Earlier key={shown} auto={own || !oneColumn()} onMore={() => setShown(shown + DAYS_AT_ONCE)} />}
       {feed.data?.errors?.length > 0 && <p class="nx-stream-say">Some of this couldn’t be read just now: {feed.data.errors.join('; ')}</p>}
     </section>
+  );
+}
+
+// Nearly full: above the posts until it's fixed, and it opens the numbers behind it.
+function Warning({ w }) {
+  const { product } = w;
+  const from = fromText([w]);
+  const brand = brandOf([w]);
+  return (
+    <article class="nx-fe k-warn">
+      <a class="nx-fe-open" href={w.link} aria-label={`${product.label}: ${w.title}, ${w.app}`} />
+      <span class="nx-fe-who">
+        <SiteIcon site={{ id: product.site, label: product.label, host: product.site ? product.host : '', demo: product.demo }} />
+        {hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name="alert" />}
+      </span>
+      <div class="nx-fe-main">
+        <span class="nx-fe-top"><b>{product.label}</b> {from && `${from} · `}<span>Now</span><span class={`nx-pill ${w.full ? 'down' : 'warn'}`}>{w.full ? 'Full' : 'Nearly full'}</span></span>
+        <span class="nx-fe-line">{w.title}</span>
+        <Meter share={w.share} full={w.full} />
+        <small>{w.app}: {w.detail}</small>
+      </div>
+    </article>
   );
 }
 

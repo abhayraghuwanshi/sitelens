@@ -302,6 +302,30 @@ export function createFly({ store, env = process.env, cacheDb = null, fetchImpl 
     return new Map(Object.entries(all));
   }
 
+  // How full an app is right now: { disk, memory }, each { value, of, among } in bytes for its fullest
+  // one, or null without any. Memory is what stayed in use for half an hour, so a short jump isn't news.
+  async function room(appName, org) {
+    if (!APP_NAME.test(appName)) throw new EngineError('That isn’t a Fly app name.', { kind: 'validation' });
+    const t = await token();
+    const sel = `app="${appName}"`;
+    const disk = `${sel},mount!="/"`;
+    const size = `fly_instance_filesystem_block_size{${disk}}`;
+    const ask = async (query) => new Map(((await prom(org, 'query', { query, time: Math.floor(now() / 1000) }, t)).result || [])
+      .map((r) => [`${r.metric?.instance || ''} ${r.metric?.mount || ''}`, Number(r.value?.[1])]));
+    const [used, total, memory, memoryTotal] = await Promise.all([
+      ask(`(fly_instance_filesystem_blocks{${disk}} - fly_instance_filesystem_blocks_free{${disk}}) * ${size}`),
+      ask(`fly_instance_filesystem_blocks{${disk}} * ${size}`),
+      ask(`min_over_time((fly_instance_memory_mem_total{${sel}} - fly_instance_memory_mem_available{${sel}})[30m:5m])`),
+      ask(`fly_instance_memory_mem_total{${sel}}`),
+    ]);
+    const fullest = (values, of) => {
+      const list = [...of].filter(([k, n]) => n > 0 && Number.isFinite(values.get(k))).map(([k, n]) => ({ value: Math.round(values.get(k)), of: Math.round(n) }));
+      const top = list.sort((a, b) => b.value / b.of - a.value / a.of)[0];
+      return top ? { ...top, among: list.length } : null;
+    };
+    return { disk: fullest(used, total), memory: fullest(memory, memoryTotal) };
+  }
+
   // Finished releases as deploy moments on the matched site's Timeline.
   // Registered with annotations.registerSource('fly', …).
   async function annotations({ from = '', to = '', scopes = null } = {}) {
@@ -334,7 +358,7 @@ export function createFly({ store, env = process.env, cacheDb = null, fetchImpl 
     who = null;
   };
 
-  return { status, verify, saveToken, reset, apps, matches, setMatch, releases, machines, traffic, cost, usage, annotations };
+  return { status, verify, saveToken, reset, apps, matches, setMatch, releases, machines, traffic, cost, usage, room, annotations };
 }
 
 // A later reading of the same day covers more of it, so the larger number stands.

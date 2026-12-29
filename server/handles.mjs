@@ -68,6 +68,7 @@ export const changeHandles = (what) => ({ Visits: ['googleanalytics'], Visitors:
 export function alertHandles({ subject, detail = '' }, stores = []) {
   if (subject?.type === 'repo') return ['github'];
   if (subject?.type === 'extension' && stores.length) return known(stores.map((s) => STORE[s]));
+  if (subject?.type === 'host') return [subject.id.split(':')[0]];
   if (subject?.type === 'database') {
     const on = /\b(Supabase|Upstash|Neon|Cloudflare|PlanetScale|Turso|MongoDB|Redis|Postgres(?:QL)?|MySQL)\b/i.exec(detail)?.[1];
     if (on) return [slug(on)];

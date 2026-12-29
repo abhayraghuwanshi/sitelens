@@ -13,9 +13,11 @@ export const forget = (path) => recent.delete(path);
 
 // Loads a path. Until the answer is here, `data` is still the last one and `waiting` is true,
 // so the screen changes from one thing to the next instead of going blank between them.
+// Without a path it asks for nothing.
 export function useData(path, { every = 0 } = {}) {
   const [state, setState] = useState(() => { const data = known(path); return { path: data ? path : '', data, error: null }; });
   const load = useCallback((quiet) => {
+    if (!path) return undefined;
     let live = true;
     const have = !quiet && known(path);
     if (have) setState({ path, data: have, error: null });

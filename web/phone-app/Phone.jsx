@@ -8,8 +8,8 @@ import { Badge, Glyph, ICON, kindOf, Owl, skyOf } from './looks.jsx';
 import { Line, liveLine } from './Line.jsx';
 import { looksFor, Looked, Posts, Tabs } from './Look.jsx';
 import { Roll, Rows, Slide, useLeaving } from './motion.jsx';
-import { News } from './News.jsx';
-import { LinkSheet, Thing } from './Thing.jsx';
+import { News, newsPath } from './News.jsx';
+import { LinkSheet } from './LinkSheet.jsx';
 import { usePager } from './pager.js';
 import { ago, gap, say } from './words.js';
 
@@ -35,7 +35,7 @@ export function Phone() {
   const [adding, setAdding] = useState(false);
   const [goaling, setGoaling] = useState(false);
   const [asking, setAsking] = useState(null);
-  const [thing, setThing] = useState(null);
+  const [link, setLink] = useState(null);
   const [shown, setShown] = useState(null); // stays while the sheet slides away
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
@@ -54,7 +54,7 @@ export function Phone() {
   useEffect(() => {
     // The other tab loads early, so changing to it is instant.
     if (!metric || view.tab === 'settings') return undefined;
-    const next = view.tab === 'timeline' ? `/phone/news?${q({ site: view.site })}`
+    const next = view.tab === 'timeline' ? newsPath(view.site === 'all' ? '' : `site:${view.site}`)
       : metric === 'live' ? `/phone/live?${q({ site: view.site })}` : `/phone/number?${q({ site: view.site, metric, range: view.range })}`;
     const id = setTimeout(() => warm(next), 900);
     return () => clearTimeout(id);
@@ -62,11 +62,14 @@ export function Phone() {
   const panelIs = useLeaving(panel, 180);
   const addIs = useLeaving(adding, 260);
   const goalsIs = useLeaving(goaling, 260);
-  const thingIs = useLeaving(Boolean(thing), 260);
+  const linkIs = useLeaving(Boolean(link), 260);
   const askIs = useLeaving(Boolean(asking), 260);
   // A row on Home opens its own site's number; going back to Home shows the sites you had there.
   const open = (to) => { scrollTo(0, 0); set({ tab: 'timeline', look: '', ...to, from: view.site }); };
-  const show = (t) => { setShown(t); setThing(t); };
+  const show = (it) => { setShown(it); setLink(it); };
+  // A product on Home is the site you're looking at, on Trends too. One without a website, or a
+  // repo, is only on Home (`of`).
+  const look = (key) => { scrollTo(0, 0); set(key.startsWith('site:') ? { site: key.slice(5), of: '', from: '' } : { site: 'all', of: key, from: '' }); };
   const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, look: '', ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
   useEffect(() => { document.querySelector('meta[name=theme-color]')?.setAttribute('content', top); }, [top]);
   const site = sites.find((s) => s.id === view.site);
@@ -76,7 +79,7 @@ export function Phone() {
       <div class="sky" />
       {view.tab === 'settings' ? <Settings />
         : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
-        : view.tab === 'home' && sites.length ? <News site={view.site} sites={sites} open={open} show={show} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
+        : view.tab === 'home' && sites.length ? <News of={view.site === 'all' ? view.of || '' : `site:${view.site}`} sites={sites} look={look} open={open} show={show} goals={CAN_SET ? setGoaling : null} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
           : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
             : <Timeline site={view.site} metric={metric} range={view.range} numbers={numbers} first={view.look} pick={(id) => set({ metric: id })} ask={setAsking} />}
       {panel && <button type="button" class="scrim" aria-label="Close" onClick={() => setPanel(false)} />}
@@ -84,7 +87,7 @@ export function Phone() {
         <div class={`panel panel-${panelIs}`} role="group" aria-label="Sites, dates and settings">
           <div class="strip">
             <Slide on={`${view.site}${sites.length}`} />
-            {[{ id: 'all', name: 'All sites' }, ...sites].map((s) => <button type="button" key={s.id} class="site" aria-pressed={view.site === s.id} onClick={() => set({ site: s.id, from: '' })}>{s.name}</button>)}
+            {[{ id: 'all', name: 'All sites' }, ...sites].map((s) => <button type="button" key={s.id} class="site" aria-pressed={view.site === s.id} onClick={() => set({ site: s.id, of: '', from: '' })}>{s.name}</button>)}
           </div>
           {view.tab === 'timeline' && metric !== 'live' && (
             <div class="ranges"><Slide on={view.range} />{RANGES.map(([id, label]) => <button type="button" key={id} aria-pressed={view.range === id} onClick={() => set({ range: id })}>{label}</button>)}</div>
@@ -104,9 +107,7 @@ export function Phone() {
         {view.tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates, or open settings`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>}
       </nav>
       {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
-      {thingIs && shown.kind === 'link' && <LinkSheet is={thingIs} link={shown.it} graph={(to) => { setThing(null); open(to); }} close={() => setThing(null)} />}
-      {thingIs && shown.kind !== 'link' && <Thing is={thingIs} thing={shown} show={show} graph={(to) => { setThing(null); open(to); }} close={() => setThing(null)}
-        goals={CAN_SET && shown.it.site ? () => { setThing(null); setGoaling({ id: shown.it.site, name: shown.it.name }); } : null} />}
+      {linkIs && <LinkSheet is={linkIs} link={shown} graph={(to) => { setLink(null); open(to); }} close={() => setLink(null)} />}
       {goalsIs && <Goals is={goalsIs} sites={sites} site={goaling?.id ? goaling : site} close={() => setGoaling(false)} saved={menu.retry} />}
       {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
     </div>

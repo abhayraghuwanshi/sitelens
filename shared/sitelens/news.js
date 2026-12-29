@@ -1,7 +1,14 @@
 // What the feed says and draws the same way on the web and the phone (server/feed.mjs).
 
-// Where news comes from. Every feed is these four, together.
-export const SOURCES = [['web', 'Web'], ['app', 'App'], ['github', 'GitHub & deploys'], ['social', 'Social']];
+// Where news comes from: every feed is these five, together, and each is a filter on it.
+//   web      visits, search, UTM links and goals on your site, ads
+//   app      installs, store downloads, extension versions
+//   github   issues, pull requests, releases, stars
+//   hosting  deploys, and hosts and databases that need a look
+//   social   posts, mentions, and visits a social site sent
+export const SOURCES = [['web', 'Web'], ['app', 'App'], ['github', 'GitHub'], ['hosting', 'Hosting'], ['social', 'Social']];
+// A Reddit link's visits are web news and social news (`also`).
+export const isFrom = (entry, source) => entry.source === source || entry.also === source;
 
 // kind of news → its icon (web/src/components/icons.jsx) and colours.
 const HUES = {
@@ -10,7 +17,7 @@ const HUES = {
 };
 const LOOKS = {
   up: ['trend', 'mint'], down: ['trend', 'coral'], goal: ['target', 'lilac'], download: ['download', 'lilac'], star: ['star', 'lilac'], link: ['link', 'lilac'],
-  deploy: ['rocket', 'blue'], release: ['rocket', 'blue'], extension: ['puzzle', 'blue'], issue: ['github', 'ink'], pull: ['github', 'ink'], github: ['github', 'ink'],
+  hosting: ['rocket', 'blue'], deploy: ['rocket', 'blue'], release: ['rocket', 'blue'], extension: ['puzzle', 'blue'], issue: ['github', 'ink'], pull: ['github', 'ink'], github: ['github', 'ink'],
   post: ['megaphone', 'mint'], mention: ['chat', 'mint'], ad: ['bolt', 'amber'], alert: ['bell', 'amber'], note: ['pages', 'amber'],
 };
 export const newsLook = (name) => {

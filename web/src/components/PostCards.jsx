@@ -17,6 +17,11 @@ export function NumberCard({ figures, tone = '' }) {
   );
 }
 
+// How much of a limit is used.
+export const Meter = ({ share, full }) => (
+  <span class={`pc-meter${full ? ' full' : ''}`} role="img" aria-label={`${Math.floor(share * 100)}% used`}><i style={{ width: `${Math.min(100, Math.round(share * 100))}%` }} /></span>
+);
+
 export function DayBars({ days }) {
   const top = Math.max(1, ...days);
   return (

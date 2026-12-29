@@ -2871,6 +2871,13 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .pc-bars { display: flex; align-items: flex-end; gap: 3px; height: 58px; }
 .pc-bars i { flex: 1; min-width: 0; border-radius: var(--radius-bar); background: color-mix(in srgb, var(--pc) 28%, var(--surface)); }
 .pc-bars i:last-child { background: var(--pc); }
+.pc-meter { display: block; height: 8px; margin: 3px 0; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--warning-ink) 16%, var(--surface)); overflow: hidden; }
+.pc-meter i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--warning-ink); }
+.pc-meter.full { background: color-mix(in srgb, var(--critical-ink) 16%, var(--surface)); }
+.pc-meter.full i { background: var(--critical-ink); }
+/* Nearly full: stays above the posts until it's fixed. */
+.nx-fe.k-warn { padding-bottom: 16px; background: color-mix(in srgb, var(--warning-ink) 5%, var(--surface)); }
+.k-warn .nx-fe-top { padding-right: 0; }
 .pc-pic { display: block; margin: 5px 0 3px; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
 .pc-pic img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; background: var(--surface-2); }
 .pc-pic small { display: block; padding: 8px 14px; border-top: 1px solid var(--border); }
@@ -2953,6 +2960,7 @@ a.nx-fe-pull:hover .nx-fe-line { text-decoration: underline; }
   .nx-stream-tabs { position: static; }
 }
 @media (max-width: 640px) {
+  .nx-stream-tabs button { padding: 0 10px; }
   .nx-home-site { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
   .nx-home-sline { grid-column: 1 / -1; grid-row: 2; font-size: var(--text-sm); }
 }

@@ -149,3 +149,26 @@ test('a token that can’t read metrics is explained, not called rejected', asyn
   });
   await assert.rejects(fly.traffic('shop-web', 'personal'), (err) => /can’t read metrics/.test(err.message) && /readonly personal/.test(err.hint));
 });
+
+test('how full an app is: its fullest disk and machine, and nothing made up without any', async () => {
+  const { dir, store } = await setup();
+  try {
+    const many = (metric, ...values) => values.map((v, i) => ({ metric: { instance: `m${i}`, ...metric }, value: [NOW / 1000, String(v)] }));
+    let empty = false;
+    const asked = [];
+    const fly = createFly({ store, env: { FLY_API_TOKEN: 'FlyV1 fm2_good' }, now: () => NOW, fetchImpl: async (u) => {
+      const q = new URL(u).searchParams.get('query');
+      asked.push(q);
+      const result = empty ? [] : /blocks_free/.test(q) ? many({ mount: '/data' }, 10, 90) : /filesystem_blocks/.test(q) ? many({ mount: '/data' }, 100, 100) : /min_over_time/.test(q) ? many({}, 50) : many({}, 200);
+      return new Response(JSON.stringify({ status: 'success', data: { result } }));
+    } });
+    // Two disks, one nearly empty: the average would hide the full one.
+    assert.deepEqual(await fly.room('shop-web', 'personal'), { disk: { value: 90, of: 100, among: 2 }, memory: { value: 50, of: 200, among: 1 } });
+    assert.ok(asked.some((q) => /min_over_time\(.*\[30m:5m\]/.test(q)), 'a short jump in memory isn’t news');
+    empty = true;
+    assert.deepEqual(await fly.room('shop-web', 'personal'), { disk: null, memory: null });
+    await assert.rejects(fly.room('bad"name', 'personal'), /isn’t a Fly app name/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
