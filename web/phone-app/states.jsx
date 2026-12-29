@@ -1,0 +1,39 @@
+// What a screen says when it has no numbers to show, or only old ones.
+import { Owl } from './looks.jsx';
+
+// On kauzl.com there is no computer to keep running.
+export const HOSTED = location.protocol === 'https:';
+export const DESK = HOSTED ? 'kauzl.com' : 'Kauzl';
+
+// An installs goal that's set but can't be read: what's in the way, and what to do.
+export function Blocked({ why }) {
+  const [title, text] = {
+    access: ['Sign in to see your installs', `Google only shares these with the account that publishes your extension. Open ${DESK} on your computer, go to Stores, and choose Sign in with Google. Installs show up here after that.`],
+    off: ['Turn on install counts', 'In the Chrome Web Store Developer Dashboard, open your extension, then Store listing, and turn on Google Analytics. Installs are counted from that day.'],
+    appkey: ['Add a key to see downloads', `Apple shares these only with a key from App Store Connect. Open ${DESK} on your computer, go to Connections, and choose App Store Connect.`],
+    unlinked: ['No app or extension linked to this site', `Open ${DESK} on your computer, go to this site’s settings, and tick it under Distribution.`],
+  }[why];
+  return <section class="sheet blocked"><h2>{title}</h2><p>{text}</p></section>;
+}
+
+// Old numbers never pass for new ones.
+export function Behind({ since, signIn }) {
+  if (!since) return null;
+  return <div class="behind"><b>No new numbers since {since}</b><p>{signIn ? `Google signed you out. Open ${DESK} on your computer, go to Settings and sign in to Google again.` : 'Google hasn’t answered since then. Kauzl keeps trying.'}</p></div>;
+}
+
+export function Empty() {
+  return <div class="middle"><Owl size={44} /><h1>Nothing connected yet</h1><p>Open {DESK} on your computer and connect Google. Your numbers show up here by themselves.</p></div>;
+}
+
+export function Trouble({ error, retry }) {
+  const signIn = error.kind === 'auth' || error.status === 401;
+  return (
+    <div class="middle">
+      <Owl size={44} />
+      <h1>{signIn ? 'Google needs you to sign in again' : 'Couldn’t get your numbers'}</h1>
+      <p>{signIn ? `Open ${DESK} on your computer and connect Google again. This page picks it up from there.` : error.status ? error.message : HOSTED ? 'Check that this phone is online, then try again.' : 'Check that Kauzl is running, then try again.'}</p>
+      <button type="button" class="main" onClick={retry}>Try again</button>
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays } from '../server/calendar.mjs';
-import { bucket, cleanTitle, createPhone, dayShare, goalName, isSame, pins, placeOf, reasons, sentence, tidyEvents } from '../server/phone.mjs';
+import { bucket, cleanTitle, createPhone, dayShare, goalName, isSame, placeOf, reasons, sentence, tidyEvents } from '../server/phone.mjs';
 
 test('small wobbles are "about the same", real gaps are said in plain numbers', () => {
   assert.equal(isSame(4, 100), true);
@@ -44,15 +44,7 @@ test('weeks count back from the last day, months follow the calendar', () => {
   assert.deepEqual(bucket(days, 'month').map((m) => [m.key, m.v]), [['2026-11', 6], ['2026-12', 10]]);
 });
 
-test('posts get the pins first, one per point, and deploys on a day are one line', () => {
-  const spot = (d) => ['2026-12-01', '2026-12-02'].indexOf(d);
-  const list = pins([
-    { date: '2026-12-01', kind: 'deploy', label: 'Deploy: copy' },
-    { date: '2026-12-01', kind: 'post', label: 'Your Reddit post: Hello' },
-    { date: '2026-12-09', kind: 'post', label: 'Outside' },
-  ], spot);
-  assert.deepEqual(list.map((p) => [p.i, p.title, p.place]), [[0, 'Hello', 'community']]);
-  assert.deepEqual(pins([{ date: '2026-12-01', kind: 'deploy', label: 'Deploy: copy' }], spot), []);
+test('deploys on one day are one line, and a post loses its label', () => {
   assert.deepEqual(tidyEvents([1, 2, 3].map((n) => ({ date: '2026-12-01', kind: 'deploy', label: `Deploy: ${n}` }))).map((e) => e.label), ['3 updates went live']);
   assert.equal(cleanTitle('Your Reddit post: Why I moved'), 'Why I moved');
 });
@@ -108,19 +100,16 @@ test('today is compared with a usual day up to this hour, and the line stops at 
   assert.equal(n.line.ahead, undefined);
 });
 
-test('a week says what changed, and points at a post without claiming it as the cause', async () => {
+test('a week says how it compares with the one before', async () => {
   const n = await world().number({ metric: 'visits', range: '7d' });
   assert.equal(n.value, 760);
   assert.equal(n.sentence.text, '60 more than the 7 days before');
-  assert.deepEqual(n.changes.map((c) => [c.name, c.by, c.hint]), [['Reddit', 60, 'Hello']]);
-  assert.equal(n.line.pins[0].title, 'Hello');
 });
 
 test('search uses the last day Google has reported, and names it', async () => {
   const n = await world().number({ metric: 'search', range: 'today' });
   assert.equal(n.value, 20);
   assert.equal(n.sentence.text, 'On Friday, about as usual');
-  assert.equal(n.changes[0].name, 'press leaves');
 });
 
 test('a search range ends on the last reported day, so both halves are whole', async () => {
@@ -142,7 +131,7 @@ test('App Store downloads end on the last day Apple reported, in the number and 
     },
   }).number({ site: 'a', metric: 'goal:App Store downloads', range: '7d' });
   const n = await w(true);
-  assert.deepEqual([n.value, n.days.to, n.line.points.at(-1).v], [14, '2026-12-26', 2]);
+  assert.deepEqual([n.value, n.line.points.at(-1).v], [14, 2]);
   // Other goals with gaps still read a gap as nothing that day.
   assert.equal((await w(false)).value, 12);
 });
@@ -177,15 +166,8 @@ test('goals are results: steps stay out, and one site keeps a goal nothing has r
 test('a goal works like any other number', async () => {
   const n = await world().number({ metric: 'goal:copy_link', range: '7d' });
   assert.equal(n.value, 14);
-  assert.deepEqual(n.changes, []);
   await assert.rejects(world().number({ metric: 'goal:nope' }), /isn’t set up/);
   await assert.rejects(world().number({ range: 'never' }), /Unknown range/);
-});
-
-test('the timeline waits two days before judging a post', async () => {
-  const x = await world().timeline({ metric: 'visits' });
-  assert.deepEqual(x.items.map((i) => [i.title, i.effect.text]), [['Hello', 'Too early'], ['v2.0', 'Same']]);
-  assert.equal(x.days.length, 28);
 });
 
 test('live adds sites up and puts sign-ups first', async () => {
@@ -193,7 +175,7 @@ test('live adds sites up and puts sign-ups first', async () => {
   assert.equal(l.value, 3);
   assert.equal(l.points.at(-1), 3);
   assert.deepEqual(l.feed.map((f) => f.title), ['Signed up', 'Home']);
-  assert.deepEqual(l.facts[0], { n: 3, text: 'India' });
+  assert.deepEqual([l.countries, l.devices], [[{ name: 'India', n: 3 }], [{ name: 'Phone', n: 2 }]]);
 });
 
 test('days Google has not sent yet are unknown, not zero', async () => {
@@ -216,11 +198,17 @@ test('the same goal on several sites is one number', () => {
   assert.equal(goalName('Went live', [{ label: 'Went' }]), 'Went live');
 });
 
-test('the Posts tab looks back four weeks from one day, and says which days the number covers', async () => {
-  const n = await world().number({ metric: 'visits', range: 'today' });
-  assert.deepEqual(n.posts.map((p) => p.title), ['Hello', 'v2.0']);
-  assert.deepEqual(n.days, { from: '2026-12-28', to: '2026-12-28', back: 7 });
-  const week = await world().number({ metric: 'visits', range: '7d' });
-  assert.deepEqual(week.posts.map((p) => p.title), ['Hello']);
-  assert.deepEqual(week.days, { from: '2026-12-21', to: '2026-12-27', back: 7 });
+test('numbers from your own database join the menu, and a day without one stays a gap', async () => {
+  const app = createPhone({
+    store: { sites: async () => [{ id: 'a', label: 'A' }] },
+    calendar: {
+      metrics: async () => ({ totals: { sessions: 5, clicks: null }, days: [] }),
+      breakdown: async () => ({ dates: ['2026-12-26', '2026-12-27', '2026-12-28'], errors: [], rows: [{ key: 'metric:m1', summary: 'average', days: [4, null, 6] }] }),
+    },
+    customMetrics: { list: async () => [{ id: 'm1', siteId: 'a', label: 'In use' }, { id: 'm2', siteId: 'gone', label: 'Other' }] },
+  });
+  assert.deepEqual((await app.menu({ site: 'a' })).numbers.filter((n) => n.id.startsWith('metric:')), [{ id: 'metric:m1', name: 'In use' }]);
+  const got = await app.daily('a', 'metric:m1', '2026-12-26', '2026-12-28');
+  assert.deepEqual([got.summary, got.days.map((d) => d.v)], ['average', [4, null, 6]]);
+  await assert.rejects(app.daily('a', 'metric:m2', '2026-12-26', '2026-12-28'), /isn’t set up/);
 });

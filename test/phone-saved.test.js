@@ -16,16 +16,16 @@ test('only this account’s numbers are shown, and the rest are deleted', () => 
   const rows = [
     { path: '/phone?site=all', at: NOW - HOUR, who: 'me' },
     { path: '/phone/news?site=all', at: NOW - 2 * HOUR, who: 'someone-else' },
-    { path: '/phone/number?a', at: NOW - 20 * 24 * HOUR, who: 'me' },
+    { path: '/phone/trend?a', at: NOW - 20 * 24 * HOUR, who: 'me' },
   ];
   assert.deepEqual(sort(rows, 'me', NOW), { mine: [rows[0]], drop: [rows[1].path, rows[2].path] });
   assert.deepEqual(sort(rows, '', NOW).mine, []); // a page that doesn't say whose it is shows none
-  const many = Array.from({ length: 70 }, (_, i) => ({ path: `/phone/number?${i}`, at: NOW - i, who: 'me' }));
+  const many = Array.from({ length: 70 }, (_, i) => ({ path: `/phone/trend?${i}`, at: NOW - i, who: 'me' }));
   assert.deepEqual([sort(many, 'me', NOW).mine.length, sort(many, 'me', NOW).drop.length], [60, 10]);
 });
 
 test('numbers and the feed are saved, not who you are, what you asked or who’s here now', () => {
-  assert.ok(['/phone?site=all', '/phone/news?site=all', '/phone/number?site=a', '/phone/timeline?site=a'].every(keeps));
+  assert.ok(['/phone?site=all', '/phone/news?site=all', '/phone/trend?site=a', '/phone/lens?site=a'].every(keeps));
   assert.ok(!['/me', '/phone/live?site=a', '/phone/ask?id=1', '/sites/a/config', '/claude/status'].some(keeps));
 });
 

@@ -1,14 +1,14 @@
-// The phone app's data: one number at a time, with what changed and what is
-// likely next, in plain words. It reads the Calendar's stored history, Live and
-// the timeline's events, so it adds no new sources of its own.
+// The phone app's data: which numbers there are, who is here now, and one number
+// in a sentence (also the web Home's widgets). It reads the Calendar's stored
+// history and Live, so it adds no new sources of its own.
 //
 //   GET /api/phone            sites, and the numbers this view can show
 //   GET /api/phone/sites      just the sites, at once (the iPhone's share screen)
-//   GET /api/phone/number     one number: value, a sentence, a line, the reasons
-//   GET /api/phone/lens       the same number by page, country… (phone-lens.mjs)
+//   GET /api/phone/number     one number: value, a sentence and a line
+//   GET /api/phone/trend      Trends: a number day by day, and /why (phone-trend.mjs)
+//   GET /api/phone/lens       a number by page, country…, and /row (phone-lens.mjs)
 //   POST /api/phone/ask       a question for Claude; GET ?id= brings the answer
 //   GET /api/phone/live       who is here now
-//   GET /api/phone/timeline   what you put out, and what happened after
 
 import { addDays, weekdayBaseline, weekdayName } from './calendar.mjs';
 import { ValidationError } from './store.mjs';
@@ -22,7 +22,7 @@ const DAY_SHAPE = [2, 1, 1, 1, 1, 2, 3, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5
 const LOOKBACK = 28;
 
 const sum = (list) => list.reduce((a, b) => a + (b || 0), 0);
-const dayLabel = (iso) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+export const dayLabel = (iso) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 const amount = (v, currency) => new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: v < 100 && v % 1 ? 2 : 0 }).format(v);
 const hourLabel = (h) => `${h % 12 || 12} ${h % 24 < 12 ? 'am' : 'pm'}`;
 
@@ -93,16 +93,6 @@ export function bucket(days, by) {
   return out;
 }
 
-// Up to `keep` things you put out, on the points of the line they fall on. Posts come first.
-const RANK = { post: 0, release: 1, extension: 1, ad: 2, mention: 3, note: 4, custom: 4, deploy: 5 };
-export function pins(events, spot, keep = 5) {
-  const taken = new Set();
-  // Deploys are frequent and small: they live in the timeline, not on the line.
-  return events.filter((e) => e.kind !== 'deploy').map((e) => ({ i: spot(e.date), kind: e.kind, place: placeOf(e.label), title: cleanTitle(e.label), date: e.date }))
-    .filter((p) => p.i >= 0).sort((a, b) => (RANK[a.kind] ?? 6) - (RANK[b.kind] ?? 6) || b.i - a.i)
-    .filter((p) => !taken.has(p.i) && taken.add(p.i)).slice(0, keep).sort((a, b) => a.i - b.i);
-}
-
 // Several deploys in one day are one line; everything else stands alone.
 export function tidyEvents(events) {
   const out = [];
@@ -122,9 +112,17 @@ export function goalName(key, sites) {
   return site ? key.slice(site.label.length + 1) : key;
 }
 
+// A source that moved next to a post of yours there says so. It's a hint, not proof.
+export function withHint(name, events) {
+  const cause = causeFor({ kind: 'source', key: name }, events.filter((e) => e.kind === 'post'));
+  return { name, place: placeOf(name), ...(cause ? { hint: cleanTitle(cause.label) } : {}) };
+}
+
+export const UNIT = { visits: ['visit', 'visits'], search: ['click from search', 'clicks from search'], spent: ['spent on ads', 'spent on ads'], earned: ['from ads', 'from ads'] };
+
 /* ---------- The phone's views ---------- */
 
-export function createPhone({ calendar, history = null, engines, store, now = () => new Date() }) {
+export function createPhone({ calendar, history = null, engines, store, customMetrics = null, now = () => new Date() }) {
   const today = () => now().toLocaleDateString('en-CA');
   const clock = () => now().getHours() + now().getMinutes() / 60;
 
@@ -181,6 +179,7 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     }
     // A goal you set that can't be read still has its place, and says what to do about it.
     if (list.length === 1) for (const b of goals.blocked || []) if (!seen.has(b.key)) numbers.push({ id: `goal:${b.key}`, name: b.key, quiet: true });
+    numbers.push(...await owned(list));
     if (metrics.days.some((d) => d.earned !== null)) numbers.push({ id: 'earned', name: 'Ad income' });
     if (metrics.days.some((d) => d.spent !== null)) numbers.push({ id: 'spent', name: 'Ad spend' });
     return { sites: named(all), site, numbers };
@@ -189,17 +188,27 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
   // No numbers looked up, so nothing here waits for Google.
   const sites = async () => ({ sites: named(await sitesFor('all')) });
 
+  // Numbers read from the user's own databases, by name. Only listed here: nothing is asked of them yet.
+  async function owned(list) {
+    const ids = new Set(list.filter((s) => !s.demo).map((s) => s.id));
+    const all = (await customMetrics?.list().catch(() => [])) || [];
+    return all.filter((m) => ids.has(m.siteId)).map((m) => ({ id: `metric:${m.id}`, name: m.label }));
+  }
+
   // One number per day: [{ date, v }], oldest first. v is null where nothing has been reported yet.
   async function daily(site, metric, from, to) {
-    if (metric.startsWith('goal:')) {
+    if (/^(goal|metric):/.test(metric)) {
       const list = await sitesFor(site);
       const res = await calendar.breakdown({ site, by: 'goal', from, to, daily: true, limit: 100 });
-      const rows = res.rows.filter((r) => goalName(r.key, list) === metric.slice(5));
-      const stuck = !rows.length && (res.blocked || []).find((b) => goalName(b.key, list) === metric.slice(5));
+      const mine = metric.startsWith('goal:') ? metric.slice(5) : metric;
+      const rows = res.rows.filter((r) => goalName(r.key, list) === mine);
+      const stuck = !rows.length && (res.blocked || []).find((b) => goalName(b.key, list) === mine);
       if (stuck) return { days: [], errors: res.errors || [], blocked: { why: stuck.why } };
       if (!rows.length) throw new ValidationError('That number isn’t set up for this site.');
-      const unknown = (i) => rows.some((r) => r.late) && rows.every((r) => r.days[i] === null);
-      return { days: res.dates.map((date, i) => ({ date, v: unknown(i) ? null : sum(rows.map((r) => r.days[i])) })), errors: res.errors || [] };
+      // An average or a latest value has no zero days either: a day without one is a gap.
+      const summary = rows[0].summary || 'sum';
+      const unknown = (i) => (summary !== 'sum' || rows.some((r) => r.late)) && rows.every((r) => r.days[i] === null);
+      return { summary, days: res.dates.map((date, i) => ({ date, v: unknown(i) ? null : sum(rows.map((r) => r.days[i])) })), errors: res.errors || [] };
     }
     const field = { visits: 'sessions', search: 'clicks', spent: 'spent', earned: 'earned' }[metric];
     if (!field) throw new ValidationError('Unknown number.');
@@ -222,8 +231,6 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     return { day, usual: one.map((v, h) => v + two[h]) };
   }
 
-  const UNIT = { visits: ['visit', 'visits'], search: ['click from search', 'clicks from search'], spent: ['spent on ads', 'spent on ads'], earned: ['from ads', 'from ads'] };
-
   async function number({ site = 'all', metric = 'visits', range = 'today' } = {}) {
     const span = PHONE_RANGES[range];
     if (!span) throw new ValidationError('Unknown range.');
@@ -236,18 +243,11 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     const first = addDays(planned, -Math.min(isToday ? LOOKBACK : Math.max(LOOKBACK, span) + 7, 499 - span));
     const { days, currency = '', errors, since = '', signIn = false, blocked = null } = await daily(site, metric, first, to);
     const map = new Map(days.map((d) => [d.date, d.v || 0]));
-    // The days the number covers, for the tabs under it.
-    const covers = (a, b) => ({ from: a, to: b, back: isToday ? 7 : span });
     const base = { site, metric, range, currency, money: metric === 'spent' || metric === 'earned', unit: UNIT[metric] || ['', ''], errors: errors.map((e) => e.site), since: since ? dayLabel(since) : '', signIn };
     const next = (d) => weekdayBaseline(map, d, { start: first });
     const last = days.findLast((d) => d.v !== null)?.date;
     const from = isToday || !last ? planned : addDays(last, -(span - 1));
-    // One day rarely has a post in it, so its Posts tab looks back four weeks.
-    const postsFrom = isToday ? addDays(t, -(LOOKBACK - 1)) : from;
-    const every = (await calendar.events({ site, from: postsFrom < from ? postsFrom : addDays(from, -1), to: t })).events;
-    const events = tidyEvents(every.filter((e) => e.date >= addDays(from, -1)));
-    base.posts = every.filter((e) => e.kind !== 'deploy' && e.date >= postsFrom).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30).map(asPost);
-    if (!last) return { ...base, ...(blocked ? { blocked } : {}), days: covers(planned, to), value: null, sentence: { text: '', tone: 'plain' }, line: null, changes: [], around: [] };
+    if (!last) return { ...base, ...(blocked ? { blocked } : {}), value: null, sentence: { text: '', tone: 'plain' }, line: null };
 
     if (isToday && last === t && metric === 'visits') {
       const hours = await hoursFor(site, t).catch(() => null);
@@ -266,14 +266,12 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
       const points = [...soFar.map((v, i) => ({ at: i, v: Math.round(v) })), { at: now, v: value }];
       const gap = usual === null ? 0 : value - usual;
       return {
-        ...base, days: covers(t, t), value, sentence: sentence({ gap, usual, range }),
+        ...base, value, sentence: sentence({ gap, usual, range }),
         line: {
           max: now, points: points.map((p, i) => ({ ...p, say: i === points.length - 1 ? 'So far today' : p.at ? `By ${hourLabel(p.at)}` : 'At midnight' })),
           // The day so far, up to now. An hour too close to "Now" would run into it.
-          ticks: [...[0, 6, 12, 18].filter((at) => at < now * 0.82).map((at) => ({ at, text: hourLabel(at) })), { at: now, text: 'Now' }], pins: [],
+          ticks: [...[0, 6, 12, 18].filter((at) => at < now * 0.82).map((at) => ({ at, text: hourLabel(at) })), { at: now, text: 'Now' }],
         },
-        changes: usual === null ? [] : await todayReasons(site, t, value, share, gap, events),
-        around: events.filter((e) => e.date >= addDays(t, -1)).map(asPost).reverse(),
       };
     }
 
@@ -296,15 +294,12 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
     const said = sentence({ gap, usual, range, day: day === 'yesterday' ? '' : day, money: base.money, currency, plain: metric === 'spent' });
     if (day === 'yesterday') said.text = said.text ? `Yesterday, ${said.text[0].toLowerCase()}${said.text.slice(1)}` : 'Yesterday';
     return {
-      ...base, days: covers(isToday ? last : start, last), value, sentence: said,
-      line: lineOf({ shown, range, events, today: t }),
-      changes: metric === 'visits' ? await rangeReasons(site, 'source', isToday ? last : start, last, gap, events, isToday ? 7 : 0)
-        : metric === 'search' ? await rangeReasons(site, 'query', isToday ? last : start, last, gap, events, isToday ? 7 : 0) : [],
-      around: events.filter((e) => e.date >= start).map(asPost).reverse().slice(0, 8),
+      ...base, value, sentence: said,
+      line: lineOf({ shown, range, today: t }),
     };
   }
 
-  function lineOf({ shown, range, events, today: t }) {
+  function lineOf({ shown, range, today: t }) {
     if (range === '90d' || range === '1y') {
       const by = range === '90d' ? 'week' : 'month';
       const groups = bucket(shown, by);
@@ -315,7 +310,6 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
         max: list.length - 1,
         points: list.map((g, i) => ({ at: i, v: g.v, say: by === 'week' ? `Week of ${dayLabel(g.from)}` : `In ${MONTHS[Number(g.from.slice(5, 7)) - 1]}` })),
         ticks: list.map((g, i) => ({ at: i, text: by === 'month' ? MONTHS[Number(g.from.slice(5, 7)) - 1][0] : i && list[i - 1].from.slice(5, 7) !== g.from.slice(5, 7) ? MONTHS[Number(g.from.slice(5, 7)) - 1] : '' })).filter((x) => x.text),
-        pins: pins(events, (d) => list.findIndex((g) => d >= g.from && d <= g.to)),
       };
     }
     const n = shown.length;
@@ -324,43 +318,7 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
       max: n - 1,
       points: shown.map((d, i) => ({ at: i, v: d.v || 0, say: `${name(d.date)[0].toUpperCase()}${name(d.date).slice(1)}` })),
       ticks: shown.map(({ date: d }, at) => ({ at, text: n > 7 ? (at % 7 ? '' : dayLabel(d)) : weekdayName(d).slice(0, 3) })).filter((x) => x.text),
-      pins: pins(events, (d) => shown.findIndex((x) => x.date === d)),
     };
-  }
-
-  // A source that moved next to a post of yours there says so. It's a hint, not proof.
-  const withHint = (name, events) => {
-    const cause = causeFor({ kind: 'source', key: name }, events.filter((e) => e.kind === 'post'));
-    return { name, place: placeOf(name), ...(cause ? { hint: cleanTitle(cause.label) } : {}) };
-  };
-
-  async function todayReasons(site, t, value, share, gap, events) {
-    const res = await calendar.breakdown({ site, by: 'source', from: addDays(t, -LOOKBACK), to: t, daily: true, limit: 60 }).catch(() => null);
-    if (!res || !sum(res.rows.map((r) => r.days.at(-1)))) return [];
-    const near = events.filter((e) => e.date >= addDays(t, -1));
-    // The two reports can be minutes apart: sources never count past the day's own number.
-    const scale = Math.min(1, value / sum(res.rows.map((r) => r.days.at(-1))));
-    return reasons(res.rows.map((r) => {
-      const byDate = new Map(res.dates.map((d, i) => [d, r.days[i] || 0]));
-      const by = r.days.at(-1) * scale - (weekdayBaseline(byDate, t, { start: res.dates[0] }) || 0) * share;
-      return { ...withHint(r.key, by > 0 ? near : []), by };
-    }), gap);
-  }
-
-  async function rangeReasons(site, by, from, to, gap, events, back = 0) {
-    const res = await calendar.breakdown({ site, by, from, to, limit: 100, back }).catch(() => null);
-    if (!res) return [];
-    const rows = res.rows.map((r) => ({ ...(by === 'query' ? { name: r.key, place: 'search', query: true } : withHint(r.key, r.value > r.previous ? events : [])), by: r.value - r.previous }));
-    // One search day is compared with a usual one, its queries with last week: they needn't add up.
-    return back ? reasons(rows, sum(rows.map((r) => Math.round(r.by))), { keep: 5 }).filter((r) => r.place !== 'rest') : reasons(rows, gap);
-  }
-
-  const asPost = (e) => ({ title: cleanTitle(e.label), kind: e.kind, place: placeOf(e.label), date: e.date, when: whenOf(e.date), url: e.url || '' });
-  function whenOf(d) {
-    const t = today();
-    if (d === t) return 'Today';
-    if (d === addDays(t, -1)) return 'Yesterday';
-    return d > addDays(t, -7) ? weekdayName(d) : dayLabel(d);
   }
 
   /* --- who is here now --- */
@@ -368,14 +326,12 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
   async function live({ site = 'all' } = {}) {
     const list = (await sitesFor(site)).filter((s) => s.demo || s.propertyId).slice(0, 6);
     const got = (await Promise.all(list.map((s) => engines.liveDetail(s).then((d) => ({ s, d })).catch(() => null)))).filter(Boolean);
-    if (!got.length) return { value: null, points: [], facts: [], feed: [], errors: list.map((s) => s.label) };
+    if (!got.length) return { value: null, points: [], countries: [], devices: [], feed: [], errors: list.map((s) => s.label) };
     const top = (key) => {
       const by = new Map();
       for (const { d } of got) for (const r of d[key] || []) by.set(r.name, (by.get(r.name) || 0) + r.users);
-      return [...by].sort((a, b) => b[1] - a[1])[0];
+      return [...by].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, n]) => ({ name, n }));
     };
-    const country = top('countries');
-    const device = top('devices');
     const many = got.length > 1;
     const EVENT = { sign_up: 'Signed up', purchase: 'Bought something', file_download: 'Downloaded', generate_lead: 'Got in touch' };
     const feed = got.flatMap(({ s, d }) => [
@@ -386,45 +342,13 @@ export function createPhone({ calendar, history = null, engines, store, now = ()
       value: sum(got.map(({ d }) => d.now)),
       // Oldest minute first.
       points: Array.from({ length: 30 }, (_, i) => sum(got.map(({ d }) => d.perMinute?.[29 - i]))),
-      facts: [country && { n: country[1], text: country[0] }, device && { n: device[1], text: { desktop: 'On a computer', mobile: 'On a phone', tablet: 'On a tablet' }[device[0]] || device[0] }].filter(Boolean),
+      countries: top('countries'), devices: top('devices').map((x) => ({ ...x, name: { desktop: 'Computer', mobile: 'Phone', tablet: 'Tablet' }[x.name] || x.name })),
       feed,
       errors: list.filter((s) => !got.some((g) => g.s.id === s.id)).map((s) => s.label),
     };
   }
 
-  /* --- what you put out, and what happened after --- */
-
-  async function timeline({ site = 'all', metric = 'visits' } = {}) {
-    const t = today();
-    const from = addDays(t, -(LOOKBACK - 1));
-    const back = addDays(t, -89);
-    const [{ days, currency = '', since = '', signIn = false }, got] = await Promise.all([daily(site, metric, addDays(back, -LOOKBACK), t), calendar.events({ site, from: back, to: t })]);
-    const map = new Map(days.map((d) => [d.date, d.v || 0]));
-    const reported = days.findLast((d) => d.v !== null)?.date || '';
-    const list = tidyEvents([...got.events].sort((a, b) => a.date.localeCompare(b.date))).reverse();
-    // The day it went out and the day after, against the same weekdays before.
-    const posted = new Set(got.events.filter((e) => e.kind === 'post').map((e) => e.date));
-    const effect = ({ date, kind }) => {
-      const next = addDays(date, 1);
-      // A post in the same two days would take the credit, so nothing else claims it.
-      if (kind !== 'post' && (posted.has(date) || posted.has(next))) return { text: '', tone: 'plain' };
-      if (next >= t || next > reported) return { text: 'Too early', tone: 'plain' };
-      const usual = (weekdayBaseline(map, date, { start: days[0].date }) || 0) + (weekdayBaseline(map, next, { start: days[0].date }) || 0);
-      const gap = (map.get(date) || 0) + (map.get(next) || 0) - usual;
-      if (isSame(gap, usual, metric === 'spent' || metric === 'earned')) return { text: 'Same', tone: 'plain' };
-      return { text: `${gap > 0 ? '+' : '−'}${Math.round(Math.abs(gap)).toLocaleString('en-US')}`, tone: metric === 'spent' ? 'plain' : gap > 0 ? 'good' : 'bad' };
-    };
-    const shown = days.filter((d) => d.date >= from);
-    return {
-      site, metric, currency, money: metric === 'spent' || metric === 'earned', unit: UNIT[metric] || ['', ''],
-      since: since ? dayLabel(since) : '', signIn,
-      value: shown.some((d) => d.v !== null) ? Math.round(sum(shown.map((d) => d.v)) * 100) / 100 : null,
-      days: shown.map((d) => ({ date: d.date, v: d.v || 0, say: dayLabel(d.date), dots: [...new Set(list.filter((e) => e.date === d.date && e.kind !== 'deploy').map((e) => (e.kind === 'post' ? placeOf(e.label) : e.kind)))].slice(0, 2) })),
-      items: list.slice(0, 80).map((e) => ({ ...asPost(e), id: e.id, month: MONTHS[Number(e.date.slice(5, 7)) - 1], effect: effect(e) })),
-    };
-  }
-
-  return { menu, sites, number, live, timeline };
+  return { menu, sites, daily, number, live };
 }
 
 export function phoneRoutes({ phone, lens, analyst }) {
@@ -434,9 +358,9 @@ export function phoneRoutes({ phone, lens, analyst }) {
     ['GET', /^\/api\/phone\/sites$/, async () => phone.sites()],
     ['GET', /^\/api\/phone\/number$/, async ({ query }) => phone.number(ask(query, 'site', 'metric', 'range'))],
     ['GET', /^\/api\/phone\/lens$/, async ({ query }) => lens.lens(ask(query, 'site', 'metric', 'by', 'from', 'to', 'back'))],
+    ['GET', /^\/api\/phone\/row$/, async ({ query }) => lens.row(ask(query, 'site', 'by', 'key', 'to', 'days'))],
     ['GET', /^\/api\/phone\/ask$/, async ({ query }) => analyst.answer(query.get('id') || '')],
     ['POST', /^\/api\/phone\/ask$/, async ({ body }) => analyst.ask(body || {})],
     ['GET', /^\/api\/phone\/live$/, async ({ query }) => phone.live(ask(query, 'site'))],
-    ['GET', /^\/api\/phone\/timeline$/, async ({ query }) => phone.timeline(ask(query, 'site', 'metric'))],
   ];
 }

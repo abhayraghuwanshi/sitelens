@@ -70,6 +70,7 @@ import { createLinks, linkRoutes } from './links.mjs';
 import { setHomeRepo, showsOnHome } from './home-repos.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
 import { createPhoneLens } from './phone-lens.mjs';
+import { createPhoneTrend, phoneTrendRoutes } from './phone-trend.mjs';
 import { createPhoneNews, phoneNewsRoutes } from './phone-news.mjs';
 import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.mjs';
 import { createAnalyst, analystRoutes } from './claude-analyst.mjs';
@@ -241,7 +242,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const connect = createConnect({ store, env, fetchImpl, baseUrl: env.STUDIO_HOST ? `https://${env.STUDIO_HOST}` : `http://127.0.0.1:${port}` });
   const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
-  const phone = createPhone({ calendar, history, engines, store });
+  const phone = createPhone({ calendar, history, engines, store, customMetrics });
+  const trends = createPhoneTrend({ phone, calendar });
   const links = createLinks({ store, auth, cache: createCache({ db: cacheDb, name: 'links', staleFor: cacheDb ? STALE_FOR : 0 }) });
   // Host → when its newest deploy of the last two days went live.
   async function newestDeploys() {
@@ -336,6 +338,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...feedRoutes({ feed }),
     ...linkRoutes({ links }),
     ...phoneRoutes({ phone, lens: phoneLens, analyst }),
+    ...phoneTrendRoutes({ trends }),
     ...phoneNewsRoutes({ phoneNews }),
     ...storyRoutes({ story, siteOr404 }),
     ...todoRoutes({ todos }),
