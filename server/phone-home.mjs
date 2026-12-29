@@ -90,6 +90,8 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
       errors.push(`News: ${err.message}`);
       return { items: [], warnings: [], openSource: [], errors: [] };
     });
+    // Once there's something of your own, the sample site's made-up days aren't news.
+    if (!of && !sample) got.items = got.items.filter((x) => !x.product?.demo);
     const today = got.today || now().toLocaleDateString('en-CA');
 
     // GitHub, as it was last synced: who spoke last on each question, and the last 7 days' stars.

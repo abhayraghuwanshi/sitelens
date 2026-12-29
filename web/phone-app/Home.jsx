@@ -10,7 +10,7 @@ import { dayName, iso, isYesterday, shift } from './trends.js';
 import { say } from './words.js';
 
 // `of`: one product by its key, '' for all of them.
-export function Home({ of, sites, look, open, show, ask, fresh }) {
+export function Home({ of, sites, look, open, show, ask, fresh, add }) {
   const got = useData(homePath(of));
   useEffect(() => { if (fresh) got.retry(); }, [fresh]);
   // One product's day never stands under another one's name.
@@ -27,6 +27,8 @@ export function Home({ of, sites, look, open, show, ask, fresh }) {
         </header>
       )}
       <Top key={`top ${of}`} top={data?.top} date={of ? '' : date} go={go} />
+      {/* Only the sample site so far. */}
+      {add && data?.products.every((p) => p.key === 'site:demo') && <button type="button" class="main h-add" onClick={add}>Add your own app</button>}
       {data ? <Day key={of} {...{ data, of, name, go, ask }} /> : got.error ? <div class="quiet"><p>Couldn’t load what’s new.</p><button type="button" class="more" onClick={got.retry}>Try again</button></div>
         : <div class="wait-short" role="status" aria-label="Loading" />}
     </main>

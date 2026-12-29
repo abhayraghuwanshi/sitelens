@@ -35,6 +35,8 @@ export const warm = (path) => { if (!known(path) || (keeps(path) && age(path) >=
 
 // For something about to be edited: the next screen waits for the answer of now.
 export const forget = (path) => { recent.delete(path); drop(path); };
+// After an app is added or removed, every number and list may be another one.
+export const forgetNumbers = () => { for (const path of [...recent.keys()]) if (path.startsWith('/phone')) forget(path); };
 
 // The server didn't answer, or can't just now: what's saved still stands. Anything else it says
 // (a site that's gone, say) is about the numbers themselves.

@@ -90,3 +90,4 @@
 .h-end .ask { height: 44px; padding: 0 18px 0 14px; border-radius: 22px; background: var(--chip); font-size: 16px; }
 .h-earlier > .more { padding: 0 20px; }
 .h-past .h-small { font-size: 20px; line-height: 26px; }
+.h-add { flex: none; align-self: flex-start; height: 44px; margin: 0 20px 24px; padding: 0 20px; border-radius: 22px; font-size: 15px; }

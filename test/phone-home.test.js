@@ -229,6 +229,14 @@ test('a quiet day and an empty account still answer', async () => {
   assert.deepEqual([none.top, titles(none), none.products, none.errors], [null, ['Nothing here yet'], [], []]);
 });
 
+test('the sample site’s days leave Home once something is yours', async () => {
+  const sample = { id: 'demo', label: 'Demo site', demo: true };
+  const item = { ...result(desk, Y, 'Sign-ups', 3), product: { key: 'site:demo', label: 'Demo site', site: 'demo', demo: true } };
+  const with_ = (list) => createPhoneHome({ feed: { get: async () => ({ today: T, items: [item], errors: [] }) }, calendar: { metrics: async () => ({ days: [], errors: [] }) }, store: { sites: async () => [sample] }, products: { list: async () => list } }).home();
+  assert.match(titles(await with_([])).join(), /signed up/);
+  assert.deepEqual(titles(await with_([{ id: 'tabs', label: 'Tabs', siteId: '', extensionIds: ['ios-12345'] }])), ['Nothing here yet']);
+});
+
 test('one failing source is named and leaves the rest standing', async () => {
   const fail = (name) => async () => { throw new Error(`${name} broke`); };
   const got = await make({ items: [result(desk, Y, 'Sign-ups', 3)], uptime: fail('checks'), products: { list: fail('list') }, history: { status: () => { throw new Error('history broke'); } } }).home();

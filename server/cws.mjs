@@ -22,7 +22,7 @@ const ID_RE = /^[a-p]{32}$/;
 // Every ID an extension can have here, for routes and product links.
 export const EXTENSION_ID_RE = /^(?:[a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})$/;
 const LISTING = (id) => `https://chromewebstore.google.com/detail/${id}?hl=en`;
-const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
+export const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
 
 export const STORES = {
   chrome: { label: 'Chrome Web Store', url: (id) => `https://chromewebstore.google.com/detail/${id}` },

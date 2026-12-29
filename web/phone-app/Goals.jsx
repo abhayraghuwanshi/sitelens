@@ -49,7 +49,7 @@ function Sample({ goals }) {
   return (
     <>
       <ul>{goals.map((g) => <li key={g.source + g.match}><span class="grow"><span class="one">{g.label}</span><small class="one">{says(g)}</small></span></li>)}</ul>
-      <p class="note">This is the sample site, so its goals can’t be changed. Add your own site on the web to set goals for it.</p>
+      <p class="note">This is the sample site, so its goals can’t be changed. Add your own app in Settings to set goals for it.</p>
     </>
   );
 }
@@ -85,7 +85,7 @@ function Edit({ site, file, store, repos, done }) {
             {sent.data && !more.length && <p class="note">Nothing else is tracked on this site yet. You can count visits to a page.</p>}
             <ul>{(all ? more : more.slice(0, FEW)).map((g) => <li key={g.source + g.match}><span class="grow"><span class="one">{g.label}</span><small class="one">{g.source === 'event' ? `${g.people.toLocaleString('en-US')} ${g.people === 1 ? 'person' : 'people'} in 28 days` : says(g)}</small></span><button type="button" class="round" aria-label={`Add ${g.label}`} onClick={() => put(g)}><Glyph d={ICON.plus} size={18} /></button></li>)}</ul>
             {!all && more.length > FEW && <button type="button" class="more" onClick={() => setAll(true)}>Show {more.length - FEW} more</button>}
-            {!store.length && <p class="note">Have an app or extension? Link it to this site on the web and its downloads can be a goal here.</p>}
+            {!store.length && <p class="note">Have an app or extension? Add its store page to this site in Settings and its downloads can be a goal here.</p>}
             <form class="page-goal" onSubmit={(e) => { e.preventDefault(); if (path) { put({ source: 'page', match: path, label: `Visited ${path}`.slice(0, 60) }); setPage(''); } }}>
               <input type="text" inputmode="url" autocapitalize="off" autocomplete="off" aria-label="A page to count visits to" placeholder="Or a page, like /pricing" value={page} onInput={(e) => setPage(e.currentTarget.value)} maxLength={200} />
               <button type="submit" class="round" aria-label="Add this page" disabled={!path}><Glyph d={ICON.plus} size={20} /></button>

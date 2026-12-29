@@ -115,9 +115,6 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .thing-to { flex: none; display: flex; flex-wrap: wrap; gap: 10px; }
 .thing-to .wide { flex: 1 1 40%; width: auto; margin: 0; }
 .thing-to .main { flex-basis: 100%; background: var(--ink); color: var(--on-ink); }
-.settings h1 { margin-top: 10px; font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -.02em; }
-.settings h2:not(:first-child) { margin-top: 32px; }
-.settings .note { margin-top: 4px; font-size: 15px; line-height: 21px; }
 /* Goals: the sheet where a site's results are picked. */
 .goal-sites button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 500; text-align: left; }
 .goal-sites small { font-size: 15px; color: var(--soft); white-space: nowrap; }

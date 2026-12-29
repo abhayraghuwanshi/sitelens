@@ -2,21 +2,19 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../src/api.js';
 import { Ask } from './Ask.jsx';
 import { Bar, Panel } from './Bar.jsx';
-import { signOut, useData, useOld, warm } from './data.js';
+import { forgetNumbers, useData, useOld, warm } from './data.js';
 import { Goals } from './Goals.jsx';
 import { homePath } from './home.js';
 import { Home } from './Home.jsx';
 import { Slide, useLeaving } from './motion.jsx';
 import { LimitSheet } from './LimitSheet.jsx';
 import { LinkSheet } from './LinkSheet.jsx';
-import { DESK, Empty, HOSTED, Trouble } from './states.jsx';
+import { Settings } from './Settings.jsx';
+import { CAN_SET, DESK, Empty, Trouble } from './states.jsx';
 import { useSkin } from './skin.js';
 import { trendPath, Trends } from './Trends.jsx';
 import { RANGES } from './trends.js';
 import { since } from './words.js';
-
-// `npm run phone` over Wi-Fi only lets a phone look and add to the timeline (server/phone-door.mjs).
-const CAN_SET = HOSTED || ['127.0.0.1', 'localhost'].includes(location.hostname);
 
 // The last view, so the app opens where you left it. Private windows may refuse storage.
 const kept = () => { try { return JSON.parse(localStorage.getItem('kauzl-phone')) || {}; } catch { return {}; } };
@@ -70,17 +68,20 @@ export function Phone() {
   // A product on Home is the site you're looking at, on Trends too. One without a website, or a
   // repo, is only on Home (`of`).
   const look = (key) => { scrollTo(0, 0); set(key.startsWith('site:') ? { site: key.slice(5), of: '', from: '' } : { site: 'all', of: key, from: '' }); };
-  const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, look: '', ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
+  const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, look: '', first: '', ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
   const pick = (id) => { scrollTo(0, 0); set({ metric: id }); setPanel(false); };
   const site = sites.find((s) => s.id === view.site);
+  // Added, connected or removed something: the numbers are asked for again. What's gone isn't looked at any more.
+  const changed = (gone) => { forgetNumbers(); setFresh((n) => n + 1); if (gone && gone === of) set({ site: 'all', of: '', from: '' }); else menu.retry(); };
+  const start = () => { scrollTo(0, 0); set({ tab: 'settings', first: 'add' }); };
   const leave = (then) => () => { setPanel(false); then(); };
 
   return (
     <div class="phone">
-      {view.tab === 'settings' ? <Settings />
+      {view.tab === 'settings' ? <Settings key={view.first || ''} canSet={CAN_SET} first={view.first} goals={setGoaling} changed={changed} />
         : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
-        : view.tab === 'home' && sites.length ? <Home of={of} sites={sites} look={look} open={open} show={show} ask={setAsking} fresh={fresh} />
-          : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
+        : view.tab === 'home' && sites.length ? <Home of={of} sites={sites} look={look} open={open} show={show} ask={setAsking} fresh={fresh} add={CAN_SET && sites.every((s) => s.id === 'demo') ? start : null} />
+          : !numbers.length ? (menu.data && !menu.waiting ? <Empty add={CAN_SET ? start : null} /> : <div class="wait" role="status" aria-label="Loading" />)
             : <Trends site={view.site} siteName={site?.name || 'All your sites'} sites={sites} metric={metric} range={range} numbers={numbers} first={view.look} pick={pick} go={(id) => { scrollTo(0, 0); set({ site: id, metric: 'visits', of: '', from: '' }); }} ask={setAsking} show={show} />}
       {panel && <button type="button" class="scrim" aria-label="Close" onClick={() => setPanel(false)} />}
       {panelIs && (
@@ -142,34 +143,3 @@ function Add({ is, sites, site, close, done }) {
     </div>
   );
 }
-
-// Always reachable, even when the numbers aren't: it's where you sign out.
-function Settings() {
-  return (
-    <main class="home settings">
-      <h1>Settings</h1>
-      <section class="sheet">
-        <h2>Account</h2>
-        {HOSTED ? <Account /> : <p class="note">This is Kauzl on your own computer, so there’s no account to sign out of.</p>}
-        <h2>Sites and Google</h2>
-        {/* target=_blank leaves the iPhone app for the browser, which has its own sign-in. */}
-        {HOSTED ? <><p class="note">Add a site or connect Google on the web. You may need to sign in there once.</p><a class="wide" href="/#/account?tab=sites" target="_blank" rel="noopener">Open kauzl.com</a></>
-          : <p class="note">To add a site or connect Google, open {DESK} on your computer.</p>}
-      </section>
-    </main>
-  );
-}
-function Account() {
-  const { data, error, retry } = useData('/me');
-  if (error) return <><p class="note bad">Couldn’t load your account.</p><button type="button" class="wide" onClick={retry}>Try again</button></>;
-  if (!data) return <p class="note" role="status">Loading</p>;
-  // Using Kauzl in this browser without an account: signing out there would delete its data.
-  if (!data.email) return <><p class="note">You’re using Kauzl in this browser without an account.</p><a class="wide" href="/login">Sign in</a></>;
-  return <><p class="note">Signed in as</p><p class="who">{data.email}</p><p class="note">Your last numbers are kept on this phone so the app opens with them. Signing out removes them.</p><SignOut /></>;
-}
-
-function SignOut() {
-  const go = async (e) => { e.preventDefault(); const form = e.currentTarget; await signOut(); form.submit(); };
-  return <form method="post" action="/logout" onSubmit={go}><button type="submit" class="wide bad">Sign out</button></form>;
-}
-
