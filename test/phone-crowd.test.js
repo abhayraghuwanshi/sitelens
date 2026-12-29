@@ -6,6 +6,7 @@ import { LAYERS, layout } from '../web/phone-app/crowd.js';
 const WIDTHS = [260, 320, 362, 400];
 const people = (n, more = {}) => ({ kind: 'people', n, fresh: 0, pose: '', each: 1, ...more });
 const one = (name, more = {}) => ({ kind: 'thing', thing: name, n: 1, fill: 0.5, dark: false, ...more });
+const BODY = 8; // paths in one person, so also in their shadow
 const subpaths = (d) => d.match(/M[^M]*/g) || [];
 const count = (d) => subpaths(d).length;
 
@@ -41,10 +42,11 @@ const inside = ([x, y], shape) => {
   return odd;
 };
 
-// Each figure of a picture again, as its outlines: shadow, legs, coat (and star), head.
+// Each figure of a picture again, as its outlines: legs, coat (and star), head. Shadows lie on the
+// ground, so one may fall behind the next person's feet.
 function figures(art, width) {
   const { layers, n } = layout(art, width);
-  const parts = [layers.shadow, layers.legs, layers.fresh + layers.coat, layers.head].map(subpaths);
+  const parts = [layers.legs, layers.fresh + layers.coat, layers.head].map(subpaths);
   return Array.from({ length: n }, (_, i) => parts.flatMap((all) => all.slice((i * all.length) / n, ((i + 1) * all.length) / n)).map(outline));
 }
 
@@ -62,7 +64,7 @@ test('exactly as many people as counted, and exactly the new ones in yellow', ()
     for (const fresh of [0, 1, Math.floor(n / 2), n]) {
       for (const width of WIDTHS) {
         const { layers } = layout(people(n, { fresh }), width);
-        assert.equal(count(layers.shadow), n);
+        assert.equal(count(layers.shadow), n * BODY);
         assert.equal(count(layers.head), n);
         assert.deepEqual([count(layers.fresh), count(layers.coat)], [Math.min(fresh, n) * 3, (n - Math.min(fresh, n)) * 3]);
       }
@@ -133,5 +135,5 @@ test('what can’t be drawn honestly is not drawn', () => {
   const odd = layout(people('8', { fresh: 99, pose: 'dance' }), 362);
   assert.deepEqual([count(odd.layers.head), count(odd.layers.fresh), odd.layers.coat], [8, 24, '']);
   assert.equal(count(layout(people(3, { fresh: -2 }), 362).layers.head), 3);
-  assert.equal(count(layout(people(240), 260).layers.shadow), 240);
+  assert.equal(count(layout(people(240), 260).layers.head), 240);
 });

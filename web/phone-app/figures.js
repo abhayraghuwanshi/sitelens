@@ -1,32 +1,40 @@
-// The drawings on Home: people standing in front of you, and a few things. A person is one path a
+// The drawings on Home: people standing in front of you, and a few things, each with a long shadow
+// on the ground. By day and by night they are the same; only the light changes (crowd.css). One path a
 // layer. Pure: numbers in, path strings out, plus the box everything fits in: [left, top, right, bottom].
 //
 // Shapes are written in (u, v), in units of the figure's size: u is how far up from the ground,
 // v how far to the right.
 
 const UP = -Math.PI / 2;
+// Where the shadow of something one size high falls: the sun is low, in front and to the left.
+// A big crowd gets shorter ones, so it stays easy to count.
+export const LONG = [.66, -.36];
+export const SHORT = [.4, -.22];
 
 const f = (n) => +n.toFixed(1);
 const flip = (shape) => shape.map(([u, v]) => [u, -v]);
 
-// Turns (u, v) into the page's points and remembers how far it has been.
-function pen({ x = 0, y = 0, s = 1 }, box, turn = UP) {
-  const c = Math.cos(turn);
-  const d = Math.sin(turn);
+// Turns (u, v) into the page's points and remembers how far it has been. `turn` is the way u goes, or
+// for a shadow `cast` says how far it falls to the right and back.
+function pen({ x = 0, y = 0, s = 1 }, box, { turn = UP, cast = null } = {}) {
+  const [c, d] = cast || [Math.cos(turn), Math.sin(turn)];
+  const [e, g] = cast ? [1, 0] : [-d, c];
   const at = ([u, v]) => {
-    const p = [x + (c * u - d * v) * s, y + (d * u + c * v) * s];
+    const p = [x + (c * u + e * v) * s, y + (d * u + g * v) * s];
     box[0] = Math.min(box[0], p[0]); box[1] = Math.min(box[1], p[1]);
     box[2] = Math.max(box[2], p[0]); box[3] = Math.max(box[3], p[1]);
     return p.map(f);
   };
   const oval = (u, v, ru, rv, way = 1) => {
+    // Slanted, an oval is no longer one that SVG can draw by itself.
+    if (cast) return soft(Array.from({ length: 12 }, (_, i) => [u + Math.cos((i * Math.PI) / 6) * ru * 1.035, v + Math.sin((i * Math.PI) / 6) * rv * 1.035]), !way);
     rect(u - ru, u + ru, v - rv, v + rv).forEach(at);
     const arc = `A${f(ru * s)} ${f(rv * s)} ${f((turn * 180) / Math.PI)} 1 ${way} `;
     return `M${at([u - ru, v])}${arc}${at([u + ru, v])}${arc}${at([u - ru, v])}Z`;
   };
   const shape = (points) => `M${points.map(at).join('L')}Z`;
-  const soft = (points) => {
-    const p = points.map(at);
+  const soft = (points, isHole = false) => {
+    const p = (area(points) > 0 !== isHole ? points : [...points].reverse()).map(at);
     const mid = (a, b) => [f((a[0] + b[0]) / 2), f((a[1] + b[1]) / 2)];
     return `M${mid(p.at(-1), p[0])}${p.map((q, i) => `Q${q} ${mid(q, p[(i + 1) % p.length])}`).join('')}Z`;
   };
@@ -57,25 +65,29 @@ const STAR = Array.from({ length: 10 }, (_, i) => {
 export const POSES = ['', 'up', 'both', 'star'];
 
 // `sway`, -1 to 1, makes each a little different: how tall, how the arms hang, how the feet stand.
-export function person({ x, y, s: size, sway = 0, pose = '' }) {
+export function person({ x, y, s: size, sway = 0, pose = '', cast = LONG }) {
   const s = size * (1 + sway * .04);
   const box = nowhere();
-  const { oval, soft, fill } = pen({ x, y, s }, box);
-  // From the shoulder to the hand; `side` 1 is on the right.
-  const arm = (side, raised) => {
-    const [u, v] = raised ? [3.62, .92 + sway * .05] : [1.56, .59 + sway * .07 * side];
-    const [du, dv] = [(u - SHOULDER[0]) / 2, (v - SHOULDER[1]) / 2];
-    const at = { x: x + side * (SHOULDER[1] + dv) * s, y: y - (SHOULDER[0] + du) * s, s };
-    return pen(at, box, Math.atan2(-du, dv * side)).oval(0, 0, Math.hypot(du, dv) + .1, .13);
+  // The same body twice: lying down as a shadow, and standing.
+  const body = (options) => {
+    const { oval, soft, fill } = pen({ x, y, s }, box, options);
+    // From the shoulder to the hand; `side` 1 is on the right.
+    const arm = (side, raised) => {
+      const [u, v] = raised ? [3.62, .92 + sway * .05] : [1.56, .59 + sway * .07 * side];
+      const [a, b] = SHOULDER;
+      const long = Math.hypot(u - a, v - b);
+      const [du, dv] = [(u - a) / long, (v - b) / long];
+      return soft([[-.1, 0], [0, .15], [long / 2, .16], [long, .13], [long + .12, 0], [long, -.13], [long / 2, -.16], [0, -.15]].map(([m, n]) => [a + du * m - dv * n, side * (b + dv * m + du * n)]));
+    };
+    const leg = LEG.map(([u, v]) => [u, u < 1 ? v + .03 + sway * .04 : v]);
+    const foot = .3 + sway * .04;
+    return {
+      legs: fill(leg) + fill(flip(leg)) + oval(.09, foot, .1, .19) + oval(.09, -foot, .1, .19),
+      coat: soft(COAT) + arm(1, pose !== '') + arm(-1, pose === 'both') + (pose === 'star' ? fill(STAR) : ''),
+      head: oval(3.2, sway * .03, .37, .33),
+    };
   };
-  const leg = LEG.map(([u, v]) => [u, u < 1 ? v + .03 + sway * .04 : v]);
-  return {
-    box,
-    shadow: oval(0, 0, .13, .74),
-    legs: fill(leg) + fill(flip(leg)) + oval(.09, .3 + sway * .04, .1, .19) + oval(.09, -.3 - sway * .04, .1, .19),
-    coat: soft(COAT) + arm(1, pose !== '') + arm(-1, pose === 'both') + (pose === 'star' ? fill(STAR) : ''),
-    head: oval(3.2, sway * .03, .37, .33),
-  };
+  return { box, shadow: Object.values(body({ cast })).join(''), ...body() };
 }
 
 // ---------- things ----------
@@ -137,5 +149,8 @@ export const THINGS = Object.keys(DRAW);
 // `fill` is how full a jar is, 0 to 1. `dark`: no light in the house, a database that is off, a coin that is extra.
 export function thing({ thing: name, x, y, s, fill = 0, dark = false }) {
   const box = nowhere();
-  return { box, ...DRAW[name](pen({ x, y, s }, box), { s, dark, fill: Math.min(1, Math.max(0, fill || 0)) }) };
+  const draw = (options) => DRAW[name](pen({ x, y, s }, box, options), { s, dark, fill: Math.min(1, Math.max(0, fill || 0)) });
+  // Light falls through its windows, and an extra coin has the same shadow as any other.
+  const { thing: shape, head } = draw({ cast: LONG });
+  return { box, shadow: shape || head, ...draw() };
 }

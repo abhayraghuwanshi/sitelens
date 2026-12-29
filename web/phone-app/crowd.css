@@ -1,8 +1,6 @@
-/* The people on a card. The page's own tokens (--crowd-*) win; these stand in when there are none. */
-.crowd { --shadow: var(--crowd-shadow, #dde1e8); --legs: var(--crowd-legs, #4a5370); --coat: var(--crowd-coat, #14161f); --head: var(--crowd-head, #8f99ae); --new: var(--crowd-new, #ffcf33); --thing: var(--crowd-thing, #b9c1cf); }
-@media (prefers-color-scheme: dark) {
-  .crowd { --shadow: var(--crowd-shadow, #10121a); --legs: var(--crowd-legs, #59648a); --coat: var(--crowd-coat, #98a3c7); --head: var(--crowd-head, #e9ecf5); --thing: var(--crowd-thing, #7681a5); }
-}
+/* The people on a card: the same by day and by night, in another light. The page's own tokens (--crowd-*) win; these stand in when there are none. */
+.crowd { --shadow: var(--crowd-shadow, #dde2ea); --legs: var(--crowd-legs, #4a5370); --coat: var(--crowd-coat, #14161f); --head: var(--crowd-head, #8f99ae); --new: var(--crowd-new, #ffcf33); --thing: var(--crowd-thing, #aab4c5); }
+[data-look=dark] .crowd { --shadow: var(--crowd-shadow, #0e1016); --legs: var(--crowd-legs, #59648a); --coat: var(--crowd-coat, #98a3c7); --head: var(--crowd-head, #e9ecf5); --thing: var(--crowd-thing, #7681a5); }
 .crowd svg { display: block; max-width: 100%; opacity: 0; }
 /* Somebody alone stands at the right, as wide as they are drawn. */
 .crowd-one { width: fit-content; margin-left: auto; }

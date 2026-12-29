@@ -5,6 +5,7 @@ import { useData } from './data.js';
 import { homePath } from './home.js';
 import { Glyph, ICON, Owl } from './looks.jsx';
 import { Slide, still } from './motion.jsx';
+import { choose, useSkin } from './skin.js';
 import { iconOf, RANGES, tabName } from './trends.js';
 
 export function Bar({ tab, go, numbers, metric, pick, name, panel, toggle }) {
@@ -46,6 +47,7 @@ export function Panel({ is, home, of, site, sites, look, range, setSite, setRang
   const products = useData(home ? homePath(of) : '').data?.products || sites.map((s) => ({ key: `site:${s.id}`, name: s.name }));
   const all = home ? [{ id: '', name: 'All products' }, ...products.map((p) => ({ id: p.key, name: p.name }))] : [{ id: 'all', name: 'All sites' }, ...sites];
   const on = home ? of : site;
+  const skin = useSkin();
   return (
     <div class={`panel panel-${is}`} role="group" aria-label={home ? 'Products and settings' : 'Sites, dates and settings'}>
       <div class="strip">
@@ -57,8 +59,9 @@ export function Panel({ is, home, of, site, sites, look, range, setSite, setRang
         {add && <Item icon="plus" text="Add something you did" onClick={add} wide />}
         <Item icon="settings" text="Settings" onClick={settings} />
         {goals && <Item icon="goal" text="Goals" onClick={goals} />}
+        <Item icon={skin === 'dark' ? 'sun' : 'moon'} text={skin === 'dark' ? 'Light' : 'Dark'} label={`Change to ${skin === 'dark' ? 'light' : 'dark'}`} onClick={() => choose(skin === 'dark' ? 'light' : 'dark')} />
       </div>
     </div>
   );
 }
-const Item = ({ icon, text, onClick, wide }) => <button type="button" class={wide ? 'to-settings to-add' : 'to-settings'} onClick={onClick}><Glyph d={ICON[icon]} size={22} width={1.6} />{text}</button>;
+const Item = ({ icon, text, label, onClick, wide }) => <button type="button" aria-label={label} class={wide ? 'to-settings to-add' : 'to-settings'} onClick={onClick}><Glyph d={ICON[icon]} size={22} width={1.6} />{text}</button>;

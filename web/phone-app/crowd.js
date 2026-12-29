@@ -1,12 +1,13 @@
 // Where everybody stands. The same picture for the same numbers, every time: nothing here is random.
 // One figure is one counted person, so exactly `n` are drawn, nobody through anybody else, none cut off.
-import { POSES, THINGS, person, thing } from './figures.js';
+import { LONG, POSES, SHORT, THINGS, person, thing } from './figures.js';
 
 export const LAYERS = ['shadow', 'legs', 'coat', 'fresh', 'thing', 'head', 'dark'];
 const ROWS_UP_TO = 12; // more than this is a crowd
 const MOST = 240; // past this nobody can count them, so nothing is drawn rather than fewer
 const ONE = { size: 32, height: 118 }; // somebody alone, no larger or taller than this
-const LOOSE = 1.95; // room for each in a row, in sizes
+// Room for somebody in a row, in sizes. Their shadow falls behind the next one's feet.
+const ROOM = { '': 1.5, up: 1.75, both: 2.15, star: 1.85 };
 const LEAN = 1 / 3; // how far every second row steps in, in places
 
 // Even numbers from a seed (mulberry32).
@@ -47,17 +48,17 @@ const apart = (a, b, wide, tall) => Math.abs(b.x - a.x) >= wide || Math.abs(b.y 
 const split = (n, rows) => Array.from({ length: rows }, (_, i) => Math.floor(n / rows) + (i < n % rows ? 1 : 0));
 
 // How many rows, how large, and how far apart in each.
-function plan({ n, thing: what }, width, [left, , right]) {
+function plan({ n, pose, thing: what }, width, [left, , right]) {
   const across = left + right;
   if (!what && n <= ROWS_UP_TO) {
     const rows = n > 8 ? 2 : 1;
     const steps = Math.ceil(n / rows) - 1 + (rows > 1 ? LEAN : 0);
-    const room = Math.max(LOOSE, across + .15);
-    return { rows: split(n, rows), lean: LEAN, s: Math.min(27 - n * .7, width / (across + room * steps)), widest: Math.max(2.5, across + .3) };
+    const room = Math.max(1.95, ROOM[pose] + .1);
+    return { rows: split(n, rows), lean: LEAN, s: Math.min(27 - n * .7, width / (across + room * steps)), widest: 2.6 };
   }
   // On a narrow phone they are a little smaller, so the crowd doesn't grow twice as tall.
   const s = what ? Math.min(Math.max(14, 26 - n / 1.4), width / across) : Math.max(10, 20 - n / 6) * Math.min(1, Math.sqrt(width / 362));
-  const room = across + (what ? .35 : .2);
+  const room = what ? across + .35 : ROOM[pose] + .15;
   const most = Math.max(1, Math.floor((width / s - across) / room + .5));
   return { rows: split(n, Math.ceil(n / most)), lean: .5, s, widest: what ? room * 1.4 : 3, filled: !what };
 }
@@ -74,13 +75,13 @@ function places({ rows, lean, s, widest, filled }, width, [left, up, right, down
 }
 
 // Then each takes a step or two away, but only to where nobody is and nothing is cut off.
-function loosen(spots, s, [left, up, right, down], width, height, roll) {
+function loosen(spots, s, wide, [left, up, right, down], width, height, roll) {
   const far = .3 * s;
   for (const me of spots) {
     for (let tries = 0; tries < 10; tries++) {
       const to = { x: me.x + (roll() - .5) * far, y: me.y + (roll() - .5) * far };
       const inside = to.x >= left * s && to.x <= width - right * s && to.y >= up * s && to.y <= height - down * s;
-      if (!inside || spots.some((q) => q !== me && !apart(to, q, (left + right + .06) * s, (up + down + .06) * s))) continue;
+      if (!inside || spots.some((q) => q !== me && !apart(to, q, wide * s, (up + down + .06) * s))) continue;
       Object.assign(me, to);
       break;
     }
@@ -107,7 +108,7 @@ function alone(draw, art, width) {
 export function layout(given, width) {
   const art = read(given);
   if (!art || !(width > 0)) return null;
-  const draw = (at) => (art.thing ? thing({ ...at, ...art }) : person({ ...at, pose: art.pose }));
+  const draw = (at) => (art.thing ? thing({ ...at, ...art }) : person({ ...at, pose: art.pose, cast: art.n > ROWS_UP_TO ? SHORT : LONG }));
   if (art.n === 1) return alone(draw, art, width);
   const far = reach(draw, art.thing ? [0] : [-1, 0, 1]);
   const how = plan(art, width, far);
@@ -115,7 +116,7 @@ export function layout(given, width) {
   const spots = places(how, width, far);
   const height = Math.ceil(spots.at(-1).y + far[3] * s);
   const roll = dice(art.n * 7 + POSES.indexOf(art.pose));
-  if (!art.thing) loosen(spots, s, far, width, height, roll);
+  if (!art.thing) loosen(spots, s, ROOM[art.pose], far, width, height, roll);
   const figures = spots.map((at) => draw({ ...at, s, sway: roll() * 2 - 1 }));
   return { one: false, n: figures.length, width, height, layers: paint(figures, art.fresh) };
 }
