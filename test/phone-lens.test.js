@@ -47,7 +47,7 @@ test('the same path on two sites stays two pages; one site failing is said', asy
 
 test('visits by page and device; anything else is refused', async () => {
   const w = world(() => []);
-  assert.deepEqual((await w.lens({ metric: 'visits', by: 'page', ...DAYS })).rows, [{ n: 9, name: 'Press leaves', hint: 'Site A, /blog/press-leaves' }, { n: 4, name: 'Home page', hint: 'Site B, /' }]);
+  assert.deepEqual((await w.lens({ metric: 'visits', by: 'page', ...DAYS })).rows, [{ n: 9, key: '/blog/press-leaves', site: 'a', name: 'Press leaves', hint: 'Site A, /blog/press-leaves' }, { n: 4, key: '/', site: 'b', name: 'Home page', hint: 'Site B, /' }]);
   assert.deepEqual((await w.lens({ metric: 'visits', by: 'device', ...DAYS })).rows.map((r) => r.name), ['Phone', 'Computer']);
   await assert.rejects(w.lens({ metric: 'visits', by: 'query', ...DAYS }), /Unknown view/);
   await assert.rejects(w.lens({ metric: 'search', by: 'page', from: 'x', to: 'y' }), /from and to/);

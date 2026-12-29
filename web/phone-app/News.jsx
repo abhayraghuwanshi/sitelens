@@ -6,8 +6,7 @@ import { useData } from './data.js';
 import { LimitCard, NumberCard, PictureCard } from '../src/components/PostCards.jsx';
 import { SiteIcon } from '../src/components/SiteIcon.jsx';
 import { Badge, Glyph, ICON } from './looks.jsx';
-import { Rows } from './motion.jsx';
-import { Names } from './Phone.jsx';
+import { Rows, Slide } from './motion.jsx';
 import { usePager } from './pager.js';
 import { say } from './words.js';
 
@@ -80,6 +79,20 @@ export function News({ of, sites, look, open, show, add, ask, fresh }) {
         <div class="page" ref={page}><div class="fill" key={`${of}${turn}`}>{body()}</div></div>
       </section>
     </main>
+  );
+}
+
+function Names({ numbers, metric, pick, label }) {
+  const row = useRef(null);
+  useEffect(() => {
+    const b = row.current?.querySelector('[aria-pressed=true]');
+    if (b) row.current.scrollTo({ left: b.offsetLeft - 90, behavior: 'smooth' });
+  }, [metric, numbers.length]);
+  return (
+    <div class="names" ref={row} role="group" aria-label={label}>
+      <Slide on={`${metric}${numbers.length}`} />
+      {numbers.map((n) => <button type="button" key={n.id} aria-pressed={n.id === metric} onClick={() => pick(n.id)}>{n.name}</button>)}
+    </div>
   );
 }
 

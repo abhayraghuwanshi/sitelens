@@ -8,6 +8,7 @@ class KauzlViewController: CAPBridgeViewController {
     // The launch screen stays on top until the first page has drawn the same owl,
     // so there is no empty moment in between.
     private var cover: UIView?
+    private var tint: NSKeyValueObservation?
 
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(KauzlPlugin())
@@ -15,6 +16,12 @@ class KauzlViewController: CAPBridgeViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // iPhone fades this colour in behind the clock, so it follows the page's own (theme-color).
+        tint = webView?.observe(\.themeColor) { web, _ in
+            guard let color = web.themeColor else { return }
+            web.backgroundColor = color
+            web.scrollView.backgroundColor = color
+        }
         guard let launch = UIStoryboard(name: "LaunchScreen", bundle: nil).instantiateInitialViewController()?.view else { return }
         launch.frame = view.bounds
         launch.autoresizingMask = [.flexibleWidth, .flexibleHeight]

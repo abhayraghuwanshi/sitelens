@@ -1,9 +1,8 @@
 import { DayLine } from '../src/components/PostCards.jsx';
 import { Badge, Glyph, ICON } from './looks.jsx';
 import { useData } from './data.js';
-import { lastOn } from './Look.jsx';
 import { Rows } from './motion.jsx';
-import { say } from './words.js';
+import { lastOn, say } from './words.js';
 
 // One UTM link: how many it brought, on which days, and from where.
 export function LinkSheet({ is, link, graph, close }) {

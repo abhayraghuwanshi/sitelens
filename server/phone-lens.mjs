@@ -2,6 +2,7 @@
 // another way (where from, which page, which country…).
 //
 //   GET /api/phone/lens?site=&metric=visits|search&by=&from=&to=&back=
+//   GET /api/phone/row?site=&by=&key=&days=&to=   one row of a list, day by day, on each site
 //
 // Visits come from the Calendar's stored breakdowns. Searches are asked of
 // Search Console for the whole span at once: that is the only way to get the
@@ -19,6 +20,7 @@ import { runReport } from './ga-limit.mjs';
 import { sourceFamily } from './journey.mjs';
 import { createLinks, LINKS_BACK } from './links.mjs';
 import { placeOf } from './phone.mjs';
+import { usualOf } from './phone-trend.mjs';
 import { ValidationError } from './store.mjs';
 
 export const VISIT_LENSES = ['source', 'page', 'country', 'device', 'browser', 'link'];
@@ -148,20 +150,33 @@ export function createPhoneLens({ calendar, store, auth, report = runReport, sea
     return { rows, errors };
   }
 
+  // One day's rows, each with what it usually brings on that weekday: its share of the
+  // 4 weeks before, of a usual day. Too new to say, and there is no usual.
+  async function oneDay(site, by, date) {
+    const res = await calendar.breakdown({ site, by, from: addDays(date, -28), to: date, daily: true, limit: 200 });
+    const all = (list) => list.reduce((a, b) => a + (b || 0), 0);
+    const usual = usualOf(res.dates.map((d, i) => ({ date: d, v: all(res.rows.map((r) => r.days[i])) })))(date);
+    const before = all(res.rows.map((r) => all(r.days.slice(0, -1))));
+    const rows = res.rows.map((r) => ({ key: r.key, value: r.days.at(-1), ...(usual && before ? { usual: Math.round((all(r.days.slice(0, -1)) / before) * usual) } : {}) }));
+    return { ...res, rows: rows.sort((a, b) => b.value - a.value).slice(0, KEEP) };
+  }
+
   async function byVisit(site, by, from, to, back) {
-    const res = await calendar.breakdown({ site, by, from, to, back, limit: KEEP });
+    const res = from === to ? await oneDay(site, by, to) : await calendar.breakdown({ site, by, from, to, back, limit: KEEP });
     const list = await sitesFor(site);
     const many = list.length > 1;
     if (!res.rows.length && res.errors?.length) throw new Error(res.errors[0].message);
     const rows = res.rows.filter((r) => r.value > 0).map((r) => {
-      const row = { n: r.value };
       const blank = !r.key || /^\(?(not set|other)\)?$/i.test(r.key);
+      // `key` opens the row's own days; an unknown one has none to show.
+      const row = { n: r.value, ...(r.usual === undefined ? {} : { usual: r.usual }), ...(blank ? {} : { key: r.key }) };
       if (by === 'source') return { ...row, name: blank ? 'Unknown' : r.key, place: placeOf(r.key) };
       if (by === 'device') return { ...row, name: DEVICE[String(r.key).toLowerCase()] || (blank ? 'Unknown' : r.key) };
       if (by !== 'page') return { ...row, name: blank ? 'Unknown' : r.key };
       const s = many && list.find((x) => r.key.startsWith(`${x.label} `));
-      const p = pageName(s ? r.key.slice(s.label.length + 1) : r.key);
-      return { ...row, name: p.name, hint: [s && s.label, p.path].filter(Boolean).join(', ') };
+      const path = s ? r.key.slice(s.label.length + 1) : r.key;
+      const p = pageName(path);
+      return { ...row, ...(blank ? {} : { key: path, site: (s || list[0]).id }), name: p.name, hint: [s && s.label, p.path].filter(Boolean).join(', ') };
     });
     return { rows, errors: (res.errors || []).map((e) => e.site) };
   }
@@ -180,7 +195,7 @@ export function createPhoneLens({ calendar, store, auth, report = runReport, sea
     const errors = got.filter((g) => g.error);
     if (errors.length && errors.length === got.length) throw errors[0].error;
     const rows = got.filter((g) => !g.error).flatMap(({ s, links: found }) => found.map((l) => ({
-      n: l.n, name: l.name, place: placeOf(l.from[0]), last: l.last,
+      n: l.n, name: l.name, site: s.id, product: s.label, place: placeOf(l.from[0]), last: l.last,
       hint: [list.length > 1 && s.label, l.from.slice(0, 2).join(' and ')].filter(Boolean).join(', '),
     }))).sort((a, b) => b.n - a.n || b.last.localeCompare(a.last)).slice(0, KEEP_LINKS);
     return { rows, errors: errors.map((g) => g.s.label) };
@@ -195,5 +210,18 @@ export function createPhoneLens({ calendar, store, auth, report = runReport, sea
     const shift = Math.max(days, Math.min(366, Number(back) || 0));
     return { site, metric, by, from, to, ...(await (metric === 'search' ? bySearch : byVisit)(site, by, from, to, shift)) };
   }
-  return { lens };
+
+  // One row day by day. A page is on one site; a source or a country can be on all of them.
+  async function row({ site = 'all', by = '', key = '', to = '', days = '28' } = {}) {
+    if (!VISIT_LENSES.includes(by) || by === 'link' || !key) throw new ValidationError('Unknown row.');
+    if (!DATE.test(to) || !['28', '90'].includes(String(days))) throw new ValidationError('Pass to as YYYY-MM-DD, and 28 or 90 days.');
+    const from = addDays(to, -(Number(days) - 1));
+    const list = (await sitesFor(by === 'page' ? site : 'all')).filter((s) => s.demo || s.propertyId);
+    const got = await Promise.all(list.map((s) => calendar.breakdown({ site: s.id, by, key, from, to, daily: true, limit: 1 })
+      .then((r) => ({ id: s.id, name: s.label || s.host, days: r.rows[0]?.days || r.dates.map(() => 0) })).catch(() => null)));
+    const sites = got.filter(Boolean);
+    if (!sites.length) throw new Error('No site answered.');
+    return { by, key, from, to, sites, errors: list.filter((s) => !sites.some((g) => g.id === s.id)).map((s) => s.label) };
+  }
+  return { lens, row };
 }
