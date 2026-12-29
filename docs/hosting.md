@@ -45,9 +45,9 @@ The hosted version is invite-only and serves `https://kauzl.com`. The gateway, `
 
 5. **Domain.** Run `fly certs add kauzl.com`. Then in Cloudflare DNS for kauzl.com, add a `CNAME` record from `@` to `sitelens-studio.fly.dev` with **Proxy status: DNS only** (grey cloud), so Fly can issue the certificate. Check it with `fly certs check kauzl.com`. Other names in `STUDIO_OLD_HOSTS` (the old sitelens.kazekit.com, www.kauzl.com) send people to the same page on kauzl.com, and keep answering agents at `/mcp`.
 
-## Optional: Connect Bing and Connect Vercel buttons
+## Optional: Connect Bing, Connect Vercel and Connect Supabase buttons
 
-Users can paste a Bing API key or a Vercel token without any of this. Registering these two OAuth apps once swaps the paste box for a **Connect** button.
+Users can paste a Bing API key, a Vercel token or a Supabase connection string without any of this. Registering these OAuth apps once swaps the paste box for a **Connect** button.
 
 **Bing.** In [Bing Webmaster Tools](https://www.bing.com/webmasters), go to Settings → API Access → **OAuth Client**.
 - Name: `SiteLens Studio`
@@ -66,6 +66,16 @@ fly secrets set --app sitelens-studio BING_CLIENT_ID="…" BING_CLIENT_SECRET="�
 Copy the client ID (`oac_…`) and secret, then run:
 ```sh
 fly secrets set --app sitelens-studio VERCEL_CLIENT_ID="oac_…" VERCEL_CLIENT_SECRET="…" VERCEL_INTEGRATION_SLUG="sitelens-studio"
+```
+
+**Supabase.** In your organization's [OAuth Apps](https://supabase.com/dashboard/org/_/apps), press **Publish OAuth app**.
+- Name `Kauzl`, website `https://kauzl.com`
+- Redirect URL: `https://kauzl.com/auth/supabase/callback`
+- Scopes, all **Read** and nothing with Write: **Analytics**, **Database**, **Organizations**, **Projects**. People who signed in before a change of scopes have to sign in again.
+
+Copy the client ID and secret, then run:
+```sh
+fly secrets set --app sitelens-studio SUPABASE_CLIENT_ID="…" SUPABASE_CLIENT_SECRET="…"
 ```
 
 ## The public tour

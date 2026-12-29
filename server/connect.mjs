@@ -1,5 +1,5 @@
-// "Connect Bing", "Connect Vercel", "Connect GitHub", "Connect PostHog", "Connect Plausible" and
-// "Connect Netlify": OAuth instead of pasting a key.
+// "Connect Bing", "Connect Vercel", "Connect GitHub", "Connect PostHog", "Connect Plausible",
+// "Connect Netlify" and "Connect Supabase": OAuth instead of pasting a key.
 //  - Bing Webmaster: authorization code → access token (1 h) + refresh token,
 //    scope webmaster.read. bing.mjs refreshes the access token as it expires.
 //  - Vercel: an Integration's install flow → a long-lived token for the
@@ -15,6 +15,9 @@
 //    works on plausible.io/mcp, so plausible.mjs asks there. Access token (1 h) +
 //    refresh token (30 days, new with every refresh).
 //  - Netlify: an OAuth app; its token lasts until the user takes it away.
+//  - Supabase: an OAuth app, for one organization the user picks. What it may read is
+//    set on the app itself. Each organization is a sign-in of its own, so there can be
+//    several (sources.supabaseOAuth, by organization). Access token (hours) + refresh token.
 // The others need the app owner to register a client once (see docs/hosting.md);
 // until then the buttons stay hidden and pasting a key works as before.
 
@@ -22,6 +25,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { EngineError } from './engines.mjs';
 
 export const PLAUSIBLE_MCP = 'https://plausible.io/mcp';
+export const SUPABASE_API = 'https://api.supabase.com';
 export const PROVIDERS = {
   bing: {
     label: 'Bing',
@@ -63,6 +67,13 @@ export const PROVIDERS = {
     authUrl: 'https://app.netlify.com/authorize',
     tokenUrl: 'https://api.netlify.com/oauth/token',
   },
+  supabase: {
+    label: 'Supabase',
+    env: ['SUPABASE_CLIENT_ID', 'SUPABASE_CLIENT_SECRET'],
+    authUrl: `${SUPABASE_API}/v1/oauth/authorize`,
+    tokenUrl: `${SUPABASE_API}/v1/oauth/token`,
+    connectAt: 'Account → Connections → Add database → Supabase.',
+  },
 };
 export const CAN_LINK = Object.keys(PROVIDERS);
 
@@ -95,11 +106,16 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
     const pending = { provider: name, expires: now() + 15 * 60_000 };
     states.set(state, pending);
     const { authUrl, asks, resource } = PROVIDERS[name];
-    if (asks) {
+    const proof = () => {
       pending.verifier = randomBytes(32).toString('base64url');
+      return { code_challenge: createHash('sha256').update(pending.verifier).digest('base64url'), code_challenge_method: 'S256' };
+    };
+    if (asks) {
       return `${authUrl}?${new URLSearchParams({
-        response_type: 'code', client_id: documentUrl(baseUrl), redirect_uri: redirectUri(name), ...asks, ...(resource ? { resource } : {}),
-        code_challenge: createHash('sha256').update(pending.verifier).digest('base64url'), code_challenge_method: 'S256', state })}`;
+        response_type: 'code', client_id: documentUrl(baseUrl), redirect_uri: redirectUri(name), ...asks, ...(resource ? { resource } : {}), ...proof(), state })}`;
+    }
+    if (name === 'supabase') {
+      return `${authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.SUPABASE_CLIENT_ID, redirect_uri: redirectUri('supabase'), ...proof(), state })}`;
     }
     if (name === 'netlify') {
       return `${PROVIDERS.netlify.authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.NETLIFY_CLIENT_ID, redirect_uri: redirectUri('netlify'), state })}`;
@@ -177,6 +193,15 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
       });
       return;
     }
+    if (name === 'supabase') {
+      const t = await exchange('supabase', { grant_type: 'authorization_code', client_id: env.SUPABASE_CLIENT_ID, client_secret: env.SUPABASE_CLIENT_SECRET, code, redirect_uri: redirectUri('supabase'), code_verifier: pending.verifier });
+      const org = await supabaseOrg(t.access_token, fetchImpl);
+      await store.update((s) => {
+        s.sources = { ...(s.sources || {}) };
+        s.sources.supabaseOAuth = { ...s.sources.supabaseOAuth, [org.id]: { ...keptTokens(t, now, env.SUPABASE_CLIENT_ID), name: org.name } };
+      });
+      return;
+    }
     if (name === 'bing') {
       const t = await exchange('bing', { client_id: env.BING_CLIENT_ID, client_secret: env.BING_CLIENT_SECRET, code, grant_type: 'authorization_code', redirect_uri: redirectUri('bing') });
       await store.update((s) => {
@@ -242,35 +267,72 @@ const keptTokens = (t, now, clientId, previous = {}) => ({
   accessToken: t.access_token, refreshToken: t.refresh_token || previous.refreshToken || '', expiresAt: now() + (Number(t.expires_in) || 3600) * 1000, clientId,
 });
 
-// A usable token for a service that signs in by document: the stored one, refreshed when it's about
-// to expire. A refresh token works once, so everyone who asks at the same time shares one refresh.
-const refreshing = Object.fromEntries(BY_DOCUMENT.map((name) => [name, new WeakMap()])); // store → promise
-async function signedInToken(name, { store, fetchImpl = fetch, now = Date.now }) {
-  const kept = `${name}OAuth`;
-  const { label, tokenUrl } = PROVIDERS[name];
-  const o = (await store.get()).sources?.[kept];
+// A usable token: the kept one, refreshed when it's about to expire. A refresh token works once, so
+// everyone who asks at the same time shares one refresh. `id` is which sign-in; `kept` finds it in
+// what's saved, `keep` puts the new one there.
+const refreshing = new WeakMap(); // store → Map(id → promise)
+async function freshToken({ store, fetchImpl = fetch, now = Date.now }, { name, id = name, kept, keep, more = {} }) {
+  const { label, tokenUrl, connectAt = `Settings → Integrations → ${label} → Connect ${label}.` } = PROVIDERS[name];
+  const o = kept(await store.get());
   if (!o?.accessToken) return '';
   if (o.expiresAt - 5 * 60_000 > now()) return o.accessToken;
-  if (!refreshing[name].has(store)) {
-    refreshing[name].set(store, (async () => {
+  if (!refreshing.has(store)) refreshing.set(store, new Map());
+  const running = refreshing.get(store);
+  if (!running.has(id)) {
+    running.set(id, (async () => {
       const res = await fetchImpl(tokenUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: o.refreshToken, client_id: o.clientId }),
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: o.refreshToken, client_id: o.clientId, ...more }),
         signal: AbortSignal.timeout(20_000),
       });
       const t = await res.json().catch(() => ({}));
       if (res.status >= 500 || res.status === 429) throw new EngineError(`${label} isn’t answering right now.`, { status: 502, kind: name });
-      if (!res.ok || !t.access_token) throw new EngineError(`${label} needs connecting again.`, { status: 409, kind: `needs-${name}`, hint: `Settings → Integrations → ${label} → Connect ${label}.` });
+      if (!res.ok || !t.access_token) throw new EngineError(`${label} needs connecting again.`, { status: 409, kind: `needs-${name}`, hint: connectAt });
       // Disconnected while this was on its way: it stays disconnected.
-      await store.update((s) => { if (s.sources?.[kept]) s.sources[kept] = keptTokens(t, now, o.clientId, o); });
+      await store.update((s) => { if (kept(s)) keep(s, keptTokens(t, now, o.clientId, o)); });
       return t.access_token;
-    })().finally(() => refreshing[name].delete(store)));
+    })().finally(() => running.delete(id)));
   }
-  return refreshing[name].get(store);
+  return running.get(id);
 }
+const signedInToken = (name, from) => freshToken(from, {
+  name, kept: (s) => s.sources?.[`${name}OAuth`], keep: (s, tokens) => { s.sources[`${name}OAuth`] = tokens; } });
 export const posthogAccessToken = (from) => signedInToken('posthog', from);
 export const plausibleAccessToken = (from) => signedInToken('plausible', from);
+
+// Which organization the user picked. It's asked for, since the answer to the sign-in doesn't say.
+async function supabaseOrg(token, fetchImpl) {
+  const res = await fetchImpl(`${SUPABASE_API}/v1/organizations`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
+  const [org] = (res.ok && await res.json().catch(() => null)) || [];
+  const id = String(org?.slug || org?.id || '');
+  if (!SUPABASE_ORG.test(id)) throw new EngineError('Supabase didn’t say which organization to read. Try again.', { status: 502 });
+  return { id, name: String(org.name || id).slice(0, 80) };
+}
+export const SUPABASE_ORG = /^[\w-]{1,80}$/;
+const supabaseKept = (org) => (s) => (Object.hasOwn(s.sources?.supabaseOAuth || {}, org) ? s.sources.supabaseOAuth[org] : null);
+
+export async function supabaseAccessToken({ org, env = process.env, ...from }) {
+  const token = await freshToken(from, {
+    name: 'supabase', id: `supabase:${org}`, more: { client_secret: env.SUPABASE_CLIENT_SECRET || '' },
+    kept: supabaseKept(org), keep: (s, tokens) => { Object.assign(s.sources.supabaseOAuth[org], tokens); },
+  });
+  if (!token) throw new EngineError('Supabase needs connecting again.', { status: 409, kind: 'needs-supabase', hint: PROVIDERS.supabase.connectAt });
+  return token;
+}
+
+// Forgets one organization's sign-in, and tells Supabase it's over. Its answer doesn't matter: Kauzl has forgotten it either way.
+export async function dropSupabase({ org, store, env = process.env, fetchImpl = fetch }) {
+  const o = supabaseKept(org)(await store.get());
+  if (!o) return;
+  await store.update((s) => { delete s.sources.supabaseOAuth[org]; });
+  await fetchImpl(`${SUPABASE_API}/v1/oauth/revoke`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_id: o.clientId, client_secret: env.SUPABASE_CLIENT_SECRET || '', refresh_token: o.refreshToken }),
+    signal: AbortSignal.timeout(20_000),
+  }).catch(() => {});
+}
 
 // A fresh Bing access token from the stored refresh token.
 export async function refreshBing({ store, env = process.env, fetchImpl = fetch, now = Date.now }) {

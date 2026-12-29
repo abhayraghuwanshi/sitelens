@@ -5,6 +5,7 @@ import { Card, Loading, ErrorState } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 import { ConnectionHero } from './ConnectionKit.jsx';
+import { SupabaseProjects } from './SupabaseProjects.jsx';
 import { MetricChart } from '../CustomMetrics.jsx';
 
 // The starting query, in the source's own SQL (Postgres casts; the rest are SQLite or MySQL).
@@ -12,6 +13,12 @@ const EXAMPLE_SQL = {
   postgres: `SELECT created_at::date AS day,
        count(*) AS value
 FROM signups
+WHERE created_at >= {{start}} AND created_at < {{end}}
+GROUP BY 1`,
+  // Signed in to Supabase, a table is written with its schema.
+  supabase: `SELECT created_at::date AS day,
+       count(*) AS value
+FROM public.signups
 WHERE created_at >= {{start}} AND created_at < {{end}}
 GROUP BY 1`,
   mysql: `SELECT DATE(created_at) AS day,
@@ -32,7 +39,7 @@ const SUMMARIES = [
   { key: 'latest', label: 'Latest day', help: 'Running totals' },
 ];
 
-const exampleFor = (kinds, ds) => EXAMPLE_SQL[ds?.kind === 'mysql' ? 'mysql' : kinds[ds?.kind]?.placeholders || 'sqlite'];
+const exampleFor = (kinds, ds) => EXAMPLE_SQL[ds?.kind] || EXAMPLE_SQL[kinds[ds?.kind]?.placeholders || 'sqlite'];
 const blankMetric = (sites, sources, kinds) => ({
   siteId: sites[0]?.id || '', label: '', unit: '', summary: 'sum',
   source: { dataSource: sources[0]?.id || '' }, sql: exampleFor(kinds, sources[0]),
@@ -218,8 +225,14 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState('');
   const p = platforms.find((x) => x.key === platform);
-  const kind = p && kinds[p.kind];
-  const body = () => ({ id: initial?.id, platform, name: form.name.trim() || p.label, config: form.config, secret: form.secret, siteIds: form.siteIds, limitMb: form.limitMb, ...(p.account ? { account: form.account } : {}) });
+  // Supabase: sign in and pick a project, unless Kauzl here has no sign-in for it or a connection string is wanted.
+  const supabase = useAsync(() => (platform === 'supabase' ? api.get('/supabase') : Promise.resolve(null)), [platform]);
+  const [byString, setByString] = useState(Boolean(initial) && initial.kind !== 'supabase');
+  const canSignIn = platform === 'supabase' && (Boolean(supabase.data?.available) || initial?.kind === 'supabase');
+  const signedIn = canSignIn && !byString;
+  const kindKey = signedIn ? 'supabase' : p?.kind;
+  const kind = kinds[kindKey];
+  const body = () => ({ id: initial?.id, platform, kind: kindKey, name: form.name.trim() || form.project || p.label, config: form.config, secret: form.secret, siteIds: form.siteIds, limitMb: form.limitMb, ...(p.account && !signedIn ? { account: form.account } : {}) });
   const hasAccount = Boolean(initial?.account?.saved);
   const setAccount = (patch) => setForm((f) => ({ ...f, account: { ...f.account, ...patch } }));
 
@@ -262,17 +275,24 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
     );
   }
 
+  if (platform === 'supabase' && supabase.loading && !supabase.data) return <div class="stack gap-16">{head}<Loading height={320} /></div>;
+  const chosen = !signedIn || Boolean(form.config.ref);
+  const pickProject = (project, org) => { setTest(null); setForm((f) => ({ ...f, project: project.name, config: { ref: project.ref, org: org.id, orgName: org.name } })); };
+
   return (
     <form class="stack gap-16" onSubmit={(e) => { e.preventDefault(); act('save'); }}>
       {head}
-      <ConnectionHero brand={p.key} name={initial?.name || p.label} tagline={p.help}
+      <ConnectionHero brand={p.key} name={initial?.name || p.label} tagline={signedIn ? 'Sign in and pick a project. Kauzl reads its size, your limits and any numbers you chart.' : p.help}
         status={initial ? { on: initial.secret !== 'missing', warn: initial.secret === 'missing', text: `${p.label}${initial.where ? ` · ${initial.where}` : ''}` } : { on: false, text: `${p.note} · read-only` }}
         link={PLATFORM_LINKS[p.key]} />
       {!initial && <button class="btn ghost ds-change" type="button" onClick={() => { setPlatform(''); setTest(null); }}>← Pick another platform</button>}
       <Card>
         <div class="stack">
+          {signedIn && <SupabaseProjects list={supabase} picked={form.config.ref} mine={initial?.id} onPick={pickProject} />}
+          {canSignIn && <button class="btn ghost ds-change" type="button" onClick={() => { setByString(!byString); setTest(null); setError(null); }}>{byString ? 'Sign in to Supabase instead' : 'Use a connection string instead'}</button>}
+          {chosen && <>
           <label class="field">Name
-            <input value={form.name} placeholder={p.label} onInput={(e) => setForm((f) => ({ ...f, name: e.currentTarget.value }))} />
+            <input value={form.name} placeholder={form.project || p.label} onInput={(e) => setForm((f) => ({ ...f, name: e.currentTarget.value }))} />
             <small>Like “App database”.</small>
           </label>
           {kind.fields.map((f) => (
@@ -285,12 +305,12 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
           {kind.secret && (
             <label class="field">{kind.secret.label}
               <input type="password" class="mono" autocomplete="off" value={form.secret}
-                placeholder={initial && initial.secret !== 'missing' ? 'Saved · leave blank to keep it' : kind.secret.placeholder}
+                placeholder={initial && initial.kind === kindKey && initial.secret !== 'missing' ? 'Saved · leave blank to keep it' : kind.secret.placeholder}
                 onInput={(e) => setForm((f) => ({ ...f, secret: e.currentTarget.value }))} />
               <small>Kept on this Kauzl only, never shown again. {kind.secret.help}</small>
             </label>
           )}
-          {p.account && (
+          {p.account && !signedIn && (
             <fieldset class="ds-more" disabled={form.account.remove}>
               <legend>{p.account.title} <span class="muted">· optional</span></legend>
               <p class="small muted m-0">{p.account.adds}</p>
@@ -307,7 +327,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
               </label>
             </fieldset>
           )}
-          {hasAccount && <button class="btn ghost ds-change" type="button" onClick={() => setAccount({ remove: !form.account.remove })}>{form.account.remove ? 'Keep it' : `Remove the ${p.account.title}`}</button>}
+          {hasAccount && !signedIn && <button class="btn ghost ds-change" type="button" onClick={() => setAccount({ remove: !form.account.remove })}>{form.account.remove ? 'Keep it' : `Remove the ${p.account.title}`}</button>}
           {sites.length > 0 && (
             <div class="ds-sites" role="group" aria-label="Sites that use it">Sites that use it
               <span class="row gap-6 wrap">
@@ -324,7 +344,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
           )}
           <label class="field"><span class="field-label">Size limit in MB <span class="muted">· optional</span></span>
             <input type="number" min="1" step="any" inputmode="decimal" value={form.limitMb} placeholder="500" onInput={(e) => setForm((f) => ({ ...f, limitMb: e.currentTarget.value }))} />
-            <small>Kauzl warns you when it’s nearly full. {p.limitHint}{p.account ? ' With the key above, Kauzl looks it up.' : ''}</small>
+            <small>Kauzl warns you when it’s nearly full. {p.limitHint}{signedIn ? ' Left blank, Kauzl looks up your plan’s limit.' : p.account ? ' With the key above, Kauzl looks it up.' : ''}</small>
           </label>
           {error && <ErrorState error={error} />}
           {test && (
@@ -337,6 +357,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
             <button class="btn" type="button" disabled={Boolean(busy)} onClick={() => act('test')}>{busy === 'test' ? 'Connecting…' : 'Test connection'}</button>
             <button class="btn primary" type="submit" disabled={Boolean(busy)}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
           </div>
+          </>}
         </div>
       </Card>
     </form>

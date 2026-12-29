@@ -126,7 +126,7 @@ export const DOCS = [
       { title: 'Add it in Kauzl', body: 'Tick the sites that use it. Each one gets a Databases page. To chart a number, write a query that gives one per day.' },
     ],
     notes: [
-      { title: 'Supabase', text: 'Project → Connect → Session pooler → URI. Put your database password in it. An access token is optional: it adds data sent out, requests, invoices, and whether the project is paused.' },
+      { title: 'Supabase', text: 'Press Connect Supabase, choose an organization, then pick a project. There’s nothing to copy, and Kauzl can only read. Or use a connection string: Project → Connect → Session pooler → URI, with your database password in it. With a connection string, an access token is optional: it adds data sent out, requests, invoices, and whether the project is paused.' },
       { title: 'Upstash', text: 'Your database → REST API: the URL and the read-only token. An account key is optional: it adds commands used this month and your plan’s limits. Upstash doesn’t offer one for accounts made through Vercel or Fly.io.' },
       { title: 'Neon', text: 'Project dashboard → Connect → connection string.' },
       { title: 'PlanetScale', text: 'Database → Connect → General → the mysql:// address.' },

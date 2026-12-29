@@ -9,6 +9,9 @@
 //  - mysql: `mysql2`, START TRANSACTION READ ONLY, then rolled back.
 //  - turso: libSQL over HTTP (POST /v2/pipeline), no driver needed.
 //  - d1: Cloudflare's REST query endpoint.
+//  - supabase: a project picked after signing in (connect.mjs), through Supabase's
+//    own endpoint for read-only queries. No password, so nothing is kept here but
+//    which project; `supabaseToken` (in the options) has the sign-in.
 //  - sqlite: a local file through node:sqlite, opened read-only. Desktop only.
 //  - upstash: Redis over HTTP. It has no SQL, so metrics can't read it; only its
 //    own page (databases.mjs) does.
@@ -27,6 +30,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { EngineError } from './engines.mjs';
 import { isPrivateAddress } from './net-guard.mjs';
+import { SUPABASE_API, SUPABASE_ORG } from './connect.mjs';
 
 const TIMEOUT_MS = 20_000;
 const MAX_TABLES = 200;
@@ -226,6 +230,42 @@ export const KINDS = {
   },
 };
 
+KINDS.supabase = {
+  label: 'Supabase',
+  marker: KINDS.postgres.marker,
+  secret: null,
+  fields: [],
+  where: (ds) => ds.config.orgName || '',
+  // Which project, from the list Supabase gave: there's no form to fill in.
+  config(input = {}, previous = {}) {
+    const { ref = '', org = '', orgName = '' } = { ...previous, ...input };
+    if (!/^[a-z]{20}$/.test(ref) || !SUPABASE_ORG.test(org)) throw new EngineError('Pick a project from your Supabase list.', { kind: 'validation' });
+    return { ref, org, orgName: text(orgName, 80) };
+  },
+  async run(ds, sql, params, { fetchImpl, supabaseToken }) {
+    const token = await supabaseToken(ds.config.org);
+    let res;
+    try {
+      res = await fetchImpl(`${SUPABASE_API}/v1/projects/${ds.config.ref}/database/query/read-only`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: sql, ...(params.length ? { parameters: params } : {}), disable_statement_timeout: false }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (err) {
+      throw fail(`Couldn’t reach Supabase: ${err.message}`);
+    }
+    const data = await res.json().catch(() => null);
+    if (res.ok && Array.isArray(data)) return data;
+    if (res.status === 401) throw fail('Supabase needs connecting again.', 'metric-auth');
+    if (res.status === 403) throw fail('Supabase doesn’t let Kauzl read this project.', 'metric-auth');
+    if (res.status === 429) throw fail('Supabase asked Kauzl to wait a moment.', 'metric-limit');
+    const message = String(data?.message || `it returned ${res.status}`).replace(/^Failed to run (read-only )?sql query:\s*/i, '');
+    throw fail(`Supabase: ${message}`, res.status > 500 ? 'metric-source' : 'metric-query', /relation .* does not exist/i.test(message) ? 'Write the table with its schema, like public.orders.' : '');
+  },
+  tables: KINDS.postgres.tables,
+};
+
 KINDS.upstash = {
   label: 'Upstash Redis',
   sql: false,
@@ -311,19 +351,22 @@ export const PLATFORMS = [
 export function normalizeDataSource(input = {}, previous = null, { hosted = false, siteIds = [] } = {}) {
   const platform = PLATFORMS.find((p) => p.key === input.platform) || PLATFORMS.find((p) => p.kind === input.kind);
   if (!platform) throw new EngineError('Pick a platform.', { kind: 'validation' });
-  const kind = KINDS[platform.kind];
+  // Signed in to Supabase, unless a connection string takes its place.
+  const signedIn = platform.key === 'supabase' && !text(input.secret, 2000) && (input.kind || previous?.kind) === 'supabase';
+  const kindKey = signedIn ? 'supabase' : platform.kind;
+  const kind = KINDS[kindKey];
   if (kind.desktopOnly && hosted) throw new EngineError(`${kind.label} works in the desktop app only.`, { kind: 'validation' });
   const name = text(input.name, 60) || platform.label;
-  const config = {};
+  const config = kind.config?.(input.config, previous?.kind === kindKey ? previous.config : {}) || {};
   for (const f of kind.fields) {
     const value = text(input.config?.[f.key], 500);
     if (!f.pattern.test(f.key === 'path' ? value : value.toLowerCase())) throw new EngineError(`${f.label} doesn’t look right: ${f.hint}`, { kind: 'validation' });
     config[f.key] = f.key === 'path' ? value : value.toLowerCase();
   }
-  const secret = text(input.secret, 2000) || (previous?.kind === platform.kind ? previous.secret || '' : '');
+  const secret = text(input.secret, 2000) || (previous?.kind === kindKey ? previous.secret || '' : '');
   if (kind.secret && !secret && !kind.secret.optionalEnv) throw new EngineError(`Add the ${kind.secret.label.toLowerCase()}.`, { kind: 'validation' });
-  const ds = { id: previous?.id || input.id, kind: platform.kind, platform: platform.key, name, config, ...(secret ? { secret } : {}) };
-  const account = normalizeAccount(platform, input.account, previous?.platform === platform.key ? previous.account : null);
+  const ds = { id: previous?.id || input.id, kind: kindKey, platform: platform.key, name, config, ...(secret ? { secret } : {}) };
+  const account = !signedIn && normalizeAccount(platform, input.account, previous?.platform === platform.key ? previous.account : null);
   if (account) ds.account = account;
   // The sites that use it, and how big it may get. A form that doesn't send them keeps what's saved.
   const used = Array.isArray(input.siteIds) ? input.siteIds.map(String) : previous?.siteIds || [];
@@ -386,14 +429,14 @@ export function kindsForBrowser({ hosted = false } = {}) {
 }
 
 // Runs one statement against a source. The caller has already bound the window.
-export async function runOn(ds, sql, params, { hosted = false, fetchImpl = fetch, env = {} } = {}) {
+export async function runOn(ds, sql, params, { hosted = false, fetchImpl = fetch, env = {}, supabaseToken } = {}) {
   const kind = KINDS[ds.kind];
   if (!kind) throw fail('Unknown kind of database.');
   if (!kind.run) throw fail(`${kind.label} has no tables to query.`, 'metric-query');
   if (kind.desktopOnly && hosted) throw fail(`${kind.label} works in the desktop app only.`);
   const secret = ds.secret || (kind.secret?.optionalEnv ? env[kind.secret.optionalEnv] : '') || '';
   if (kind.secret && !secret) throw new EngineError(`${ds.name} has no ${kind.secret.label.toLowerCase()} yet.`, { status: 409, kind: 'needs-metric-token', hint: 'Open it under Databases and add one.' });
-  return kind.run({ ...ds, secret }, sql, params, { hosted, fetchImpl });
+  return kind.run({ ...ds, secret }, sql, params, { hosted, fetchImpl, supabaseToken });
 }
 
 // Tables and their columns, for the editor. Also the connection test.
@@ -409,5 +452,6 @@ export async function listTables(ds, opts) {
     }
     tables.get(name).push({ name: String(r.column ?? r.COLUMN ?? ''), type: String(r.type ?? r.TYPE ?? '').toLowerCase() });
   }
-  return [...tables].map(([name, columns]) => ({ name: name.replace(/^public\./, ''), columns }));
+  // Supabase wants a signed-in query to name each table in full.
+  return [...tables].map(([name, columns]) => ({ name: ds.kind === 'supabase' ? name : name.replace(/^public\./, ''), columns }));
 }

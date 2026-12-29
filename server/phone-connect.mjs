@@ -6,7 +6,8 @@
 //   POST /api/phone/connections/<key>    { values }: checks the key with the service, then saves it
 //   POST /api/phone/connections/<key>/off
 //   POST /api/phone/connections/<key>/match   { site, id }: '' is "not there"
-//   POST /api/phone/databases            { platform, name, config, secret, sites }: read once, then saved
+//   POST /api/phone/databases            { platform, kind, name, config, secret, sites }: read once, then saved.
+//                                        kind 'supabase' is a project picked after signing in (supabase.mjs)
 //   POST /api/phone/databases/remove     { id }
 //   GET  /api/phone/accounts             your usernames elsewhere, and which of those Kauzl can read
 //   POST /api/phone/accounts             { platform, handle }: '' takes it out
@@ -98,7 +99,7 @@ export function createPhoneConnect({ store, connect, metrics, posts, env = {}, s
     return {
       services: services_,
       databases: m.dataSources.map((d) => ({ id: d.id, name: d.name, platform: d.platform, kind: m.platforms.find((p) => p.key === d.platform)?.label || d.kind, where: d.where, sites: d.siteIds })),
-      platforms: m.platforms.map((p) => ({ key: p.key, name: p.label, note: p.note, help: p.help, fields: m.kinds[p.kind].fields, secret: m.kinds[p.kind].secret })),
+      platforms: m.platforms.map((p) => ({ key: p.key, name: p.label, note: p.note, tap: Boolean(connect.available(p.key)), help: p.help, fields: m.kinds[p.kind].fields, secret: m.kinds[p.kind].secret })),
     };
   }
 
@@ -136,10 +137,10 @@ export function createPhoneConnect({ store, connect, metrics, posts, env = {}, s
   }
 
   // Read once before it's kept, so "connected" is never only a guess.
-  async function addDatabase({ platform, name, config, secret, sites } = {}) {
+  async function addDatabase({ platform, kind, name, config, secret, sites } = {}) {
     const it = (await metrics.status()).platforms.find((p) => p.key === platform);
     if (!it) throw new ValidationError('Pick a kind of database.');
-    const input = { platform, name: text(name) || it.label, config, secret, siteIds: Array.isArray(sites) ? sites : [] };
+    const input = { platform, kind, name: text(name) || it.label, config, secret, siteIds: Array.isArray(sites) ? sites : [] };
     const { tables } = await metrics.testDataSource(input);
     const { id } = await metrics.saveDataSource(input);
     return { id, tables: Array.isArray(tables) ? tables.length : null };

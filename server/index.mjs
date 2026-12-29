@@ -81,6 +81,7 @@ import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.m
 import { createAnalyst, analystRoutes } from './claude-analyst.mjs';
 import { createCustomMetrics, customMetricRoutes } from './custom-metrics.mjs';
 import { createDatabases, databaseRoutes } from './databases.mjs';
+import { createSupabase, supabaseRoutes } from './supabase.mjs';
 import { CAN_LINK, createConnect, githubAccessToken } from './connect.mjs';
 import { createSiteConfig, siteConfigRoutes, searchGroups } from './site-config.mjs';
 
@@ -249,6 +250,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   // Where to add or remove repos on GitHub.
   const githubReposUrl = () => (connect.available('github') ? `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new` : '');
   const connect = createConnect({ store, env, fetchImpl, baseUrl: env.STUDIO_HOST ? `https://${env.STUDIO_HOST}` : `http://127.0.0.1:${port}` });
+  const supabase = createSupabase({ store, metrics: customMetrics, connect, env, fetchImpl });
   const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
   const phone = createPhone({ calendar, history, engines, store, customMetrics });
@@ -345,6 +347,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...vercelRoutes({ vercel, store, siteOr404, auth }),
     ...hostingRoutes({ hosting, siteOr404 }),
     ...databaseRoutes({ databases, siteOr404 }),
+    ...supabaseRoutes({ supabase }),
     ...appStoreRoutes({ appStore }),
     ...plausibleRoutes({ plausible, store, siteOr404, auth }),
     ...posthogRoutes({ posthog, store, siteOr404, auth }),
@@ -876,8 +879,9 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         if (name === 'github') {
           github.reset();
           github.sync().catch(() => {});
-        } else ({ bing, vercel, posthog, plausible, netlify })[name].reset();
-        res.writeHead(302, { Location: `${appUrl}#/settings?i=${name}` }).end();
+        } else ({ bing, vercel, posthog, plausible, netlify, supabase: databases })[name].reset();
+        // Supabase comes back to its list of projects, to pick from.
+        res.writeHead(302, { Location: `${appUrl}#/${name === 'supabase' ? 'account?i=metrics&source=new&platform=supabase' : `settings?i=${name}`}` }).end();
       } catch (err) {
         console.error(`[connect ${name}]`, err.message);
         redirectWithError(res, appUrl, err.message);

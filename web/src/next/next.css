@@ -2702,7 +2702,7 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
   .cx-steps li > .btn { grid-column: 2; justify-self: start; }
   .cx-facts > div { grid-template-columns: 1fr; gap: 2px; }
 }
-.ds-change { justify-self: start; margin-top: -6px; }
+.ds-change { justify-self: start; align-self: flex-start; margin: -6px 0 0 -15px; }
 
 /* Account → Claude & agents: one row per agent app, then the tools in a two-column grid. */
 .ag-rows { display: grid; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }

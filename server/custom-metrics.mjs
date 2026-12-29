@@ -22,7 +22,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
 import { KINDS, runD1, runOn, listTables, normalizeDataSource, publicDataSource, kindsForBrowser } from './data-sources.mjs';
-import { checkSupabaseToken, readUpstash } from './databases.mjs';
+import { checkSupabase, readUpstash } from './databases.mjs';
+import { supabaseAccessToken } from './connect.mjs';
 
 const DAY = 86_400_000;
 const TTL = 15 * 60_000;
@@ -201,7 +202,7 @@ export function normalizeMetric(input = {}, siteIds = [], dataSourceIds = []) {
 export function createCustomMetrics({ store, siteConfig = null, env = process.env, fetchImpl = fetch, now = () => Date.now(), hosted = env.STUDIO_HOSTED === '1' }) {
   const cache = createCache();
   const newId = () => randomUUID().replace(/-/g, '').slice(0, 8);
-  const runOpts = { hosted, fetchImpl, env };
+  const runOpts = { hosted, fetchImpl, env, supabaseToken: (org) => supabaseAccessToken({ org, store, env, fetchImpl, now }) };
 
   // An inline source's token: a saved data source for the same database
   // first (so it can be changed in Databases), then the older saved token, then .env.
@@ -328,8 +329,9 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     const ds = normalizeDataSource(input, previous, { hosted });
     // No SQL (Upstash): one reading says whether the address and token work.
     if (KINDS[ds.kind].sql === false) return { ok: true, tables: null, keys: (await readUpstash(ds, runOpts)).values.keys ?? null };
+    if (ds.kind === 'supabase') await checkSupabase(ds, runOpts); // says why, when it's only paused
     const tables = await listTables(ds, runOpts);
-    if (ds.platform === 'supabase' && ds.account) await checkSupabaseToken(ds, runOpts);
+    if (ds.platform === 'supabase' && ds.account) await checkSupabase(ds, runOpts);
     return { ok: true, tables };
   }
 

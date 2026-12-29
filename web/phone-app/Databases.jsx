@@ -5,6 +5,7 @@ import { ready } from './connections.js';
 import { forget, useData } from './data.js';
 import { Glyph, ICON } from './looks.jsx';
 import { Fail, Field, Mark, Page, Row, Wait } from './SettingsParts.jsx';
+import { SupabaseProjects } from './SupabaseProjects.jsx';
 
 const LIST = '/phone/connections';
 
@@ -41,22 +42,34 @@ export function DatabaseForm({ here: { platform }, setup, back, added }) {
   const [used, setUsed] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [project, setProject] = useState(null); // picked after signing in, in place of filling in the fields
+  const [byHand, setByHand] = useState(false);
   if (!it) return <Page title="" back={back}><Wait of={list} what="this kind" /></Page>;
-  const fields = [...it.fields.map((f) => ({ key: f.key, label: f.label, hint: f.placeholder })), ...(it.secret ? [{ key: '_secret', label: it.secret.label, hint: it.secret.placeholder, secret: true }] : [])];
+  const signIn = platform === 'supabase' && it.tap && !byHand;
+  if (signIn && !project) {
+    return (
+      <Page title={it.name} icon={<Mark name={platform} big />} back={back}>
+        <SupabaseProjects pick={(p) => { scrollTo(0, 0); setProject(p); }} />
+        <button type="button" class="more" onClick={() => { scrollTo(0, 0); setByHand(true); }}>Use a connection string instead</button>
+      </Page>
+    );
+  }
+  const fields = signIn ? [] : [...it.fields.map((f) => ({ key: f.key, label: f.label, hint: f.placeholder })), ...(it.secret ? [{ key: '_secret', label: it.secret.label, hint: it.secret.placeholder, secret: true }] : [])];
   const save = async (e) => {
     e.preventDefault();
     if (busy || !ready(fields, values)) return;
     setBusy(true);
     setError('');
-    const { _secret: secret, _name: name, ...config } = values;
-    try { await api.post('/phone/databases', { platform, name, config, secret, sites: used }); forget(LIST); added(); } catch (err) { setError(err.message.replace(/`/g, '')); setBusy(false); }
+    const { _secret: secret, _name: name, ...typed } = values;
+    const what = signIn ? { kind: 'supabase', name: name || project.name, config: project } : { name, config: typed, secret };
+    try { await api.post('/phone/databases', { platform, ...what, sites: used }); forget(LIST); forget('/supabase'); added(); } catch (err) { setError(err.message.replace(/`/g, '')); setBusy(false); }
   };
   return (
-    <Page title={it.name} icon={<Mark name={platform} big />} back={back}>
+    <Page title={signIn ? project.name : it.name} icon={<Mark name={platform} big />} back={signIn ? () => setProject(null) : byHand ? () => setByHand(false) : back}>
       <form onSubmit={save} autocomplete="off">
-        <p class="note"><Said text={it.help} /></p>
+        <p class="note">{signIn ? `From ${project.orgName} on Supabase` : <Said text={it.help} />}</p>
         {fields.map((f) => <Field key={f.key} f={f} value={values[f.key] || ''} set={(v) => setValues((o) => ({ ...o, [f.key]: v }))} />)}
-        <Field f={{ key: '_name', label: 'What do you call it?', hint: it.name }} value={values._name || ''} set={(v) => setValues((o) => ({ ...o, _name: v }))} />
+        <Field f={{ key: '_name', label: 'What do you call it?', hint: project?.name || it.name }} value={values._name || ''} set={(v) => setValues((o) => ({ ...o, _name: v }))} />
         {sites.length > 0 && (
           <>
             <h2>Which apps use it?</h2>
@@ -81,7 +94,7 @@ export function Database({ here: { id }, setup, back, added }) {
   const drop = async () => {
     setBusy(true);
     setError('');
-    try { await api.post('/phone/databases/remove', { id }); forget(LIST); added(); } catch (err) { setError(err.message); setBusy(false); }
+    try { await api.post('/phone/databases/remove', { id }); forget(LIST); forget('/supabase'); added(); } catch (err) { setError(err.message); setBusy(false); }
   };
   return (
     <Page title={it.name} icon={<Mark name={it.platform} big />} back={back}>

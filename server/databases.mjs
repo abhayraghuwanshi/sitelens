@@ -4,7 +4,7 @@
 // Three places say it:
 //  - the database itself, over the same read-only connection custom metrics use: size,
 //    biggest tables, connections, and on Supabase its users and stored files.
-//  - Supabase's Management API (optional token): paused or not, plan, data sent out,
+//  - Supabase's Management API (signed in, or an optional token): paused or not, plan, data sent out,
 //    active users, requests and invoices. Usage and invoices are marked experimental there.
 //  - Upstash: INFO over the database's own REST address, plus its Developer API
 //    (optional key) for the commands used this month and the plan's limits.
@@ -14,6 +14,7 @@
 import { historyRange } from './github.mjs';
 import { EngineError } from './engines.mjs';
 import { KINDS, PLATFORMS, runOn } from './data-sources.mjs';
+import { SUPABASE_API, supabaseAccessToken } from './connect.mjs';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -22,7 +23,6 @@ const KEEP_DAYS = 400;
 const TIMEOUT_MS = 20_000;
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
-const SUPABASE = 'https://api.supabase.com';
 const UPSTASH = 'https://api.upstash.com/v2';
 
 // What the free plans allow. A paid plan charges for more in place of stopping, so it has none.
@@ -78,7 +78,7 @@ const biggest = (rows) => rows.filter((t) => t.bytes > 0).sort((a, b) => b.bytes
 async function readSql(ds, opts) {
   const run = (sql) => runOn(ds, sql, [], opts);
   const out = { values: {}, limits: {}, days: {}, tables: [], notes: [] };
-  if (ds.kind === 'postgres') {
+  if (ds.kind === 'postgres' || ds.kind === 'supabase') {
     const [r] = await run(PG_SIZE);
     out.values = clean({ size: num(r.size), connections: num(r.connections) });
     out.limits = clean({ connections: num(r.max_connections) });
@@ -132,24 +132,32 @@ export function supabaseRef(connection) {
   }
 }
 
-async function supabaseGet(ds, path, { fetchImpl = fetch } = {}) {
-  const { status, ok, data } = await getJson(`${SUPABASE}${path}`, { headers: { Authorization: `Bearer ${ds.account.secret}` }, fetchImpl, name: 'Supabase' });
+const signedIn = (ds) => ds.kind === 'supabase';
+
+async function supabaseGet(ds, path, { fetchImpl = fetch, supabaseToken } = {}) {
+  const token = signedIn(ds) ? await supabaseToken(ds.config.org) : ds.account.secret;
+  const { status, ok, data } = await getJson(`${SUPABASE_API}${path}`, { headers: { Authorization: `Bearer ${token}` }, fetchImpl, name: 'Supabase' });
   const message = data?.message || data?.errors?.[0]?.detail || data?.error?.message || `it returned ${status}`;
+  if (status === 401 && signedIn(ds)) throw fail('Supabase needs connecting again.', 'metric-auth');
   if (status === 401) throw fail('Supabase rejected the access token.', 'metric-auth', 'Make a new one at supabase.com/dashboard/account/tokens.');
-  if (status === 403) throw fail('The Supabase token isn’t allowed to read this.', 'metric-denied');
+  if (status === 403) throw fail(signedIn(ds) ? 'Supabase doesn’t let Kauzl read this.' : 'The Supabase token isn’t allowed to read this.', 'metric-denied');
   if (!ok) throw fail(`Supabase: ${message}`, 'metric-source');
   return data;
 }
 
 async function supabaseProject(ds, opts) {
-  const ref = supabaseRef(ds.secret);
+  const ref = signedIn(ds) ? ds.config.ref : supabaseRef(ds.secret);
   if (!ref) throw fail('Couldn’t tell which Supabase project this is.', 'metric-query', 'Use the Session pooler URI from Project → Connect.');
   return { ref, ...(await supabaseGet(ds, `/v1/projects/${ref}`, opts)) };
 }
 
-export const checkSupabaseToken = supabaseProject;
+export const PAUSED = /^(INACTIVE|PAUSING)$/;
+const ASLEEP = 'Supabase has paused this project. Restore it from its dashboard.';
+export async function checkSupabase(ds, opts) {
+  const project = await supabaseProject(ds, opts);
+  if (signedIn(ds) && PAUSED.test(project.status)) throw fail(ASLEEP, 'metric-source');
+}
 
-const PAUSED = /^(INACTIVE|PAUSING)$/;
 const UNWELL = /^(ACTIVE_UNHEALTHY|INIT_FAILED|RESTORE_FAILED|PAUSE_FAILED|REMOVED|GOING_DOWN)$/;
 
 async function supabaseAccount(ds, project, opts, now) {
@@ -196,8 +204,7 @@ async function supabaseAccount(ds, project, opts, now) {
   } else out.cost = { amount: null, currency: 'USD', kind: 'none', parts: [], url, note: free ? '' : invoices instanceof Error ? '' : 'Supabase has no invoices yet.' };
 
   if (free) out.notes.push('Supabase’s free limits for data sent out and active users cover your whole organization. The numbers here are this project’s share.');
-  const denied = [[org, 'your plan'], [egress, 'data sent out'], [active, 'active users'], [counts, 'requests'], [invoices, 'invoices']].filter(([v]) => v instanceof Error).map(([, name]) => name);
-  if (denied.length) out.notes.push(`Supabase didn’t share ${denied.length > 1 ? `${denied.slice(0, -1).join(', ')} and ${denied.at(-1)}` : denied[0]} with this token.`);
+  out.denied = [[org, 'your plan'], [egress, 'data sent out'], [active, 'active users', 'active'], [counts, 'requests'], [invoices, 'invoices']].filter(([v]) => v instanceof Error).map(([, name, key]) => ({ name, key }));
   return out;
 }
 
@@ -273,7 +280,7 @@ async function upstashAccount(ds, { fetchImpl = fetch } = {}, now) {
 /* ---------- One reading, whatever the database ---------- */
 
 const platformOf = (ds) => PLATFORMS.find((p) => p.key === ds.platform) || { key: ds.kind, label: KINDS[ds.kind]?.label || ds.kind };
-const STATE_OF = { 'metric-auth': 'locked', 'needs-metric-token': 'locked', 'database-spent': 'spent', 'metric-source': 'down' };
+const STATE_OF = { 'metric-auth': 'locked', 'needs-metric-token': 'locked', 'needs-supabase': 'locked', 'database-spent': 'spent', 'metric-source': 'down' };
 
 // Never throws: a database that doesn't answer is a reading too.
 export async function readDatabase(ds, opts = {}, now = Date.now()) {
@@ -281,8 +288,10 @@ export async function readDatabase(ds, opts = {}, now = Date.now()) {
   let project = null;
   let account = null;
   const extra = [];
-  if (ds.platform === 'supabase' && ds.account) {
+  if (ds.platform === 'supabase' && (ds.account || signedIn(ds))) {
     const got = await attempt(() => supabaseProject(ds, opts));
+    // Signed in, the database is behind the same door.
+    if (signedIn(ds) && STATE_OF[got.kind] === 'locked') return { ...empty, state: 'locked', message: got.message };
     if (got instanceof Error) extra.push(got.message);
     else {
       project = got;
@@ -290,12 +299,17 @@ export async function readDatabase(ds, opts = {}, now = Date.now()) {
       if (account instanceof Error) account = null;
     }
   }
+  // What it wouldn't say, less what the database itself did.
+  const unsaid = (own) => {
+    const names = (account?.denied || []).filter((d) => !(d.key in (own.values || {}))).map((d) => d.name);
+    return names.length ? [`Supabase didn’t share ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} with ${signedIn(ds) ? 'Kauzl' : 'this token'}.`] : [];
+  };
   const merge = (own) => ({
     ...empty, ...own,
     values: { ...own.values, ...account?.values }, limits: { ...own.limits, ...account?.limits }, days: { ...own.days, ...account?.days },
-    notes: [...(own.notes || []), ...extra, ...(account?.notes || [])], plan: own.plan || account?.plan || '', cost: own.cost || account?.cost || null,
+    notes: [...(own.notes || []), ...extra, ...(account?.notes || []), ...unsaid(own)], plan: own.plan || account?.plan || '', cost: own.cost || account?.cost || null,
   });
-  if (project && PAUSED.test(project.status)) return merge({ state: 'paused', message: 'Supabase has paused this project. Restore it from its dashboard.' });
+  if (project && PAUSED.test(project.status)) return merge({ state: 'paused', message: ASLEEP });
   const own = await attempt(() => (ds.kind === 'upstash' ? readUpstash(ds, opts, now) : readSql(ds, opts)));
   if (own instanceof Error) return merge({ state: STATE_OF[own.kind] || 'error', message: own.message });
   if (project && UNWELL.test(project.status)) return merge({ ...own, state: 'down', message: 'Supabase says this project is unhealthy.' });
@@ -321,7 +335,7 @@ const NUMBERS = [
 const DAILY = ['size', 'files', 'keys'];
 
 export function createDatabases({ store, metrics, env = process.env, fetchImpl = fetch, hosted = env.STUDIO_HOSTED === '1', now = Date.now }) {
-  const opts = { hosted, fetchImpl, env };
+  const opts = { hosted, fetchImpl, env, supabaseToken: (org) => supabaseAccessToken({ org, store, env, fetchImpl, now }) };
   const held = new Map(); // id → { at, sig, reading }
   const asking = new Map(); // id → promise
 
@@ -388,7 +402,7 @@ export function createDatabases({ store, metrics, env = process.env, fetchImpl =
     return {
       item: ds.id, key: p.key, platform: p.label, name: ds.name, where: attemptWhere(ds), plan: reading.plan,
       state: { key: reading.state, message: reading.message, since: saved?.state?.since || null },
-      sites, numbers, tables: reading.tables, notes: reading.notes, cost: reading.cost, account: Boolean(ds.account), canAccount: Boolean(p.account),
+      sites, numbers, tables: reading.tables, notes: reading.notes, cost: reading.cost, account: Boolean(ds.account) || signedIn(ds), canAccount: Boolean(p.account),
     };
   }
 
@@ -418,6 +432,7 @@ export function createDatabases({ store, metrics, env = process.env, fetchImpl =
   return {
     read,
     all,
+    reset: () => held.clear(),
     // From what's saved, so the first screen never waits on a database.
     known: (site, saved) => !site.demo && (saved.dataSources || []).some((ds) => sitesOf(ds, saved.metrics || []).has(site.id)),
     // Every database for the alerts: how full it is, and whether it answers.
