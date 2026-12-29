@@ -3,13 +3,15 @@
 //
 //   GET /api/phone/home?site=<id>  or  ?of=product:<id> | repo:<full name>   (neither: everything)
 //
-// It reads one feed and what is already stored; nothing is asked of GitHub or of the sites. Each
+// It reads one feed, what is already stored, and the newcomers your own databases count (kept 15
+// minutes); nothing is asked of GitHub or of the sites. Each
 // source is caught by itself: one that fails is named in `errors` and leaves out only its own part.
 import { addDays } from './calendar.mjs';
 import { FEED_DAYS } from './feed.mjs';
 import { githubLastWords, githubRepoSeries } from './github.mjs';
 import { showsOnHome } from './home-repos.mjs';
 import { downNeeds, failedNeeds, limitNeeds, needCards, oldQuestions, questionNeeds, waitingPeople } from './phone-home-needs.mjs';
+import { readNewcomers } from './phone-home-numbers.mjs';
 import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo } from './phone-home-news.mjs';
 import { lastCounted, moneyPair, searchRow, siteDays, sitesList, topOf } from './phone-home-sites.mjs';
 import { dayName, fullDay, post } from './phone-home-words.mjs';
@@ -74,7 +76,7 @@ function quiet({ top, empty, errors, name, today }) {
   return post({ id: 'quiet', name: name || 'Your products', when: dayName(today, today), title: say[0], text: say[1] });
 }
 
-export function createPhoneHome({ feed, calendar, store, products = null, history = null, uptime = null, githubDbPath = () => null, now = () => new Date() }) {
+export function createPhoneHome({ feed, calendar, store, products = null, metrics = null, history = null, uptime = null, githubDbPath = () => null, now = () => new Date() }) {
   async function home({ site = 'all', of = site === 'all' ? '' : `site:${site}` } = {}) {
     const errors = [];
     const attempt = async (name, fn, none) => {
@@ -109,6 +111,7 @@ export function createPhoneHome({ feed, calendar, store, products = null, histor
     const heard = new Map((await attempt('Visits', () => history?.status().sites, [])).map((r) => [r.site, r]));
     const mine = all.filter((p) => p.site && (!of || p.key === of));
     const last = addDays(today, -1);
+    const newcomers = attempt('Your databases', () => readNewcomers({ metrics, products: mine, today, told: got.items }), { items: [], errors: [] });
     const sites = await Promise.all(mine.map(async (p) => {
       // The same days the feed has just read, so this comes from what is kept.
       const read = await attempt(p.label, () => calendar.metrics({ site: p.site, from: addDays(last, -(FEED_DAYS - 1)), to: today }), { days: [] });
@@ -118,7 +121,9 @@ export function createPhoneHome({ feed, calendar, store, products = null, histor
     }));
     const up = await attempt('Uptime', () => uptime?.(allSites.filter((s) => mine.some((p) => p.site === s.id))), new Map());
 
-    const part = isRepo ? { ...got, items: ofRepo(got.items, of), warnings: (got.warnings || []).filter((w) => w.product.key === of) } : got;
+    const counted = await newcomers;
+    errors.push(...counted.errors);
+    const part = isRepo ? { ...got, items: ofRepo(got.items, of), warnings: (got.warnings || []).filter((w) => w.product.key === of) } : { ...got, items: [...counted.items, ...got.items].sort((a, b) => b.date.localeCompare(a.date)) };
     return buildHome({ of, today, all, feed: part, sites, uptime: up, talk, stars, ownerOf, usage: saved.fly?.usage, errors: [...(got.errors || []), ...errors] });
   }
   return { home };

@@ -34,7 +34,7 @@ function told(b, { own, login = '' }) {
   const n = b.entries.length;
   const { label } = b.product;
   const base = newsRow(b);
-  if (b.kind === 'result') return { title: isStar(b) ? some(e.value, 'new star') : resultWords(e, { name: label, own }).title, open: openNumber(base.site, base.metric) };
+  if (b.kind === 'result') return { title: isStar(b) ? some(e.value, 'new star') : resultWords(e, { name: label, own }).title, open: openNumber(base.site, e.metric || base.metric) };
   if (b.kind === 'link') return { title: `${some(e.value, 'visit')} from your link ${e.name}`, open: base.site ? { link: { name: e.name, site: base.site, product: label } } : null };
   if (b.kind === 'change') return { title: changeTitle(b, own), more: `${e.up ? 'More' : 'Fewer'} than usual`, open: openNumber(base.site, base.metric) };
   if (b.kind === 'ship') {

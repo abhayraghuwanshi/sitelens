@@ -15,7 +15,9 @@ export function resultWords({ label, value, source }, { name, own = false }) {
     return /download/i.test(label) ? { title: `${own ? 'Downloaded' : `${name} was downloaded`} ${times(value)}`, count: false, fresh: false } : { title: `${label}: ${num(value)}`, count: false, fresh: false };
   }
   if (DID.test(label)) return who(lower(label));
-  if (/install/i.test(label)) return who(`installed ${it}`, true);
+  // A browser extension beside an app is its own thing to install.
+  if (/install/i.test(label)) return who(`installed ${/\bextension\b/i.test(label) && !/\bextension\b/i.test(name) ? (own ? 'the extension' : `the ${name} extension`) : it}`, true);
+  if (/^(daily )?new (users?|people|members?)$/i.test(label)) return who(`started using ${it}`, true);
   if (/download/i.test(label)) return who(`downloaded ${it}`, source === 'app');
   if (/newsletter|subscri/i.test(label)) return who('subscribed');
   if (/accounts?\b/i.test(label)) return who('made an account', true);

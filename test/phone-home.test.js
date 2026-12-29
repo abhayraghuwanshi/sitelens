@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { addDays } from '../server/calendar.mjs';
 import { createPhoneHome, phoneHomeRoutes } from '../server/phone-home.mjs';
+import { countsNewcomers } from '../server/phone-home-numbers.mjs';
 import { failedNeeds, isBot, waitingPeople } from '../server/phone-home-needs.mjs';
 import { resultWords } from '../server/phone-home-results.mjs';
 import { createUptime, uptimeOf } from '../server/phone-home-uptime.mjs';
@@ -275,4 +276,27 @@ test('a quote ends between two words, and the route passes on what was asked', a
   await handler({ query: new URLSearchParams('site=s1') });
   await handler({ query: new URLSearchParams('of=product:lab') });
   assert.deepEqual(asked, [{ site: 's1', of: undefined }, { site: 'all', of: 'product:lab' }]);
+});
+
+test('newcomers your own database counts are told beside the goals, with their own names', async () => {
+  const label = (name, summary = 'sum') => ({ label: name, summary });
+  assert.deepEqual(['New installs', 'Sign-ups', 'New users'].map((l) => countsNewcomers(label(l))), [true, true, true]);
+  assert.deepEqual([label('Daily active installs', 'average'), label('Uninstalls with a reason'), label('New installs', 'latest'), label('Installs'), label('Feature uses')].map(countsNewcomers), [false, false, false, false, false]);
+
+  const asked = [];
+  const metrics = {
+    list: async () => [{ id: 'n1', siteId: 's1', label: 'New installs', summary: 'sum' }, { id: 'n2', siteId: 's1', label: 'Daily active installs', summary: 'average' }, { id: 'n3', siteId: 's2', label: 'Sign-ups', summary: 'sum' }],
+    run: async (m, _, { window }) => { asked.push(m.id); return { dates: window.dates, values: window.dates.map((d) => (d === Y ? 6 : d === T ? 3 : 4)) }; },
+  };
+  const items = [result(desk, Y, 'Extension installs', 1, 'app'), result(shop, Y, 'Sign-ups', 2)];
+  const got = await make({ items, metrics }).home();
+  assert.deepEqual(asked, ['n1']); // not the active ones, nor what a goal already tells
+  assert.deepEqual(titles(got).slice(0, 3), ['6 new people installed Desk', '2 new people signed up', '1 new person installed the Desk extension']);
+  assert.deepEqual([posts(got)[0].text, posts(got)[0].art.fresh, posts(got)[0].open], ['They’re in yellow. Usually it’s about 4 a day.', 6, { number: { site: 's1', metric: 'metric:n1' } }]);
+  assert.ok(got.earlier.every((d, i, all) => !i || d.date < all[i - 1].date));
+  const own = await make({ items, metrics }).home({ site: 's1' });
+  assert.deepEqual(titles(own).slice(0, 2), ['6 new people installed it', '1 new person installed the extension']);
+
+  const down = await make({ items, metrics: { ...metrics, run: async () => { throw new Error('No token'); } } }).home();
+  assert.deepEqual([down.errors, titles(down)[1]], [['Desk New installs: No token'], '1 new person installed the Desk extension']);
 });
