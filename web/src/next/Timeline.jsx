@@ -728,7 +728,7 @@ export function Spark({ vals, dates, color = 'var(--accent)', unit = '', cls = '
   if (n < 2) return null;
   const mx = Math.max(1, ...vals.map((v) => v || 0));
   const y = (v) => 22 - ((v || 0) / mx) * 20;
-  const path = vals.map((v, j) => `${j ? 'L' : 'M'}${((j / (n - 1)) * 100).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const path = curve(vals.map((v, j) => [(j / (n - 1)) * 100, y(v)]));
   const move = (e) => {
     const r = ref.current.getBoundingClientRect();
     setI(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) / r.width) * (n - 1)))));
@@ -842,7 +842,8 @@ function WeekView({ days, ctx, bars = false }) {
   const done = known.filter((p) => days[p.i] !== ctx.today);
   const live = known.find((p) => days[p.i] === ctx.today);
   // A day with no number breaks the line instead of being drawn over.
-  const path = done.map((p, k) => `${k && done[k - 1].i === p.i - 1 ? 'L' : 'M'}${X(p.i)},${Y(p.v)}`).join(' ');
+  const runs = done.reduce((all, p, k) => { if (!k || done[k - 1].i !== p.i - 1) all.push([]); all.at(-1).push([X(p.i), Y(p.v)]); return all; }, []);
+  const path = runs.map(curve).join('');
   const show = (v) => (ctx.hasMetricPicker ? metricNumber(v) : ctx.L ? fmt(v) : ctx.vf(v));
   return (
     <div class="tl-week" style={`--n:${n}`}>

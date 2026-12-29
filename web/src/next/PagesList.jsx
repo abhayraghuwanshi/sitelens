@@ -1,3 +1,4 @@
+import { smooth } from '@shared/graph.js';
 import { useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
@@ -64,7 +65,7 @@ function Ticker({ t, wide = false }) {
   const pts = sm.map((v, i) => `${((i / (sm.length - 1 || 1)) * w).toFixed(1)},${(h - 1.5 - (v / max) * (h - 3)).toFixed(1)}`).join(' ');
   return (
     <span class={`tk ${tone}`} title={`Last ${TREND_DAYS} days: ${fmt(t.now)} visits, against ${fmt(t.before)} the ${TREND_DAYS} before`}>
-      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true"><polyline points={pts} /></svg>
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true"><path d={smooth(pts)} /></svg>
       <span class="tk-pct">{pct == null ? '—' : fresh ? '▲ New' : `${pct > 0 ? '▲' : pct < 0 ? '▼' : ''}${Math.abs(pct)}%`}</span>
     </span>
   );

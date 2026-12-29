@@ -1,3 +1,4 @@
+import { curve } from '@shared/graph.js';
 import { useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
@@ -113,7 +114,7 @@ function Spark({ s, tone }) {
   const v = s.days, W = 72, H = 22, mx = Math.max(1, ...v);
   const X = (i) => (i / (v.length - 1)) * W, Y = (y) => H - 2 - (y / mx) * (H - 4);
   const mi = Math.round((Date.parse(s.mark) - Date.parse(s.from)) / 86_400_000);
-  const line = v.map((y, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(y).toFixed(1)}`).join(' ');
+  const line = curve(v.map((y, i) => [X(i), Y(y)]));
   return (
     <span class="pt-sparkw">
     <svg class={`pt-spark ${tone || ''}`} viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden="true">
@@ -184,7 +185,7 @@ function Thumb({ a }) {
     return (
       <span class="pt-thw">
       <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden="true">
-        <path d={v.map((y, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(y).toFixed(1)}`).join(' ')} fill="none" stroke="var(--accent)" stroke-width="1.4" />
+        <path d={curve(v.map((y, i) => [X(i), Y(y)]))} fill="none" stroke="var(--accent)" stroke-width="1.4" />
         {mi >= 0 && mi < days && <><line x1={X(mi)} x2={X(mi)} y1="0" y2={H} stroke="var(--text-3)" stroke-dasharray="2 2" /><circle cx={X(mi)} cy={Y(v[mi])} r="2.4" fill="var(--text)" /></>}
       </svg>
       <HoverLayer count={v.length} text={(i) => `${shortDay(dayOf(a.series.from, i))} · ${fmt(v[i])} ${v[i] === 1 ? 'visit' : 'visits'}`} />
@@ -238,7 +239,7 @@ function ProofChart({ s }) {
   if (n < 2) return null;
   const mx = Math.max(1, ...v) * 1.1, W = 600, H = 90;
   const X = (i) => (i / (n - 1)) * W, Y = (y) => H - (y / mx) * (H - 4);
-  const line = v.map((y, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(y).toFixed(1)}`).join(' ');
+  const line = curve(v.map((y, i) => [X(i), Y(y)]));
   const mi = Math.round((Date.parse(s.mark) - Date.parse(s.from)) / 86_400_000);
   const pos = `${((mi / (n - 1)) * 100).toFixed(1)}%`;
   const near = (a, b) => Math.abs(a - b) < 6;

@@ -53,17 +53,17 @@ export function whatText(kind, entries) {
 const usualDay = (n) => (n < 1 ? 'Usually less than 1 a day' : `Usually ${num(n >= 10 ? Math.round(n) : n)} a day`);
 const known = (n) => Number.isFinite(n);
 
-// The numbers of a post, for its card: [{ value, label, note, days }], or [] when it isn't about one.
+// The numbers of a post, for its card: [{ value, label, note, days, usual }], or [] when it isn't about one.
 // Several UTM links are a list, as each opens its own numbers.
 export function figuresOf(kind, entries) {
   const [e, ...rest] = entries;
-  if (kind === 'result') return entries.map((x) => ({ value: num(x.value), label: x.label, note: known(x.usual) ? usualDay(x.usual) : '', days: x.days }));
+  if (kind === 'result') return entries.map((x) => ({ value: num(x.value), label: x.label, note: known(x.usual) ? usualDay(x.usual) : '', days: x.days, usual: x.usual }));
   if (kind === 'change') {
     const too = rest.length ? `. ${rest.map((x) => `“${x.what}”`).join(' and ')} ${rest[0].up ? 'rose' : 'fell'} too` : '';
-    return [{ value: num(e.value), label: e.what, note: `${usualDay(e.usual)}${too}`, days: e.days }];
+    return [{ value: num(e.value), label: e.what, note: `${usualDay(e.usual)}${too}`, days: e.days, usual: e.usual }];
   }
   if (kind !== 'link' || rest.length) return [];
-  return [{ value: num(e.value), label: `${e.first ? 'first ' : ''}${e.value === 1 ? 'visit' : 'visits'} from ${e.name}`, note: e.first ? '' : known(e.usual) ? usualDay(e.usual) : 'Its busiest day yet', days: e.days }];
+  return [{ value: num(e.value), label: `${e.first ? 'first ' : ''}${e.value === 1 ? 'visit' : 'visits'} from ${e.name}`, note: e.first ? '' : known(e.usual) ? usualDay(e.usual) : 'Its busiest day yet', days: e.days, usual: e.first ? undefined : e.usual }];
 }
 
 // The news itself in one line, for a question about it.

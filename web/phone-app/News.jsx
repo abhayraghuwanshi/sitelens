@@ -160,7 +160,7 @@ function Post({ r, when, open, show }) {
   const inside = (
     <>
       <span class="face"><SiteIcon site={{ id: r.site, label: r.product, host: r.host, demo: r.demo }} /><Mark r={r} /></span>
-      <span class="grow"><span class="post-top"><b>{r.product}</b> {rest}</span>{r.figures.length > 0 ? <NumberCard figures={r.figures} tone={r.link && r.kind === 'link' && r.figures[0].note ? 'up' : r.tone} /> : <><span class="lines">{r.title}</span>{more && <small class="lines">{more}</small>}</>}{r.picture && <PictureCard src={r.picture} host={r.host} />}{r.tie && <small class="tie">{r.tie}</small>}
+      <span class="grow"><span class="post-top"><b>{r.product}</b> {rest}</span>{r.figures.length > 0 ? <NumberCard figures={r.figures} tone={r.link && r.kind === 'link' && r.figures[0].note ? 'up' : r.tone} day={when} date={r.date} /> : <><span class="lines">{r.title}</span>{more && <small class="lines">{more}</small>}</>}{r.picture && <PictureCard src={r.picture} host={r.host} />}{r.tie && <small class="tie">{r.tie}</small>}
         <span class="tags"><span class={`state state-${r.tone}`}>{r.what}</span>{r.state && <span class={`state state-${r.state}`}>{STATE[r.state] || r.state}</span>}</span>
       </span>
     </>

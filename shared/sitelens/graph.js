@@ -1,4 +1,4 @@
-// Drawing helpers for the graphs: the phone page's line and the Timeline's line and bars.
+// Drawing helpers for the graphs. Every line in Kauzl is drawn with curve(): smooth, and never past its own points.
 
 // The numbers up the side of the graph: from 0, in round steps, to just above the highest value.
 // At most four steps, so they stay easy to read. Things you count never get half steps.
@@ -26,6 +26,8 @@ export function curve(p) {
     return `${d}C${f(p[i][0] + h)} ${f(p[i][1] + t[i] * h)} ${f(q[0] - h)} ${f(q[1] - t[i + 1] * h)} ${f(q[0])} ${f(q[1])}`;
   }, `M${f(p[0][0])} ${f(p[0][1])}`);
 }
+// The same from a polyline's points, "x,y x,y".
+export const smooth = (points) => curve(points.trim().split(/\s+/).filter(Boolean).map((p) => p.split(',').map(Number)));
 // The same curve as `n` evenly spaced points, so any shape can become any other.
 export function sample(p, n) {
   if (p.length < 2) return Array.from({ length: n }, () => p[0]);

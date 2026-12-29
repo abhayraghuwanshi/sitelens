@@ -13,7 +13,7 @@ import { linkKey } from './LinkItem.jsx';
 import { remember } from './AskPost.jsx';
 
 // Home's feed (server/feed.mjs): one entry per product, day and kind of news, newest first.
-// Each kind has its own shape: results are figures, a change is two weeks of bars, what
+// Each kind has its own shape: results are figures, a change is a line of two weeks, what
 // shipped is a line, an issue or pull request has its state, and a mention is quoted.
 // The sources meet inside an entry too: a change says what went out around it, and a post or a
 // release what followed it. Icons and colours are the phone's as well (shared/sitelens/news.js).
@@ -151,7 +151,7 @@ function Entry({ item, when: [name, on] }) {
       </span>
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>{product.label}</b> {from && `${from} · `}<span title={on}>{name}</span><span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>{entries.some((e) => e.unread) && <em>New</em>}</span>
-        {figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} /> : <Body entries={entries} product={product} />}
+        {figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} day={name} date={date} /> : <Body entries={entries} product={product} />}
         {item.picture && <PictureCard src={item.picture} host={product.host} />}
         {tie && <span class="nx-fe-tie"><Icon name="link" size={13} />{tie}</span>}
       </div>
@@ -229,15 +229,6 @@ const BODY = {
 };
 BODY.said = BODY.note;
 const some = (list) => list.slice(0, 2).join(' · ') + (list.length > 2 ? ` and ${list.length - 2} more` : '');
-
-export function Bars({ days, up }) {
-  const top = Math.max(1, ...days);
-  return (
-    <span class={`nx-fe-bars${up ? ' up' : ''}`} role="img" aria-label={`The last ${days.length} days: ${days.map(num).join(', ')}`}>
-      {days.map((v, i) => <i key={i} class={v ? '' : 'none'} style={{ height: `${Math.max(6, Math.round((v / top) * 100))}%` }} />)}
-    </span>
-  );
-}
 
 /* ---------- Beside the feed ---------- */
 

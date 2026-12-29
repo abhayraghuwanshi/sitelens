@@ -1,3 +1,4 @@
+import { smooth } from '@shared/graph.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
 import { useAsync, usePersistent } from '../hooks.js';
@@ -519,9 +520,9 @@ function QueryTrend({ days, to, bingWeeks, loading, market = 'US' }) {
           <small class="qt-pl">Searches a week{hasBing ? <> · <i class="qt-key g" />Google <i class="qt-key b" />Bing ({market} keyword data)</> : ` · Google · Bing’s ${market} keyword data has none`}</small>
           <div class="qt-box">
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              <polygon points={`0,100 ${gLine} 100,100`} class="qt-ga" />
-              <polyline points={gLine} class="qt-gl" vector-effect="non-scaling-stroke" />
-              {hasBing && <polyline points={bLine} class="qt-bl" vector-effect="non-scaling-stroke" />}
+              <path d={`${smooth(gLine)}L100 100L0 100Z`} class="qt-ga" />
+              <path d={smooth(gLine)} class="qt-gl" vector-effect="non-scaling-stroke" />
+              {hasBing && <path d={smooth(bLine)} class="qt-bl" vector-effect="non-scaling-stroke" />}
             </svg>
             {endLabel(f(W[0].g), SY(W[0].g), 'l')}
             {endLabel(f(W[N - 1].g), SY(W[N - 1].g), 'r')}
@@ -533,7 +534,7 @@ function QueryTrend({ days, to, bingWeeks, loading, market = 'US' }) {
           <div class="qt-box pos">
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               {guides.map((g) => <line key={g} x1="0" x2="100" y1={PY(g)} y2={PY(g)} class="qt-guide" vector-effect="non-scaling-stroke" />)}
-              {pLine && <polyline points={pLine} class="qt-pline" vector-effect="non-scaling-stroke" />}
+              {pLine && <path d={smooth(pLine)} class="qt-pline" vector-effect="non-scaling-stroke" />}
             </svg>
             {guides.map((g) => <span key={g} class="qt-gl-l" style={`top:${PY(g)}%`}>#{g}</span>)}
             {firstP != null && endLabel(`#${Math.round(firstP)}`, PY(firstP), 'l p')}

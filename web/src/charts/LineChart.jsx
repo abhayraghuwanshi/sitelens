@@ -1,3 +1,4 @@
+import { curve } from '@shared/graph.js';
 import { useState } from 'preact/hooks';
 import { useElementWidth } from '../hooks.js';
 import { placeAnnotations, kindColor } from './annotations.js';
@@ -42,19 +43,18 @@ export function LineChart({ series, labels, height = 240, format = String, area 
   const markers = placeAnnotations(annotations, dates);
   const hoverNotes = hover === null ? [] : markers.find((m) => m.i === hover)?.items || [];
 
-  const line = (values) =>
-    values.map((v, i) => (Number.isFinite(v) ? `${i === 0 || !Number.isFinite(values[i - 1]) ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}` : '')).join('');
-
-  // The shading under a line, one piece per run of known days, so a gap isn't shaded.
-  const shadeUnder = (values) => {
+  // One smooth line per run of known days, so a gap is neither crossed nor shaded.
+  const runsOf = (values) => {
     const runs = [];
     values.forEach((v, i) => {
       if (!Number.isFinite(v)) return;
-      if (i > 0 && Number.isFinite(values[i - 1])) runs.at(-1).push(i);
-      else runs.push([i]);
+      if (!(i > 0 && Number.isFinite(values[i - 1]))) runs.push([]);
+      runs.at(-1).push([x(i), y(v)]);
     });
-    return runs.map((run) => `M${x(run[0])},${h}${run.map((i) => `L${x(i).toFixed(1)},${y(values[i]).toFixed(1)}`).join('')}L${x(run.at(-1))},${h}Z`).join('');
+    return runs;
   };
+  const line = (values) => runsOf(values).filter((run) => run.length > 1).map(curve).join('');
+  const shadeUnder = (values) => runsOf(values).filter((run) => run.length > 1).map((run) => `${curve(run)}L${run.at(-1)[0]} ${h}L${run[0][0]} ${h}Z`).join('');
 
   const indexAt = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -206,10 +206,10 @@ export function niceMax(value) {
 export function Sparkline({ values, width = 120, height = 32 }) {
   const max = Math.max(1, ...values);
   const n = values.length;
-  const pts = values.map((v, i) => `${n <= 1 ? 0 : (i / (n - 1)) * width},${height - 2 - (v / max) * (height - 4)}`);
+  const pts = values.map((v, i) => [n <= 1 ? 0 : (i / (n - 1)) * width, height - 2 - (v / max) * (height - 4)]);
   return (
     <svg width={width} height={height} aria-hidden="true" style={{ display: 'block' }}>
-      <polyline points={pts.join(' ')} fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+      <path d={curve(pts)} fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
     </svg>
   );
 }

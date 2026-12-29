@@ -1,3 +1,4 @@
+import { DayLine } from '../src/components/PostCards.jsx';
 import { Badge, Glyph, ICON } from './looks.jsx';
 import { useData } from './data.js';
 import { lastOn } from './Look.jsx';
@@ -7,7 +8,6 @@ import { say } from './words.js';
 // One UTM link: how many it brought, on which days, and from where.
 export function LinkSheet({ is, link, graph, close }) {
   const { data, error, retry } = useData(`/phone/link?${new URLSearchParams({ site: link.site, name: link.name })}`);
-  const top = Math.max(1, ...(data?.days || []));
   return (
     <div class={`cover cover-${is}`} role="dialog" aria-modal="true" aria-label={link.name}>
       <button type="button" class="scrim dark" aria-label="Close" onClick={close} />
@@ -22,8 +22,7 @@ export function LinkSheet({ is, link, graph, close }) {
                   {data.total > data.best.value && <p><b>{say(data.best.value)}</b><small>on its best day, {lastOn(data.best.date)}</small></p>}
                 </div>
                 <h3>Last 28 days</h3>
-                <div class="link-days" role="img" aria-label={`Visits a day from ${lastOn(data.start)} to today: ${data.days.join(', ')}`}>{data.days.map((n, i) => <i key={i} class={n ? '' : 'none'} style={{ height: `${n ? Math.max(6, Math.round((n / top) * 100)) : 3}%` }} />)}</div>
-                <p class="link-ends"><span>{lastOn(data.start)}</span><span>Today</span></p>
+                <DayLine days={data.days} from={lastOn(data.start)} to="Today" last={new Date(Date.parse(`${data.start}T00:00:00Z`) + (data.days.length - 1) * 86_400_000).toISOString().slice(0, 10)} />
                 <h3>Where people clicked it</h3>
                 <Rows items={data.from} id={(r) => r.name} row={(r) => <><Badge kind={r.place} /><span class="grow one">{r.name}</span><b>{say(r.n)}</b></>} />
               </>

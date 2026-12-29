@@ -1,7 +1,7 @@
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
-import { Bars } from './Feed.jsx';
+import { DayLine } from '../components/PostCards.jsx';
 
 // One UTM link in the side panel (server/links.mjs): what it brought, on which days, and from
 // where. Its key is "site id|utm_campaign".
@@ -26,8 +26,7 @@ export function LinkItem({ id }) {
       <p class="m-0">{num(x.total)} {x.total === 1 ? 'visit' : 'visits'} to {x.label} since {on(x.first)}.{x.total > x.best.value && ` Its best day was ${on(x.best.date)}, with ${num(x.best.value)}.`}</p>
       <section aria-label="Last 28 days">
         <h3 class="nx-label-sm">Last 28 days</h3>
-        <Bars days={x.days} up />
-        <p class="nx-utm-ends"><span>{on(x.start)}</span><span>Today</span></p>
+        <DayLine days={x.days} from={on(x.start)} to="Today" last={new Date(Date.parse(`${x.start}T00:00:00Z`) + (x.days.length - 1) * 86_400_000).toISOString().slice(0, 10)} />
       </section>
       <section aria-label="Where people clicked it">
         <h3 class="nx-label-sm">Where people clicked it</h3>

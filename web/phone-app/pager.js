@@ -38,8 +38,9 @@ export function usePager({ tabs, on, pick }) {
     const start = (e) => {
       if (leaving) return;
       const p = e.touches[0];
-      // Two fingers, the screen's very edge (Safari's back), and rows that scroll sideways themselves are not ours.
-      const ours = e.touches.length === 1 && p.clientX > 12 && p.clientX < innerWidth - 12 && !e.target.closest('.names, .looks, .people');
+      // Two fingers, the screen's very edge (Safari's back), rows that scroll sideways themselves and a graph in the feed
+      // (sliding reads its days) are not ours.
+      const ours = e.touches.length === 1 && p.clientX > 12 && p.clientX < innerWidth - 12 && !e.target.closest('.names, .looks, .people, .pc-line');
       t = ours ? { x: p.clientX, y: p.clientY, dx: 0, axis: '', trail: [], target: e.target } : null;
     };
     const move = (e) => {

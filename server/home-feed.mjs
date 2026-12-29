@@ -1,5 +1,7 @@
 // Public, fictional data only. Use the same labels, source filters and comparisons
 // as the web and phone feeds, without fetching anything from a visitor's account.
+import { feedLine } from '../shared/sitelens/feed-line.js';
+import { curve } from '../shared/sitelens/graph.js';
 import { SOURCES, afterText, aroundText, brandOf, figuresOf, fromText, toneOf, whatText } from '../shared/sitelens/news.js';
 import { BRAND_MARKS, BRAND_NAMES } from '../shared/brand-marks.js';
 
@@ -67,37 +69,34 @@ function chartData(label, values, period) {
 
 function spark(label, values, period) {
   const peak = Math.max(...values);
-  const points = values.map((v, i) => `${(100 * i / (values.length - 1)).toFixed(2)},${(26 - v / peak * 24).toFixed(2)}`);
+  const line = curve(values.map((v, i) => [100 * i / (values.length - 1), 26 - v / peak * 24]));
   return `<span ${chartData(label, values, period)}>
-    <svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline vector-effect="non-scaling-stroke" points="${points.join(' ')}"/></svg>
+    <svg viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="${line}"/></svg>
   </span>`;
 }
 
-// One layout for the feed's charts. Continuous usage gets a line, daily
-// totals get bars. The dashed guide is the alert level or a typical day.
+// One layout and one smooth line for every chart in the feed. The dashed guide is the alert
+// level or a typical day.
 function feedChart({ label, value, note, values, reference, usage = false }) {
-  const last = values.at(-1);
-  const peak = Math.max(...values);
   const floor = usage ? 40 : 0;
-  const ceiling = usage ? 100 : peak;
-  const height = n => 100 * (n - floor) / (ceiling - floor);
-  const points = values.map((v, i) => `${(100 * i / (values.length - 1)).toFixed(2)},${(100 - height(v)).toFixed(2)}`);
-  const plot = usage ? `
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Memory rose from ${values[0]}% to ${last}% in the last hour, peaking at ${peak}%">
-      <polyline points="${points.join(' ')}" stroke="currentColor" stroke-width="2.25" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"/>
-    </svg>
-    <i style="bottom:${height(last)}%"></i>`
-    : values.map(n => `<i style="height:${height(n).toFixed(2)}%"></i>`).join('');
+  const line = feedLine(values, { usual: reference, floor, top: usage ? 100 : null });
   const unit = usage ? '%' : '';
+  const told = usage ? `Memory rose from ${values[0]}% to ${values.at(-1)}% in the last hour, peaking at ${Math.max(...values)}%`
+    : `${label} on each of the last ${values.length} days: ${values.join(', ')}. Usually ${reference}`;
   return `<span class="figure">
     <span class="measure"><span>${label}</span><b>${value}</b><small>${note}</small></span>
-    <span class="plot" style="--reference:${height(reference).toFixed(2)}%">
+    <span class="plot" style="--reference:${line.usual.toFixed(2)}%">
       <span class="scale" aria-hidden="true">
-        ${usage ? '' : `<span>${peak}</span>`}
+        ${usage ? '' : `<span>${line.high}</span>`}
         <span class="reference">${reference}${unit}</span>
         <span>${floor}${unit}</span>
       </span>
-      <span class="${usage ? 'history' : 'bars'}" ${chartData(label, values, usage ? 'hour' : 'days')}>${plot}</span>
+      <span class="history" ${chartData(label, values, usage ? 'hour' : 'days')}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="${told}">
+          <path d="${line.path}" stroke="currentColor" stroke-width="2.25" vector-effect="non-scaling-stroke" fill="none" stroke-linejoin="round"/>
+        </svg>
+        <i style="bottom:${line.last}%"></i>
+      </span>
       <small><span>${usage ? '1h ago' : values.length + ' days ago'}</span><span>${usage ? 'Now' : 'Yesterday'}</span></small>
     </span>
   </span>`;
@@ -287,7 +286,6 @@ for (const chart of demo.querySelectorAll('[data-chart]')) {
   const { chart: label, period, values } = chart.dataset;
   const samples = values.split(',').map(Number);
   const last = samples.length - 1;
-  const bars = chart.querySelectorAll('.bars > i');
   const unit = label === 'App Store downloads' ? 'downloads' : label.toLowerCase();
   const range = document.createElement('input');
   range.type = 'range';
@@ -309,7 +307,7 @@ for (const chart of demo.querySelectorAll('[data-chart]')) {
     range.value = i;
     tip.textContent = reading(i);
     range.setAttribute('aria-valuetext', tip.textContent);
-    const x = bars.length ? (i + 0.5) / samples.length : i / last;
+    const x = i / last;
     chart.style.setProperty('--point', (x * 100) + '%');
     chart.classList.add('inspecting');
     const bounds = chart.closest('.feed, .widget').getBoundingClientRect();
@@ -317,7 +315,6 @@ for (const chart of demo.querySelectorAll('[data-chart]')) {
     const half = tip.offsetWidth / 2 + 6;
     const anchor = Math.max(bounds.left + half, Math.min(bounds.right - half, rect.left + x * rect.width));
     tip.style.left = (anchor - rect.left) + 'px';
-    bars.forEach((bar, index) => bar.classList.toggle('selected', index === i));
   }
   const hide = () => chart.classList.remove('inspecting');
   range.setAttribute('aria-valuetext', reading(last));
@@ -326,7 +323,7 @@ for (const chart of demo.querySelectorAll('[data-chart]')) {
     if (e.pointerType !== 'mouse' || e.buttons) return;
     const rect = chart.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
-    show(Math.min(last, Math.max(0, bars.length ? Math.floor(x * samples.length) : Math.round(x * last))));
+    show(Math.min(last, Math.max(0, Math.round(x * last))));
   };
   range.onpointerleave = e => { if (e.pointerType === 'mouse') hide(); };
   range.onblur = hide;
@@ -457,18 +454,12 @@ export const FEED_CSS = `
 .plot [data-chart]::before { content: ""; position: absolute; inset: auto 0 var(--reference); border-top: 1px dashed #96968d; pointer-events: none; }
 .history svg { display: block; width: 100%; height: 100%; position: relative; }
 .history i { position: absolute; right: 0; transform: translate(50%,50%); width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.bars { gap: 1.5%; align-items: end; }
-.bars i { flex: 1; background: #516788; border-radius: 3px 3px 0 0; }
-.bars i:last-of-type { background: var(--series); }
 [data-chart] { display: block; position: relative; min-width: 0; }
-[data-chart].bars { display: flex; }
 [data-chart] input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: crosshair; touch-action: pan-y; }
 [data-chart]:has(:focus-visible) { outline: 2px solid var(--paper); outline-offset: 3px; }
 .reading { display: none; position: absolute; z-index: 2; transform: translateX(-50%); bottom: calc(100% + 5px); padding: 4px 9px; border-radius: 7px; white-space: nowrap; background: var(--paper); color: var(--ink); font: 600 12px/1.4 var(--font); font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px #0004; pointer-events: none; }
 .inspecting .reading { display: block; }
-.inspecting:not(.bars)::after { content: ""; position: absolute; inset: 0 auto 0 var(--point); border-left: 1px dashed currentColor; pointer-events: none; }
-.bars.inspecting i:not(.selected) { opacity: .55; }
-.bars.inspecting i.selected { background: var(--series); }
+.inspecting::after { content: ""; position: absolute; inset: 0 auto 0 var(--point); border-left: 1px dashed currentColor; pointer-events: none; }
 @media (max-width: 980px) {
   .preview { grid-template-columns: 290px minmax(0, 1fr); gap: 16px; }
   .widget:not(.numbers) { padding-inline: 12px; }
