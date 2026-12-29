@@ -1,6 +1,7 @@
 import { render } from 'preact';
-import '@fontsource-variable/sn-pro';
+import '@fontsource-variable/google-sans';
 import './phone.css';
+import { open } from './data.js';
 import { openUp } from './opening.js';
 import { Phone } from './Phone.jsx';
 
@@ -8,5 +9,5 @@ import { Phone } from './Phone.jsx';
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 const root = document.getElementById('phone');
-render(<Phone />, root);
-openUp(root);
+// With what was saved last time, if anything: it takes a moment to read, and never holds the app up.
+open().catch(() => {}).then(() => { render(<Phone />, root); openUp(root); });

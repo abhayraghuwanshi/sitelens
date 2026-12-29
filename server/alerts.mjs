@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { isApp } from '../shared/stores.js';
+import { limitFigure } from './limits.mjs';
 import { alertHandles } from './handles.mjs';
 import { ValidationError } from './store.mjs';
 
@@ -648,7 +649,7 @@ export function createAlerts({
         const show = (v) => (u.unit === 'bytes' ? sizeText(v) : num(v));
         out.alerts.push(alert(t, { ...base, direction: 'up',
           part: u.key, key: `db:${db.id}:${u.key}:${reached ? 'full' : 'near'}:${localDay(t).slice(0, 7)}`,
-          title: `${db.name}: ${u.label.toLowerCase()} ${reached ? 'limit reached' : `${Math.floor(share * 100)}% used`}`,
+          what: u.label, title: `${db.name}: ${u.label.toLowerCase()} ${reached ? 'limit reached' : `${Math.floor(share * 100)}% used`}`,
           detail: `${show(u.value)} of ${show(u.of)} on ${db.platform}.`,
           value: u.value, baseline: u.of, change: null, share }));
       }
@@ -674,7 +675,7 @@ export function createAlerts({
         const reached = share >= full;
         out.alerts.push(alert(t, { rule: 'hosting', direction: 'up', subject: { type: 'host', id: app.id, label: app.name }, siteId: app.siteId, link: `#/hosting?item=${encodeURIComponent(app.id)}`, url: app.url,
           part: u.key, key: `host:${app.id}:${u.key}:${reached ? 'full' : 'near'}:${localDay(t).slice(0, 7)}`,
-          title: `${app.name}: ${u.key} ${reached ? 'is full' : `${Math.floor(share * 100)}% used`}`,
+          what: u.key, among: u.among, title: `${app.name}: ${u.key} ${reached ? 'is full' : `${Math.floor(share * 100)}% used`}`,
           detail: `${sizeText(u.value)} of ${sizeText(u.of)} on ${app.platform}${u.among > 1 ? `, the fullest of ${u.among}` : ''}${say}. ${todo}`,
           value: u.value, baseline: u.of, change: null, share, full: reached }));
       }
@@ -689,7 +690,7 @@ export function createAlerts({
     return Object.entries(checked).flatMap(([rule, got]) => {
       const before = old.filter((w) => w.rule === rule);
       if (!got) return before;
-      return [...got.alerts.filter((a) => a.share).map(({ key, title, detail, subject, siteId, link, url = '', share, full = share >= 1 }) => ({ key, rule, title, detail, subject, siteId, link, url, share, full, seen: t })),
+      return [...got.alerts.filter((a) => a.share).map(({ key, title, detail, subject, siteId, link, url = '', share, full = share >= 1, part, what, among, value, baseline }) => ({ key, rule, part, what, among, value, of: baseline, title, detail, subject, siteId, link, url, share, full, seen: t })),
         ...before.filter((w) => got.missed?.includes(w.subject.id))];
     });
   }
@@ -823,13 +824,15 @@ export function createAlerts({
         labels: RULE_LABELS,
       };
     },
-    // What is close to a limit as of the last check, the fullest first, each with its alert's id.
+    // What is close to a limit as of the last check, the fullest first, each with its alert's id and
+    // its numbers for a card.
     async warnings() {
       const s = await store.get();
       const cfg = normalizeSettings(s.alertSettings || {});
       if (!cfg.enabled) return [];
       return (s.alertState?.warnings || []).filter((w) => cfg.rules[w.rule]?.enabled && w.share >= cfg.rules[w.rule].full)
-        .map((w) => ({ ...w, id: (s.alerts || []).find((a) => a.key === w.key)?.id || '' }))
+        .map((w) => ({ ...w, id: (s.alerts || []).find((a) => a.key === w.key)?.id || '',
+          ...(w.what ? { figure: limitFigure({ w, saved: s, today: new Date(now()).toISOString().slice(0, 10), mark: cfg.rules[w.rule].full }) } : {}) }))
         .sort((a, b) => b.share - a.share);
     },
     // Unread count overall and per site, for the sidebar and the phone badge.

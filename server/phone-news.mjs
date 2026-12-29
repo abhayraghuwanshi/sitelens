@@ -1,5 +1,5 @@
 // The phone app's Home: the same feed as the web's Home (feed.mjs), said in short lines.
-//   GET /api/phone/news?site=   → { days: [{ date, name, on, rows }], products, repos, warnings, facts, errors }
+//   GET /api/phone/news?site=   → { days: [{ date, name, on, rows }], products, repos, warnings, errors }
 //   GET /api/phone/news?of=product:<id>   the same for a product without a website
 import { cleanTitle } from './phone.mjs';
 import { FEED_DAYS } from './feed.mjs';
@@ -81,22 +81,6 @@ export function newsDays({ items, today }, site = 'all') {
   return days;
 }
 
-// One product's numbers for the top of its feed, its main result first. `metric` is the number each
-// one opens, and `source` the posts it belongs to.
-export function factsOf(product, main) {
-  const { web, app, github, hosting, social } = product?.sources || {};
-  const has = main && main.value !== null;
-  const facts = [
-    has && { n: main.value, label: main.label, was: main.was, metric: main.metric, source: '' },
-    web && { n: web.value, label: web.label, was: web.previous, metric: 'visits', source: 'web' },
-    app && app.value !== null && { n: app.value, label: lower(app.label), was: app.previous, metric: `goal:${app.label}`, source: 'app' },
-    github && { n: github.value, label: github.label, was: null, metric: '', source: 'github' },
-    hosting && { n: hosting.value, label: hosting.label, was: null, metric: '', source: 'hosting' },
-    social?.value > 0 && { n: social.value, label: social.label, was: null, metric: '', source: 'social' },
-  ].filter(Boolean);
-  return facts.filter((f, i) => facts.findIndex((x) => x.label === f.label) === i);
-}
-
 export function createPhoneNews({ feed, calendar, store }) {
   // Visits for a product with no result of its own: 28 whole days, and the 28 before.
   async function visits(site, last) {
@@ -123,8 +107,7 @@ export function createPhoneNews({ feed, calendar, store }) {
     }));
     return {
       site, days: newsDays(got, site), products,
-      warnings: (got.warnings || []).map(({ id, product, app, source, title, detail, share, full, url, via }) => ({ id, key: product.key, product: product.label, site: product.site || '', host: product.host || '', demo: Boolean(product.demo), from: fromText([{ via }]), logo: brandOf([{ via }]), app, source, title, detail, share, full, url })),
-      facts: of ? factsOf(got.product, products[0]) : [],
+      warnings: (got.warnings || []).map(({ id, product, app, source, title, detail, figure, full, url, via }) => ({ id, key: product.key, product: product.label, site: product.site || '', host: product.host || '', demo: Boolean(product.demo), from: fromText([{ via }]), logo: brandOf([{ via }]), app, source, title, detail, figure, full, url })),
       repos: !of ? got.openSource.map((r) => ({ name: r.short, full: r.name, url: `https://github.com/${r.name}`, about: r.description || '', stars: r.stars, gained: r.starsGained, downloads: r.downloads || 0, issues: r.issuesOpen, pulls: r.pullsOpen, more: [r.issuesOpen > 0 && some(r.issuesOpen, 'open issue'), r.pullsOpen > 0 && some(r.pullsOpen, 'open pull request')].filter(Boolean).join(', ') || r.description || '' })) : [],
       errors: got.errors,
     };

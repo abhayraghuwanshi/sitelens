@@ -97,6 +97,7 @@ export const BRAND_NAMES = {
   "googleads": "Google Ads",
   "mongodb": "MongoDB",
   "redis": "Redis",
+  "upstash": "Upstash",
   "producthunt": "Product Hunt",
   "pagespeed": "PageSpeed",
   "slack": "Slack"

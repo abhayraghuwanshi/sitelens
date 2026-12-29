@@ -5,8 +5,6 @@ import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { Page } from './Page.jsx';
 import { Attachment, Eyebrow } from './PageTimeline.jsx';
-import { AddTodo } from '../components/Todos.jsx';
-import { runTodo, findingTodo, isProblem } from './checkTodo.js';
 
 // Diagnose (docs/redesign/prototype.html → Diagnose): pick a page, run a check
 // on it. Each run is kept and posted on that page's timeline (server/diagnose.mjs
@@ -67,10 +65,8 @@ export function DiagnoseView({ site, params }) {
           <div class="pt-hd"><span class="pt-av you">A</span><span class="pt-from"><b>You</b><small>to {result.path} · just now</small></span></div>
           <Eyebrow label={NAME[result.tool]} tone={result.tone} />
           <h3 class="pt-title">{result.headline.replace(/^./, (c) => c.toUpperCase())}</h3>
-          <Attachment a={{ title: `${NAME[result.tool]} result`, cells: result.cells, findings: result.findings }} date={result.date} site={site}
-            todoOf={(result.findings || []).filter(isProblem).length > 1 ? (f) => (isProblem(f) ? findingTodo({ site, path: result.path, tool: result.tool, finding: f }) : null) : null} />
+          <Attachment a={{ title: `${NAME[result.tool]} result`, cells: result.cells, findings: result.findings }} date={result.date} />
           <div class="nx-btns">
-            {(result.findings || []).some(isProblem) && <AddTodo site={site} class="btn primary" label="To-do" todo={runTodo({ site, path: result.path, tool: result.tool, headline: result.headline, findings: result.findings, date: fmtD(result.date) })} />}
             <a class="btn" href={timeline}>See it on the page’s timeline</a><button type="button" class="btn ghost" onClick={() => setResult(null)}>Close</button></div>
         </div>
       )}

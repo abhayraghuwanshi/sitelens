@@ -62,6 +62,9 @@ test('sync writes a ghstats-compatible database the GitHub views can read', asyn
     const app = o.repos.find((r) => r.name === 'me/app');
     assert.equal(app.stars, 12);
     assert.equal(app.starsGained, 0, 'first-ever snapshot is the baseline, not +12');
+    // Days from before the first count are unknown, so the graph doesn't jump from 0 to 12.
+    assert.deepEqual(o.series.stars, [null, null, null, null, null, null, 12]);
+    assert.deepEqual([o.since.stars, o.since.downloads], [daysAgo(0), '']);
     assert.equal(o.historyStart, daysAgo(13), 'coverage = the 14-day window before the first sync');
     assert.equal(app.views, 9);
     assert.equal(app.clones, 4);

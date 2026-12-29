@@ -132,13 +132,10 @@ function GitHubOverview({ range, site }) {
       <Card title={`${METRICS.find((m) => m.key === metric).label} ${scope ? `across ${scope.host || 'this site'}’s repos` : 'across all repos'}`}
         sub={`Last data ${data.data.lastSync || '—'}`}
         actions={<Segmented label="Metric" value={metric} options={METRICS} onChange={setMetric} />}>
-        <LineChart labels={labels} series={[{ label: METRICS.find((m) => m.key === metric).label, values: series[metric] }]}
+        <LineChart labels={labels} series={[{ label: METRICS.find((m) => m.key === metric).label, values: series[metric].map((v) => v ?? NaN) }]}
           format={(v, axis) => formatNumber(v, { compact: axis })} height={240} area={metric !== 'stars'}
           annotations={notes.annotations.filter((a) => a.kind === 'release' || !a.scope)} dates={data.data.range.dates} />
-        {data.data.historyStart > data.data.range.start && (
-          <p class="note">History starts {data.data.historyStart}: GitHub only serves the last 14 days of traffic, so days before that are empty, not zero traffic.
-            To fill them, use <a href="#/settings?i=github">Settings → GitHub → Import older history</a> with an old ghstats database.</p>
-        )}
+        <Since since={data.data.since} start={data.data.range.start} metric={metric} />
         {metric === 'downloads' && <p class="note">Daily downloads are the change between daily snapshots of each repo’s release total; a day without a snapshot rolls into the next one.</p>}
       </Card>
       <Issues list={data.data.issues} open={totals.issuesOpen} blocked={data.data.issuesBlocked} showRepo />
@@ -252,6 +249,24 @@ function Pulls({ list, showRepo = false }) {
 }
 
 // `single`: the site has just this repo, so its page is the site's GitHub section.
+// Where a graph starts and why, while the days on screen go back further than what's known.
+function Since({ since, start, metric = '' }) {
+  const on = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const late = (iso) => iso && iso > start;
+  const traffic = (!metric || metric === 'views' || metric === 'clones') && late(since.traffic);
+  const from = metric === 'stars' ? since.stars : metric === 'downloads' ? since.downloads : metric ? '' : since.downloads || since.stars;
+  if (!traffic && !late(from)) return null;
+  return (
+    <p class="note">
+      {traffic && <>GitHub only shares the last 14 days of views and clones, so they start on {on(since.traffic)}. </>}
+      {late(from) && (metric === 'stars' ? <>Kauzl began counting stars on {on(from)}, so the graph starts there. </>
+        : <>GitHub shares only the total number of downloads, not each day’s, so {metric ? 'the daily graph starts' : 'daily downloads and stars start'} on {on(from)}, when Kauzl began counting. </>)}
+      It grows every day from here.
+      {traffic && <> Older numbers can come from <a href="#/settings?i=github">an old ghstats database</a>.</>}
+    </p>
+  );
+}
+
 function RepoDetail({ name, range, site, single = false }) {
   const data = useAsync(() => api.get(`/github/repo${qs({ name, range })}`), [name, range]);
   const notes = useAnnotations([`repo:${name}`], data.data?.range.dates);
@@ -264,11 +279,8 @@ function RepoDetail({ name, range, site, single = false }) {
   const platformRows = Object.entries(platforms).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const [owner, short] = repo.name.split('/');
   const s = repo.series;
-  // Before Kauzl's first look the count isn't known; it wasn't zero.
-  const since = s.stars.findIndex((v) => v > 0);
-  const stars = s.stars.map((v, i) => (i < since ? null : v));
   const numbers = [
-    { key: 'stars', label: 'Stars', value: formatNumber(repo.stars), change: repo.starsGained || undefined, meta: `${repo.starsGained ? 'this period · ' : ''}${formatNumber(repo.forks)} ${repo.forks === 1 ? 'fork' : 'forks'}`, series: [{ label: 'Stars', values: stars }], caption: 'Stars in all', area: false },
+    { key: 'stars', label: 'Stars', value: formatNumber(repo.stars), change: repo.starsGained || undefined, meta: `${repo.starsGained ? 'this period · ' : ''}${formatNumber(repo.forks)} ${repo.forks === 1 ? 'fork' : 'forks'}`, series: [{ label: 'Stars', values: s.stars }], caption: 'Stars in all', area: false },
     { key: 'downloads', label: 'Downloads', value: formatNumber(repo.downloads), meta: `${formatNumber(repo.downloadsTotal)} all time`, series: [{ label: 'Downloads', values: s.downloads }] },
     { key: 'views', label: 'Views', value: formatNumber(repo.views), meta: `${formatNumber(repo.uniques)} visitors`, series: [{ label: 'Views', values: s.views }, { label: 'Visitors', values: s.uniques }] },
     { key: 'clones', label: 'Clones', value: formatNumber(repo.clones), series: [{ label: 'Clones', values: s.clones }, { label: 'People cloning', values: s.cloners }] },
@@ -286,6 +298,7 @@ function RepoDetail({ name, range, site, single = false }) {
           { key: 'pages', label: 'Pages', empty: 'No pages viewed in this period.', rows: paths.map((r) => ({ name: r.title && r.title !== r.name ? r.title : r.name.replace(`/${repo.name}`, '') || '/', value: r.count })) },
           ...(platformRows.length ? [{ key: 'platforms', label: 'Platforms', empty: '', rows: platformRows.map(([key, n]) => ({ name: PLATFORM_LABEL[key], value: n })), note: 'Release downloads of all time, guessed from file names.' }] : []),
         ]} />
+      <Since since={repo.since} start={data.data.range.start} />
       {single && <p class="note"><a href="#/github">All repos</a></p>}
       <Issues list={data.data.issues} open={repo.issuesOpen} blocked={repo.issuesRead === 'blocked' ? [repo.name] : []} />
       <Pulls list={data.data.pulls} />

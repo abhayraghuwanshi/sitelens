@@ -2,7 +2,6 @@ import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { AddTodo } from '../components/Todos.jsx';
 import { Drawer, hrefWith } from './Drawer.jsx';
 
 // Pages → Health (docs/redesign → Pages → Health): one sentence on what's
@@ -152,11 +151,9 @@ function IndexPanel({ site, p, onClose, onAgain }) {
       </div>
       <div class="nx-drawer-sec"><h3 class="nx-label-sm">Fix</h3><p class="m-0 small">{p.fix}</p></div>
       <div class="nx-btns">
-        {!p.onPurpose && <AddTodo site={site} class="btn primary" todo={{ title: `${p.kind === 'canon' ? 'Fix the address Google uses for' : 'Get search to show'} ${p.path}`, detail: `${p.why} ${p.fix}`, from: `index:${p.path}`, subject: { kind: 'page', key: p.path }, link: `#/site/${site.id}/pages?article=${encodeURIComponent(p.path)}` }} label="To-do" />}
-        <a class="btn" href={`#/site/${site.id}/pages?article=${encodeURIComponent(p.path)}`}>Open the page</a>
+        <a class="btn primary" href={`#/site/${site.id}/pages?article=${encodeURIComponent(p.path)}`}>Open the page</a>
         <button type="button" class="btn ghost" onClick={onAgain}>Check again now</button>
       </div>
-      <p class="muted small m-0">A to-do can go to Claude Code, which reads the same check through the Kauzl MCP (index_status).</p>
     </Drawer>
   );
 }
@@ -227,7 +224,6 @@ function DeadEnds({ site, logs }) {
       {errors.slice(0, 8).map((e) => (
         <div key={e.path} class="hv-dead">
           <span class="nx-ob"><b>{e.path}</b><small class="muted">{fmt(e.humans)} visits hit a missing page in 28 days</small></span>
-          <AddTodo site={site} todo={{ title: `Redirect ${e.path} to the page people want`, detail: `${e.humans} visits in 28 days reached ${e.path}, which doesn’t exist.`, from: `dead:${e.path}` }} label="To-do: redirect it" />
         </div>
       ))}
     </div>

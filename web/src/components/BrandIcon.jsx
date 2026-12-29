@@ -122,10 +122,11 @@ const MARKS = {
 const NAMES = {
   analytics: 'Google Analytics', search: 'Google Search Console', bing: 'Bing', github: 'GitHub', extensions: 'Chrome Web Store', firebase: 'Firebase', vercel: 'Vercel', plausible: 'Plausible', posthog: 'PostHog', bigquery: 'BigQuery', api: 'JSON API', sql: 'SQL',
   fly: 'Fly.io', netlify: 'Netlify', google: 'Google', appstore: 'App Store', edge: 'Edge Add-ons', firefox: 'Firefox Add-ons', postgres: 'PostgreSQL', supabase: 'Supabase', neon: 'Neon', mysql: 'MySQL', planetscale: 'PlanetScale', turso: 'Turso', d1: 'Cloudflare D1', cloudflare: 'Cloudflare', sqlite: 'SQLite',
-  claude: 'Claude', openrouter: 'OpenRouter', hn: 'Hacker News', reddit: 'Reddit', x: 'X', linkedin: 'LinkedIn', bluesky: 'Bluesky', devto: 'Dev.to', lobsters: 'Lobsters', medium: 'Medium', mastodon: 'Mastodon', youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', meta: 'Meta', googleads: 'Google Ads', mongodb: 'MongoDB', redis: 'Redis', producthunt: 'Product Hunt', pagespeed: 'PageSpeed', slack: 'Slack',
+  claude: 'Claude', openrouter: 'OpenRouter', hn: 'Hacker News', reddit: 'Reddit', x: 'X', linkedin: 'LinkedIn', bluesky: 'Bluesky', devto: 'Dev.to', lobsters: 'Lobsters', medium: 'Medium', mastodon: 'Mastodon', youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', meta: 'Meta', googleads: 'Google Ads', mongodb: 'MongoDB', redis: 'Redis', upstash: 'Upstash', producthunt: 'Product Hunt', pagespeed: 'PageSpeed', slack: 'Slack',
 };
 
 export const hasBrand = (name) => Boolean(MARKS[name]);
+export const brandName = (name) => NAMES[name] || '';
 
 /** A brand mark in a small tile (`large` for a panel header). `name` is a job source: analytics, search, bing, github, extensions, firebase, vercel, plausible, api or sql. */
 export function BrandIcon({ name, large = false, small = false, title }) {

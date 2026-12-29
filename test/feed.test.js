@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFeed, createFeed, followed, mainResult, readChange } from '../server/feed.mjs';
-import { SOURCES, isFrom, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
+import { SOURCES, isFrom, logosOf, placeName, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
 import { setHomeRepo, showsOnHome } from '../server/home-repos.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
 
@@ -183,6 +183,7 @@ test('one product’s feed has only its own news, its four sources and its visit
   assert.deepEqual([asked, one.items.map((x) => x.entries.map((e) => e.text)), one.product.label], [['a'], [['Your Reddit post: Hi']], 'Desk']);
   assert.deepEqual(one.items[0].after, { label: 'visits', value: 50, usual: 20, days: 2 });
   assert.deepEqual([one.product.sources.web.label, one.product.sources.app.value, one.product.sources.github, one.product.sources.social.value, one.product.days[day(3)]], ['visits', null, null, 1, 40]);
+  assert.deepEqual([one.product.sources.web.via, one.product.sources.social.via], [['googleanalytics'], ['reddit']]);
   assert.equal((await feed.get({ of: 'product:lab' })).product.sources.web, null);
   await assert.rejects(feed.get({ of: 'site:gone' }), /removed or never existed/);
 });
@@ -191,4 +192,9 @@ test('what you note yourself is its own post, apart from the day’s alerts', ()
   const note = { id: 'n', date: '2026-12-28', kind: 'note', label: 'Sent the newsletter', scope: 'site:s1' };
   const items = buildFeed({ events: [note], alerts: [{ id: 'a', date: '2026-12-28', rule: 'hosting', title: 'Shop: Build failed', subject: { type: 'site', id: 's1', label: 'Shop' } }], ownerOf });
   assert.deepEqual(items.map((x) => [x.kind, x.entries.map((e) => e.text), lookOf(x.kind, x.entries)]), [['said', ['Sent the newsletter'], 'note'], ['note', ['Build failed'], 'alert']]);
+});
+
+test('in one product’s feed a post is from the place it came from', () => {
+  assert.deepEqual([placeName('@supabase'), placeName('@github @reddit'), placeName('')], [['@supabase', ''], ['@github', '@reddit'], ['Kauzl', '']]);
+  assert.deepEqual([logosOf(['googleanalytics', 'fly']), logosOf(undefined)], [['analytics', 'fly'], []]);
 });

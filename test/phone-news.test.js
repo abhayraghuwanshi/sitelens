@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPhoneNews, factsOf, newsDays, newsRow } from '../server/phone-news.mjs';
+import { createPhoneNews, newsDays, newsRow } from '../server/phone-news.mjs';
 
 const shop = { key: 'site:s1', label: 'Shop', site: 's1', host: 'shop.com' };
 const lab = { key: 'product:lab', label: 'Lab', site: '' };
@@ -51,16 +51,6 @@ test('a product without a result shows its visits, and a half-known past isn’t
   assert.deepEqual([one.products.length, one.repos.length], [1, 0]);
 });
 
-test('one product’s feed starts with its numbers, each once and opening its own line', () => {
-  const main = { label: 'sign-ups', value: 12, was: 8, metric: 'goal:Sign-ups' };
-  const sources = { web: { label: 'visits', value: 90, previous: null }, app: { label: 'Installs', value: 5, previous: 4 }, github: { label: 'stars', value: 32, previous: null, gained: 1 }, social: { label: 'posts and mentions', value: 0, previous: null } };
-  assert.deepEqual(factsOf({ sources }, main).map((f) => [f.n, f.label, f.was, f.metric]), [[12, 'sign-ups', 8, 'goal:Sign-ups'], [90, 'visits', null, 'visits'], [5, 'installs', 4, 'goal:Installs'], [32, 'stars', null, '']]);
-  // Its main result is its visits: said once.
-  assert.equal(factsOf({ sources }, { label: 'visits', value: 90, was: null, metric: 'visits' }).filter((f) => f.label === 'visits').length, 1);
-  // Nothing connected, or an app without numbers yet: no made-up zeros.
-  assert.deepEqual(factsOf({ sources: { web: null, app: { label: 'No numbers yet', value: null }, github: null, social: null } }, { label: '', value: null }), []);
-});
-
 test('a product without a website has a feed of its own too', async () => {
   const asked = [];
   const { news } = createPhoneNews({
@@ -68,7 +58,7 @@ test('a product without a website has a feed of its own too', async () => {
     store: { sites: async () => [{ id: 's1', label: 'Shop' }] },
   });
   const got = await news({ of: 'product:lab' });
-  assert.deepEqual([asked, got.days[0].rows.length, got.facts.map((f) => f.label), got.repos], [[{ of: 'product:lab' }], 1, ['downloads'], []]);
+  assert.deepEqual([asked, got.days[0].rows.length, got.repos], [[{ of: 'product:lab' }], 1, []]);
   await news({ site: 's1' });
   await news();
   assert.deepEqual(asked.slice(1), [{ of: 'site:s1' }, {}]);

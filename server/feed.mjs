@@ -296,8 +296,8 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     return {
       today: to,
       items,
-      warnings: open.map(({ w, product }) => ({ id: w.id || w.key, product, app: w.subject.label, source: ALERT_SOURCE[w.subject.type], title: sentence(w.title.replace(`${w.subject.label}: `, '')), detail: w.detail, share: w.share, full: w.full, link: w.link, url: w.url, via: alertHandles(w) })),
-      ...(of ? { product: { ...card, ...(await about({ card, mine, own: all[0].own, days: visits.get(card.key) || [], repos, items, last, split })) } } : {}),
+      warnings: open.map(({ w, product }) => ({ id: w.id || w.key, product, app: w.subject.label, source: ALERT_SOURCE[w.subject.type], title: sentence(w.title.replace(`${w.subject.label}: `, '')), detail: w.detail, figure: w.figure, full: w.full, link: w.link, url: w.url, via: alertHandles(w) })),
+      ...(of ? { product: { ...card, ...(await about({ card, mine, own: all[0].own, days: visits.get(card.key) || [], repos, items, last, split, stores: storesIn(card.key) })) } } : {}),
       products: all.map(({ card, own }) => ({ ...card, result: mainResult({ goals: own.goals, rows: own.rows.filter((r) => r.date <= last) }, split) })),
       github: repos.length > 0,
       openSource: openSource
@@ -307,8 +307,8 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     };
   }
   // One product's sources over the last 28 days, and its visits day by day. A source that
-  // isn't connected is null.
-  function about({ card, mine, own, days, repos, items, last, split }) {
+  // isn't connected is null. `via`: who counts it (handles.mjs), as on the posts.
+  function about({ card, mine, own, days, repos, items, last, split, stores }) {
     const recent = items.filter((x) => x.date >= split);
     const count = (kinds, test = () => true) => sum(recent.filter((x) => kinds.includes(x.kind)).map((x) => x.entries.filter(test).length));
     const known = days.filter((d) => Number.isFinite(d.sessions) && d.date <= last);
@@ -320,14 +320,16 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     // The host's own count where a goal has it, as beside it in the widgets; else the ones in the feed that worked.
     const goal = own.goals.find((g) => g.source === 'deploys');
     const deploys = goal ? sum(own.rows.filter((r) => r.key === goal.key && r.date >= split && r.date <= last).map((r) => r.value)) : count(['ship'], wentLive);
+    const viaOf = (kinds, source) => [...new Set(items.filter((x) => kinds.includes(x.kind)).flatMap((x) => x.entries.filter((e) => !source || e.source === source).flatMap((e) => e.via || [])))];
+    const inStores = goalHandles({ source: 'installs', label: app?.key || '' }, stores);
     return {
       sources: {
-        web: known.length ? { label: 'visits', value: sum(known.filter((d) => d.date >= split).map((d) => d.sessions)), previous: before.length < HALF ? null : sum(before.map((d) => d.sessions)) } : null,
-        app: kept || (mine?.extensionIds?.length ? { label: 'No numbers yet', value: null, previous: null } : null),
-        github: mineRepos.length ? { label: 'stars', value: sum(mineRepos.map((r) => r.stars)), previous: null, gained: sum(mineRepos.map((r) => r.starsGained || 0)) }
-          : releases ? { label: releases === 1 ? 'release' : 'releases', value: releases, previous: null } : null,
-        hosting: deploys ? { label: deploys === 1 ? 'deploy' : 'deploys', value: deploys, previous: null } : null,
-        social: { label: 'posts and mentions', value: count(['talk']), previous: null },
+        web: known.length ? { via: ['googleanalytics'], label: 'visits', value: sum(known.filter((d) => d.date >= split).map((d) => d.sessions)), previous: before.length < HALF ? null : sum(before.map((d) => d.sessions)) } : null,
+        app: kept ? { ...kept, via: inStores } : mine?.extensionIds?.length ? { via: inStores, label: 'No numbers yet', value: null, previous: null } : null,
+        github: mineRepos.length ? { via: ['github'], label: 'stars', value: sum(mineRepos.map((r) => r.stars)), previous: null, gained: sum(mineRepos.map((r) => r.starsGained || 0)) }
+          : releases ? { via: ['github'], label: releases === 1 ? 'release' : 'releases', value: releases, previous: null } : null,
+        hosting: deploys ? { via: viaOf(['ship'], 'hosting'), label: deploys === 1 ? 'deploy' : 'deploys', value: deploys, previous: null } : null,
+        social: { via: viaOf(['talk']), label: 'posts and mentions', value: count(['talk']), previous: null },
       },
       days: Object.fromEntries(days.filter((d) => Number.isFinite(d.sessions)).map((d) => [d.date, d.sessions])),
       site: card.site,

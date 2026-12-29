@@ -2,8 +2,7 @@ import { useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading } from './ui.jsx';
-import { AddTodo, useTodos, GoalHistory } from './Todos.jsx';
-import { value, span, goalTodo } from '../../../shared/goal-format.js';
+import { value, span } from '../../../shared/goal-format.js';
 
 export { value };
 
@@ -25,7 +24,6 @@ const worth = (n) => (n.gainValue !== undefined ? `+${Math.round(n.gainValue).to
 export function GoalPanel({ site, path, goal, onSaved, close = [] }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const todos = useTodos({ site: site.id });
   const post = async (what, body) => {
     setBusy(what);
     setError('');
@@ -42,9 +40,6 @@ export function GoalPanel({ site, path, goal, onSaved, close = [] }) {
   const t = goal.target;
   const p = goal.progress;
   const shown = t || n;
-  const key = `goal:${path}:${shown.key}`;
-  const added = (todos.data?.todos || []).find((x) => x.from === key);
-  const todo = t ? goalTodo(t, path, site.id) : { ...goalTodo(n, path, site.id), detail: `${n.why} ${n.how}` };
 
   return (
     <div class="page-goal">
@@ -82,7 +77,6 @@ export function GoalPanel({ site, path, goal, onSaved, close = [] }) {
               ? <button type="button" class="btn primary" disabled={Boolean(busy)} onClick={() => post('next', { set: 'next' })}>Set the next goal</button>
               : <button type="button" class="btn ghost" disabled={Boolean(busy)} onClick={() => post('clear', { clear: true })}>Drop it</button>)
             : <button type="button" class="btn primary" disabled={Boolean(busy)} onClick={() => post('next', { set: 'next' })}>{busy === 'next' ? 'Setting…' : 'Set as the goal'}</button>}
-          <AddTodo site={site} added={added} class="btn" label="To-do" todo={todo} />
         </div>
         {!t && (
           <details class="goal-more">
@@ -93,7 +87,7 @@ export function GoalPanel({ site, path, goal, onSaved, close = [] }) {
         )}
         <details class="goal-more">
           <summary>Past goals for this page</summary>
-          <GoalHistory siteId={site.id} path={path} goal={goal} />
+          <GoalHistory goal={goal} />
         </details>
         {close.length > 0 && (
           <details class="goal-more">
@@ -105,6 +99,37 @@ export function GoalPanel({ site, path, goal, onSaved, close = [] }) {
       {goal.note && <p class="small muted">{goal.note}</p>}
       {error && <p class="small text-bad">{error}</p>}
     </div>
+  );
+}
+
+// How each past goal ended: its tag, and its dot on the little timeline.
+const ENDED = {
+  reached: ['Reached', 'good'], done: ['Done', 'good'],
+  replaced: ['Replaced', ''], dropped: ['Dropped', ''],
+};
+
+// The goals a page went through (saved with the page, server/page-review.mjs), newest first.
+function GoalHistory({ goal }) {
+  const items = (goal.past || []).map((x) => ({
+    title: x.title, ended: x.ended, date: x.endedAt,
+    line: [span(x.metric, x.from, x.to), x.now !== null && x.now !== undefined && `got to ${value(x.metric, x.now)}`].filter(Boolean).join(', '),
+  })).sort((a, b) => b.date.localeCompare(a.date));
+  if (!items.length) return <p class="muted small">No earlier goals for this page yet. When you set the next one, this one is kept here.</p>;
+  return (
+    <ol class="goal-history">
+      {items.map((r, i) => {
+        const [label, tone] = ENDED[r.ended];
+        return (
+          <li key={i} class={tone}>
+            <div class="goal-history-head">
+              <b>{r.title}</b>
+              <span class={`chip${tone ? ` ${tone}` : ''}`}>{label}</span>
+            </div>
+            <span class="goal-history-line">{[r.line, day(r.date)].filter(Boolean).join(' · ')}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

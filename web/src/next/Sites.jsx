@@ -3,12 +3,10 @@ import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
-import { useTodos } from '../components/Todos.jsx';
 import { JourneyLine } from './Journeys.jsx';
 import { Widgets } from './Widgets.jsx';
 import { Composer } from './Composer.jsx';
 import { Feed, OpenSource, Products } from './Feed.jsx';
-import { stageOf } from './Inbox.jsx';
 
 export const ADD_SITE = '#/account?tab=sites&edit=new';
 
@@ -21,7 +19,7 @@ export const ADD_SITE = '#/account?tab=sites&edit=new';
 export function Sites({ sites, auth, viewer, browser = false, goals, name = '', onReload }) {
   const stories = useAsync(() => Promise.all(sites.map((s) => api.get(`/sites/${s.id}/story?range=28d`).catch(() => null))), [sites.map((s) => s.id).join()]);
   // A viewer's own account has nothing of its own to report.
-  const feed = useAsync(() => (viewer ? null : api.get('/feed')), [viewer, sites.map((s) => s.id).join()]);
+  const feed = useAsync(() => (viewer ? null : api.recent('/feed')), [viewer, sites.map((s) => s.id).join()]);
   const byId = Object.fromEntries(sites.map((s, i) => [s.id, stories.data?.[i] || null]));
   // The one that moved most first.
   const ordered = stories.data ? [...sites].sort((a, b) => Math.abs(byId[b.id]?.change ?? 0) - Math.abs(byId[a.id]?.change ?? 0)) : sites;
@@ -113,12 +111,10 @@ function Greeting({ name, canName, onSaved }) {
   );
 }
 
-// Everything waiting on you, every site: a broken sign-in first, then to-dos with
-// something to look at, and goals behind. Alerts are in the feed. Each opens where it's
-// dealt with; the rest are in the Inbox.
+// Everything waiting on you, every site: a broken sign-in first, then goals
+// behind. Each opens where it's dealt with. What moved is in the feed and in Notifications.
 // With `only`, just that site's.
 export function Waiting({ sites, auth, viewer, browser, goals, only = null }) {
-  const todos = useTodos({ status: 'open' });
   const nameOf = (id) => sites.find((s) => s.id === id)?.label || '';
   const items = [];
   if (!viewer && auth?.connected && (auth.expired || auth.broken)) {
@@ -129,21 +125,15 @@ export function Waiting({ sites, auth, viewer, browser, goals, only = null }) {
   }
   const base = only ? `#/site/${only.id}/inbox` : '#/inbox';
   const here = (id) => !only || id === only.id;
-  for (const t of (todos.data?.todos || []).filter((x) => here(x.site))) {
-    const [stage] = stageOf(t);
-    items.push({ key: `t${t.id}`, icon: 'check', tone: '', title: t.title, meta: [only ? '' : nameOf(t.site), stage].filter(Boolean).join(' · '), href: `${base}?tab=todos&open=${encodeURIComponent(t.id)}`, at: t.entries?.at(-1)?.at || t.createdAt || 0 });
-  }
   for (const g of (goals?.data || []).filter((x) => x.status === 'behind' && here(x.site))) {
     items.push({ key: `g${g.site}${g.path}`, icon: 'target', tone: 'bad', title: g.goal, meta: [only ? '' : nameOf(g.site), 'Goal behind'].filter(Boolean).join(' · '), href: `#/site/${g.site}/pages?article=${encodeURIComponent(g.path)}`, at: 0 });
   }
   items.sort((a, b) => b.at - a.at);
-  const loading = !todos.data && todos.loading;
   const shown = items.slice(0, 6);
   return (
     <section class="nx-home-sec k-wait" aria-label="Waiting on you">
-      <h2>Waiting on you{items.length > 0 && <span class="nx-home-n">{items.length}</span>}{!viewer && <a class="nx-home-add" href={`${base}?add=1`}><Icon name="plus" size={13} />To-do</a>}</h2>
-      {loading ? <p class="muted small m-0">Looking…</p>
-        : !items.length ? <p class="muted small m-0">Nothing waiting. To-dos and goals that fall behind show up here.</p>
+      <h2>Waiting on you{items.length > 0 && <span class="nx-home-n">{items.length}</span>}</h2>
+      {!items.length ? <p class="muted small m-0">Nothing waiting. Goals that fall behind show up here.</p>
         : (
           <ul class="nx-home-wait">
             {shown.map((x) => (
@@ -156,7 +146,7 @@ export function Waiting({ sites, auth, viewer, browser, goals, only = null }) {
             ))}
           </ul>
         )}
-      <a class="nx-home-more" href={base}>{items.length > shown.length ? `All ${items.length} in the Inbox →` : 'Open the Inbox →'}</a>
+      <a class="nx-home-more" href={base}>All notifications →</a>
     </section>
   );
 }

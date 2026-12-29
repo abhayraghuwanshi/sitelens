@@ -7,12 +7,10 @@ import { Icon } from '../components/icons.jsx';
 import { Logo } from '../components/Logo.jsx';
 import { HoverLayer, dayOf, shortDay } from './HoverChart.jsx';
 import { pushPanel } from './Panel.jsx';
-import { AddTodo } from '../components/Todos.jsx';
-import { runTodo, findingTodo, isProblem } from './checkTodo.js';
 
 // A page's timeline (docs/redesign/prototype.html → a page): every event from
 // GET /sites/:id/page-timeline, oldest first, as a vertical line of mail-style
-// messages, ending in Now. The rules (titles, folding, what each attachment
+// messages. The rules (titles, folding, what each attachment
 // holds) live in server/page-events.mjs; this file only draws what it returns.
 //   collapsed: date · kind icon on the line · sender · title — detail
 //   open:      sender, "to <page>", title, detail, one attachment chip, actions
@@ -24,9 +22,8 @@ export const TOOL_ICON = { content: 'pages', speed: 'bolt', index: 'search', bot
 // The MCP client that did it, by the name it gives (Claude Code, Cursor…).
 const CLIENT_NAME = { 'claude-code': 'Claude Code', 'claude-ai': 'Claude Desktop', claude: 'Claude', cursor: 'Cursor', 'cursor-vscode': 'Cursor', windsurf: 'Windsurf', zed: 'Zed', vscode: 'VS Code' };
 const senderOf = (e) => (e.byLabel ? CLIENT_NAME[String(e.byLabel).toLowerCase()] || e.byLabel : (WHO[e.who] || [e.who])[0]);
-const KIND_ICON = { change: 'github', spike: 'trend', check: 'search', mark: 'star', todo: 'check', crawl: 'globe' };
+const KIND_ICON = { change: 'github', spike: 'trend', check: 'search', mark: 'star', crawl: 'globe' };
 const TRACK_LABEL = { goals: 'Goal', search: 'Search', content: 'Content', speed: 'Speed', index: 'Index', ai: 'AI answers', visitors: 'Visitors', work: 'Your work' };
-const STAGE_LABEL = { open: 'Open', proposed: 'Proposed', changed: 'Changed', live: 'Live', checked: 'Checked' };
 // What kind of event, and whether it's good: one small coloured line above the title.
 const TONE_WORD = { up: 'Good news', down: 'Needs a look', warn: 'Worth a look', muted: 'No change' };
 export function Eyebrow({ track, tone, label }) {
@@ -43,12 +40,10 @@ export function PageTimeline({ site, path, version = 0 }) {
   const [showQuiet, setShowQuiet] = useState(false);
 
   if (res.error) return <ErrorState error={res.error} onRetry={res.reload} />;
-  if (!res.data) return <Loading height={360} owl label="Putting the page’s story together: its changes, visits and to-dos…" />;
+  if (!res.data) return <Loading height={360} owl label="Putting the page’s story together: its changes, visits and checks…" />;
   const t = res.data;
   const shown = t.events.filter((e) => !track || e.track === track);
-  const byId = new Map(t.events.map((e) => [e.id, e]));
   const toggle = (id) => { setOpen(open === id ? null : id); setAtt(null); };
-  const jump = (id) => { setTrack(''); setShowQuiet(true); setOpen(id); setAtt(null); };
 
   // Quiet events (repeats with nothing new) fold into one line per run.
   const rows = [];
@@ -70,7 +65,7 @@ export function PageTimeline({ site, path, version = 0 }) {
         ))}
       </div>}
 
-      {!shown.length && <p class="muted small">{track ? 'Nothing on this track in 90 days.' : 'Nothing has happened to this page in 90 days that Kauzl can see: no commits to its file, no notes that name it, no busy days, no to-dos.'}</p>}
+      {!shown.length && <p class="muted small">{track ? 'Nothing on this track in 90 days.' : 'Nothing has happened to this page in 90 days that Kauzl can see: no commits to its file, no notes that name it, no busy days, no checks.'}</p>}
 
       <ol class="pt-tl">
         {rows.map((e, i) => e.fold ? (
@@ -83,7 +78,7 @@ export function PageTimeline({ site, path, version = 0 }) {
             <span class="pt-date muted">{fmtD(e.date)}</span>
             <span class={`pt-ico ${e.tone || ''}`} aria-hidden="true"><Icon name={KIND_ICON[e.kind] || 'star'} size={12} /></span>
             {open === e.id
-              ? <EventCard e={e} site={site} path={path} att={att} setAtt={setAtt} onClose={() => toggle(e.id)} />
+              ? <EventCard e={e} path={path} att={att} setAtt={setAtt} onClose={() => toggle(e.id)} />
               : (
                 <button type="button" class={`pt-ev${e.quiet ? ' quiet' : ''}${e.kind === 'check' ? ' run' : ''}`} onClick={() => toggle(e.id)} aria-expanded="false">
                   <span class="pt-who" title={e.kind === 'check' ? `${senderOf(e)} ran it` : senderOf(e)}>{e.kind === 'check' ? <span class="pt-av tool"><Icon name={TOOL_ICON[e.tool] || 'search'} size={12} /></span> : <Avatar who={e.who} />}</span>
@@ -95,13 +90,6 @@ export function PageTimeline({ site, path, version = 0 }) {
               )}
           </li>
         ))}
-        {t.now && (
-          <li class="pt-row open pt-nowrow">
-            <span class="pt-date pt-nowl">Now</span>
-            <span class="pt-ico now" aria-hidden="true" />
-            <NowCard now={t.now} site={site} byId={byId} onJump={jump} />
-          </li>
-        )}
       </ol>
       {notes.length > 0 && <p class="muted small pt-notes">{notes.map(([k, v]) => <span key={k}>{v} </span>)}</p>}
     </div>
@@ -143,15 +131,11 @@ function Avatar({ who }) {
   return <span class={`pt-av ${who}`}>{(WHO[who] || ['', '?'])[1]}</span>;
 }
 
-function EventCard({ e, site, path, att, setAtt, onClose }) {
+function EventCard({ e, path, att, setAtt, onClose }) {
   const a = e.attachment;
   const parts = [a.diff && 'diff', a.series && (a.diff ? 'what happened after' : '4-week chart'), a.cells?.length && `${a.cells.length} ${a.cells.length > 1 ? 'numbers' : 'number'}`, a.findings?.length && `${a.findings.length} ${a.findings.length > 1 ? 'findings' : 'finding'}`].filter(Boolean);
-  // A check that found problems can become a to-do: the whole run here, one problem from its line.
-  const problems = e.kind === 'check' && !e.quiet ? (a.findings || []).filter(isProblem) : [];
   const actions = [
-    problems.length > 0 && <AddTodo key="todo" site={site} class="btn primary" label="To-do" todo={runTodo({ site, path, tool: e.tool, headline: e.title.replace(/^[^:]+:\s*/, ''), findings: a.findings, date: fmtD(e.date) })} />,
     e.attachment.diff?.url && <a key="c" class="btn" href={e.attachment.diff.url} target="_blank" rel="noopener noreferrer"><Icon name="github" size={13} /> Open the commit</a>,
-    e.todo && <a key="t" class="btn" href={pushPanel({ kind: 'todo', key: e.todo })}>Open the to-do</a>,
     <a key="d" class="btn" href={pushPanel({ kind: 'day', key: e.date })}><Icon name="calendar" size={13} /> See this day</a>,
   ].filter(Boolean);
   return (
@@ -163,7 +147,7 @@ function EventCard({ e, site, path, att, setAtt, onClose }) {
       <Eyebrow track={e.track} tone={e.tone} />
       <h3 class="pt-title">{e.title}</h3>
       {e.detail && <p class="pt-body">{e.detail}</p>}
-      {parts.length > 0 && (att ? <Attachment a={a} date={e.date} onClose={() => setAtt(null)} todoOf={problems.length > 1 ? (f) => (isProblem(f) ? findingTodo({ site, path, tool: e.tool, finding: f }) : null) : null} site={site} /> : (
+      {parts.length > 0 && (att ? <Attachment a={a} date={e.date} onClose={() => setAtt(null)} /> : (
         <button type="button" class="pt-att" onClick={() => setAtt(e.id)} aria-expanded="false">
           <span class="pt-th"><Thumb a={a} /></span>
           <span class="pt-attn"><b>{a.title}</b><small>{parts.join(' · ')}</small></span>
@@ -196,7 +180,7 @@ function Thumb({ a }) {
   return <Icon name="pages" size={16} />;
 }
 
-export function Attachment({ a, date, onClose, todoOf = null, site = null }) {
+export function Attachment({ a, date, onClose }) {
   return (
     <div class="pt-attv">
       <div class="pt-attvh"><Icon name="pages" size={13} /><b>{a.title}</b><span class="muted">{fmtD(date)}</span>{onClose && <button type="button" class="todo-link" onClick={onClose}>Close</button>}</div>
@@ -206,19 +190,15 @@ export function Attachment({ a, date, onClose, todoOf = null, site = null }) {
         <div class="pt-cells">{a.cells.map((c, i) => <div key={i}><small>{c.label}</small><b class={c.tone === 'up' ? 'good' : c.tone === 'down' ? 'bad' : c.tone === 'muted' ? 'muted' : ''}>{c.value}</b>{c.note && <span>{c.note}</span>}</div>)}</div>
       )}
       {a.findings?.length > 0 && (
-        <ul class="pt-finds">{a.findings.map((f, i) => {
-          const todo = todoOf && site ? todoOf(f) : null;
-          return (
-            <li key={i}><i class={`pt-dot ${SEV[f.sev] || 'muted'}`} />{/^https:\/\//.test(f.note || '') ? <span><a href={f.note} target="_blank" rel="noopener noreferrer">{f.text} ↗</a></span> : <span>{f.text}{f.note && <small>{f.note}</small>}</span>}
-              {todo && <span class="pt-ftodo"><AddTodo site={site} class="todo-link" label="To-do" todo={todo} /></span>}</li>
-          );
-        })}</ul>
+        <ul class="pt-finds">{a.findings.map((f, i) => (
+            <li key={i}><i class={`pt-dot ${SEV[f.sev] || 'muted'}`} />{/^https:\/\//.test(f.note || '') ? <span><a href={f.note} target="_blank" rel="noopener noreferrer">{f.text} ↗</a></span> : <span>{f.text}{f.note && <small>{f.note}</small>}</span>}</li>
+        ))}</ul>
       )}
     </div>
   );
 }
 
-// One diff block for the whole flow: a change's real diff, and Now's proposal (was → to), the same look.
+// A change's diff.
 export function Diff({ d }) {
   return (
     <div class={`pt-dif${d.prose ? ' prose' : ''}`}>
@@ -258,30 +238,6 @@ function ProofChart({ s }) {
         {!near(mi, 0) && <span style="left:0">{fmtD(s.from)}</span>}
         {mi >= 0 && mi < n && <b style={`left:${pos}`} class={near(mi, 0) ? 'l' : near(mi, n - 1) ? 'r' : ''}>{fmtD(s.mark)}</b>}
         {!near(mi, n - 1) && <span style="left:100%" class="r">{fmtD(s.to)}</span>}
-      </div>
-    </div>
-  );
-}
-
-function NowCard({ now, site, byId, onJump }) {
-  const because = now.because.map((id) => byId.get(id)).filter(Boolean);
-  const at = now.stages.indexOf(now.stage);
-  return (
-    <div class="pt-card pt-now">
-      <div class="pt-hd"><Avatar who="kauzl" /><span class="pt-from"><b>Kauzl</b><small>next step · {now.stage === 'proposed' ? 'needs your OK' : STAGE_LABEL[now.stage].toLowerCase()}</small></span></div>
-      <h3 class="pt-title">{now.title}</h3>
-      {now.detail && <p class="pt-body">{now.detail}</p>}
-      {now.diff && <Diff d={now.diff} />}
-      {now.proposal && <p class="pt-body small"><b>{(WHO[now.proposal.by] || ['You'])[0]} proposed:</b> {now.proposal.changes}{now.proposal.expected ? <span class="muted"> · Expected: {now.proposal.expected}</span> : ''}</p>}
-      {because.length > 0 && (
-        <div class="pt-bec"><small>Because</small>{because.map((e) => <button key={e.id} type="button" class="pt-why" onClick={() => onJump(e.id)}><span class="muted">{fmtD(e.date)}</span> {e.title}</button>)}</div>
-      )}
-      <ol class="pt-stages" aria-label="Where the to-do is">
-        {now.stages.map((s, i) => <li key={s} class={i < at ? 'done' : i === at ? 'on' : ''} aria-current={i === at ? 'step' : undefined}>{STAGE_LABEL[s]}</li>)}
-      </ol>
-      <div class="pt-nowa">
-        <a class="btn primary" href={pushPanel({ kind: 'todo', key: now.todo })}>{now.stage === 'proposed' ? 'Review the proposal' : 'Open the to-do'}</a>
-        {now.more.length > 0 && <details class="pt-more"><summary>{now.more.length} other {now.more.length > 1 ? 'ideas' : 'idea'}</summary><ul>{now.more.map((m) => <li key={m.todo}><a href={pushPanel({ kind: 'todo', key: m.todo })}>{m.title}</a></li>)}</ul></details>}
       </div>
     </div>
   );

@@ -97,7 +97,8 @@ function carry(rows, field, range) {
   // so a brand-new history doesn't report every existing star as gained.
   // Days known only from GitHub's traffic history have 0 here, which isn't a count either.
   const baseline = before || (firstInRange ?? value);
-  let last = before ?? 0;
+  // Days before that first one carry its number, so counting it for the first time isn't a jump.
+  let last = before || (firstInRange ?? 0);
   const series = range.dates.map((d) => {
     if (byDay.has(d)) last = Math.max(last, byDay.get(d));
     return last;
@@ -134,6 +135,10 @@ function loadIssues(db) {
 }
 const listIssues = (issues, names) => issues.filter((x) => !names || names.has(x.repo)).slice(0, 30)
   .map((x) => ({ repo: x.repo, number: x.number, title: x.title, author: x.author, state: x.state, reason: x.reason, labels: JSON.parse(x.labels), comments: x.comments, created: x.created_at }));
+
+// Days Kauzl didn't know yet are unknown, not zero. `from`: the first day it did ('' = never).
+export const knownFrom = (dates, values, from) => values.map((v, i) => (from && dates[i] >= from ? v : null));
+const earliest = (days) => days.filter(Boolean).sort()[0] || '';
 
 function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls = loadPulls(db), allIssues = loadIssues(db)) {
   const meta = readMeta(db);
@@ -211,6 +216,9 @@ function loadAll(db, range, repoFilter = null, includeHistory = false, allPulls 
       ...(includeHistory ? { downloadHistory, firstStarSnapshot: rows.find((row) => row.stars > 0)?.date.slice(0, 10) || null } : {}),
       downloadsTotal: totalDownloads.get(repo.id) || 0,
       lastSeen: rows.length ? day(rows.at(-1).date) : '',
+      // The first day each number is known for: GitHub hands over two weeks of traffic, and for stars
+      // and downloads only today's total, so a day's downloads need the day before.
+      since: { traffic: rows.length ? day(rows[0].date) : '', stars: day(rows.find((row) => row.stars > 0)?.date || ''), downloads: day((releases.get(repo.id) || [])[1]?.date || '') },
       series,
     };
   });
@@ -229,6 +237,8 @@ export function githubOverview(path, rangeKey, names = null) {
       for (const key of Object.keys(totals)) totals[key] += r[key];
       for (const key of Object.keys(series)) r.series[key].forEach((v, i) => (series[key][i] += v));
     }
+    const since = Object.fromEntries(['traffic', 'stars', 'downloads'].map((key) => [key, earliest(repos.map((r) => r.since[key]))]));
+    for (const [key, from] of Object.entries({ views: since.traffic, clones: since.traffic, downloads: since.downloads, stars: since.stars })) series[key] = knownFrom(range.dates, series[key], from);
     const lastSync = db.prepare('SELECT MAX(date) AS d FROM repo_stats').get().d;
     const meta = readMeta(db);
     const coverage = meta.history_from || (meta.first_sync ? new Date(Date.parse(`${meta.first_sync}T00:00:00Z`) - 13 * DAY).toISOString().slice(0, 10) : '');
@@ -241,6 +251,7 @@ export function githubOverview(path, rangeKey, names = null) {
       issuesBlocked: repos.filter((r) => r.issuesRead === 'blocked' && !r.archived).map((r) => r.name),
       lastSync: lastSync ? day(lastSync) : '',
       historyStart: coverage || range.start,
+      since,
       repos: repos.map(({ series: s, ...rest }) => ({ ...rest, spark: s.views })),
     };
   });
@@ -253,6 +264,8 @@ export function githubRepo(path, name, rangeKey) {
     const issues = loadIssues(db);
     const [repo] = loadAll(db, range, name, false, pulls, issues);
     if (!repo) throw new SourceError(`ghstats has no visible repo named ${name}.`, { kind: 'notfound' });
+    const { traffic, stars, downloads } = repo.since;
+    for (const [key, from] of Object.entries({ views: traffic, uniques: traffic, clones: traffic, cloners: traffic, downloads, stars })) repo.series[key] = knownFrom(range.dates, repo.series[key], from);
     const popular = (table, col, extra = '') =>
       db
         .prepare(`SELECT ${col} AS name${extra}, SUM(t.count_delta) AS count, SUM(t.uniques_delta) AS uniques

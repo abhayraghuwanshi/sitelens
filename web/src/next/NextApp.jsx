@@ -21,16 +21,15 @@ import { Databases } from './Databases.jsx';
 import { SectionGoals } from './SectionGoals.jsx';
 import { Posts } from '../pages/Posts.jsx';
 import { Mentions } from '../pages/Mentions.jsx';
-import { Page } from './Page.jsx';
+import { Page, PageBack } from './Page.jsx';
 import { LeaveOut } from './LeaveOut.jsx';
 import { Sites, ADD_SITE } from './Sites.jsx';
 import { ProductFeed } from './ProductFeed.jsx';
-import { useTodos } from '../components/Todos.jsx';
 import { LivePage, LiveAll, useLiveCounts } from './Live.jsx';
 import { Inbox } from './Inbox.jsx';
 import { Section, PickSite } from './Section.jsx';
 import { Jump } from './Jump.jsx';
-import { SECTIONS, resolve, hrefFor, viewsFor, hasWarehouse, hasSection, PHONE_TABS, MORE_VIEWS, VIEWS } from './nav.js';
+import { NO_ITEM, SECTIONS, walk, resolve, hrefFor, viewsFor, hasWarehouse, hasSection, PHONE_TABS, MORE_VIEWS, VIEWS } from './nav.js';
 import { SidePanel } from './Panel.jsx';
 import { localDays } from './Activity.jsx';
 import { DocsPage } from '../docs/DocsPage.jsx';
@@ -58,17 +57,15 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     if (site && site.id !== lastSite) setLastSite(site.id);
   }, [site?.id]);
 
-  // Where you were before this page, for the back link on pages outside the sidebar's reports.
-  const place = `${scope}/${view}`;
-  const here = useRef(null);
-  const came = useRef(null);
-  if (here.current?.place !== place) {
-    came.current = here.current;
-    here.current = { place, view, label: view === 'account' ? 'Account' : VIEWS.find((v) => v.key === view)?.label || SECTIONS[view]?.label || 'Back' };
-  }
-  here.current.href = `#${location.hash.replace(/^#/, '') || '/'}`;
+  // The way you came to this page (nav.js), for its back link.
+  const trail = useRef([]);
+  trail.current = walk(trail.current, { place: `${scope}/${view}`, view, label: view === 'account' ? 'Account' : view === 'live' ? 'Live' : VIEWS.find((v) => v.key === view)?.label || SECTIONS[view]?.label || 'Back', href: `#${location.hash.replace(/^#/, '') || '/'}` });
+  const came = trail.current.at(-2);
   // A site's own section never goes back to the all-sites page it opened, or the two would point at each other.
-  const backFrom = (fallback) => (came.current && !(site && WIDE[came.current.view]) ? { href: came.current.href, label: came.current.label } : fallback);
+  const backFrom = (fallback) => (came && !(site && WIDE[came.view]) ? { href: came.href, label: came.label } : fallback);
+
+  // Pages the sidebar has no item for (Notifications and the reports) go back to where they were opened, or Home.
+  const pageBack = NO_ITEM.has(view) ? backFrom({ href: site && !site.shared ? hrefFor(site.id, 'story') : '#/', label: 'Home' }) : null;
 
   // One open overlay at a time: 'scopes' | 'user' | 'more' | 'jump'. Going anywhere closes it.
   const [pop, setPop] = useState(null);
@@ -101,15 +98,13 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     if (setupMoved) location.replace(`#/account?tab=sites&edit=${encodeURIComponent(site.id)}&part=measures`);
   }, [setupMoved, site?.id]);
 
-  const todos = useTodos({ status: 'open' });
-  // Goals saved on pages, every site: the ones behind wait in the Inbox too.
+  // Goals saved on pages, every site: the ones behind wait on Home.
   const goals = useAsync(() => Promise.all(sites.map((s) => api.get(`/sites/${s.id}/goals`).then((r) => r.goals, () => []))).then((all) => all.flat()), [sites.map((s) => s.id).join()]);
   const behindFor = (id) => (goals.data || []).filter((g) => g.status === 'behind' && (!id || g.site === id)).length;
   const alertCounts = useUnreadAlerts();
   const live = useLiveCounts(sites);
-  const openTodos = (id) => (todos.data?.todos || []).filter((t) => !id || t.site === id).length;
   const unread = (id) => (id ? alertCounts.bySite[id] || 0 : alertCounts.unread || 0);
-  const waiting = (id) => openTodos(id) + unread(id) + behindFor(id);
+  const waiting = (id) => unread(id) + behindFor(id);
   const liveFor = (id) => (id ? live.bySite[id] : live.total);
   const scopeId = site?.id || 'all';
   // Reports are for one site. With All sites in scope they open the last site
@@ -135,8 +130,8 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   if (scope !== 'all' && !site) body = <ErrorState error={{ message: 'That site was removed or never existed.' }} />;
   else if (view === 'account') body = <Page title="Account" sub="Sites, sign-ins and keys, once for all your sites"><Settings state={state} params={route.params} onChange={onReload} siteExtras={siteExtras} siteMeasures={siteMeasures} /></Page>;
   else if (view === 'docs') body = <DocsPage params={route.params} />;
-  else if (view === 'alert-settings') body = <Page title="Alert settings" sub="What to watch on every site, and where alerts go" back={{ href: '#/inbox?tab=alerts', label: 'Inbox' }}><AlertSettings /></Page>;
-  else if (view === 'inbox') body = <Inbox site={site} sites={sites} tab={tab} params={route.params} counts={{ alerts: unread(site?.id), todos: openTodos(site?.id) }} goals={goals} />;
+  else if (view === 'alert-settings') body = <Page title="Notification settings" sub="What to watch on every site, and where notifications go" back={{ href: '#/inbox', label: 'Notifications' }}><AlertSettings /></Page>;
+  else if (view === 'inbox') body = <Inbox site={site} sites={sites} params={route.params} />;
   else if (view === 'live') body = site
     ? <Page title="Live" sub={`Who is on ${site.label} right now`}><LivePage key={site.id} site={site} /></Page>
     : <Page title="Live now" sub="Every site, right now"><LiveAll sites={sites} live={live} /></Page>;
@@ -251,7 +246,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
       {state.hosted && (
         <>
           <hr />
-          <form method="post" action="/logout" onSubmit={(e) => { if (state.browser && !confirm('Forget this browser? Your sites, keys and notes here are deleted for good.')) e.preventDefault(); }}>
+          <form method="post" action="/logout" onSubmit={(e) => { if (state.browser && !confirm('Forget this browser? Your sites, keys and notes here are deleted for good.')) return e.preventDefault(); try { indexedDB.deleteDatabase('kauzl-phone'); } catch { /* nothing was saved */ } return undefined; }}>
             <button type="submit" role="menuitem" class="nx-pop-row"><Icon name="out" />{state.demo ? 'Leave demo' : state.browser ? 'Forget this browser' : 'Sign out'}</button>
           </form>
         </>
@@ -285,7 +280,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   );
 
   const inMore = MORE_KEYS.has(view) || Boolean(SECTIONS[view]);
-  const inboxN = waiting(site?.id);
+  const inboxN = unread(site?.id);
   const homeN = homeHref === '#/' ? waiting() : waiting(site.id);
   const showTimelineToolbar = view === 'timeline' && (scope === 'all' || site);
   const showInspector = showTimelineToolbar && route.params.get('z') !== 'day';
@@ -323,7 +318,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         </a>
         <nav class="nx-nav" aria-label="Views">
           {/* Reports open from the Timeline; page checks open from each page's Checks. */}
-          {/* The Inbox opens from Home's "Waiting on you", so Home carries its count. */}
+          {/* Notifications open from Home's "Waiting on you", so Home carries its count. */}
           <NavItem href={homeHref} icon="grid" active={view === 'story' || view === 'feed' || view === 'inbox'} label={`${homeHref === '#/' ? 'Home, every site' : `${site.label}’s Home`}${homeN ? `, ${homeN} waiting` : ''}`}>
             Home{homeN ? <span class="nx-count">{homeN}</span> : null}
           </NavItem>
@@ -353,7 +348,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
         <button type="button" class="nx-avatar nx-ptop-btn" onClick={() => toggle('user')} aria-label="Account and theme" aria-expanded={pop === 'user'}>{initial(auth, state)}</button>
       </header>
 
-      <main class="nx-main">{state.demo && <DemoBanner site={sites.find((s) => s.showcase)} />}{body}</main>
+      <main class="nx-main">{state.demo && <DemoBanner site={sites.find((s) => s.showcase)} />}<PageBack.Provider value={pageBack}>{body}</PageBack.Provider></main>
       <SidePanel site={site} sites={sites} params={route.params} />
 
       <nav class="nx-tabbar" aria-label="Views">
@@ -362,7 +357,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
           const on = view === k;
           return (
             <a key={k} href={k === 'story' ? homeHref : linkFor(k)} class={on ? 'on' : undefined} aria-current={on ? 'page' : undefined}
-              aria-label={k === 'inbox' && inboxN ? `${v.label}, ${inboxN} waiting` : undefined} onClick={() => on && scrollTo({ top: 0, behavior: 'smooth' })}>
+              aria-label={k === 'inbox' && inboxN ? `${v.label}, ${inboxN} new` : undefined} onClick={() => on && scrollTo({ top: 0, behavior: 'smooth' })}>
               <span class="nx-tab-i"><Icon name={v.icon} size={21} />{k === 'inbox' && inboxN ? <span class="nx-badge">{inboxN}</span> : null}</span>
               <span>{v.label}</span>
             </a>

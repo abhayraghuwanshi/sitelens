@@ -1,6 +1,8 @@
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
+import { ideasOf } from '@shared/news.js';
+import { Chat } from './Chat.jsx';
 import { DayLine } from '../components/PostCards.jsx';
 
 // One UTM link in the side panel (server/links.mjs): what it brought, on which days, and from
@@ -32,6 +34,7 @@ export function LinkItem({ id }) {
         <h3 class="nx-label-sm">Where people clicked it</h3>
         <ul class="sp-pages">{x.from.map((f) => <li key={f.name}><span>{f.name}</span><span class="nx-num">{num(f.n)}</span></li>)}</ul>
       </section>
+      <Chat site={at.site} ideas={ideasOf('link')} about={`UTM link "${at.name}" to ${x.label}: ${num(x.total)} visits since ${on(x.first)}`} />
     </div>
   );
 }

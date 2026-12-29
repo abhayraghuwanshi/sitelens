@@ -4,7 +4,6 @@ import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Card, Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { AddTodo, useTodos } from '../components/Todos.jsx';
 import { PageDetail } from './SearchHub.jsx';
 
 // All pages (server/page-review.mjs): every page with what it earns from
@@ -83,7 +82,7 @@ export function PageReview({ site, range = '90d' }) {
             </thead>
             <tbody>
               {rows.map((r) => (
-                  <tr key={r.path} class="clickable" title="Open the page: its goal, searches, to-dos and index status"
+                  <tr key={r.path} class="clickable" title="Open the page: its goal, searches and index status"
                     onClick={() => { location.hash = `/site/${site.id}/pages?article=${encodeURIComponent(r.path)}`; }}>
                     <td class="cell-path">
                       <div class="review-page">{r.title || <code>{r.path}</code>}</div>
@@ -134,14 +133,13 @@ export function DecisionSelect({ site, row, onSaved }) {
 }
 
 // The top of a page's view: the suggestion and why, your decision (with a note,
-// where to merge it, and a to-do), and whether Google and Bing have it indexed.
+// where to merge it), and whether Google and Bing have it indexed.
 // The page's row from All pages (the same 90 days), for its view.
 export function usePageRow(site, path, range = '90d') {
   return useAsync(() => api.get(`/sites/${site.id}/page-goal${qs({ path, range })}`), [site.id, path, range]);
 }
 
 export function PageVerdict({ site, path, page: d }) {
-  const todos = useTodos({ site: site.id });
   if (d.error || !d.data) return null;
   const row = d.data;
   return (
@@ -156,13 +154,13 @@ export function PageVerdict({ site, path, page: d }) {
           <DecisionSelect site={site} row={row} onSaved={d.reload} />
         </div>
       </div>
-      {row.decision && <DecisionNote site={site} row={row} todo={(todos.data?.todos || []).find((t) => t.from === `page:${row.path}`)} onSaved={d.reload} />}
+      {row.decision && <DecisionNote site={site} row={row} onSaved={d.reload} />}
       <PageDetail site={site} path={path} links={false} />
     </Card>
   );
 }
 
-export function DecisionNote({ site, row, todo, onSaved }) {
+export function DecisionNote({ site, row, onSaved }) {
   const dec = row.decision.decision;
   const [note, setNote] = useState(row.decision.note || '');
   const [into, setInto] = useState(row.decision.mergeInto || '');
@@ -176,16 +174,10 @@ export function DecisionNote({ site, row, todo, onSaved }) {
       setMsg(err.message);
     }
   };
-  const task = dec === 'merge' ? `Merge ${row.path} into ${into || 'a related page'} and redirect it`
-    : dec === 'remove' ? `Remove ${row.path} and redirect it to a related page`
-    : dec === 'improve' ? `${row.suggestion === 'improve-title' ? 'Rewrite the title and description of' : row.suggestion === 'not-found' ? 'Get Google and Bing to show' : 'Improve the content of'} ${row.path}`
-    : '';
   return (
     <div class="review-decision">
       {dec === 'merge' && <input type="text" value={into} placeholder="Into, e.g. /blog/best-launchers-windows" aria-label="Merge into page" onInput={(e) => setInto(e.currentTarget.value)} onBlur={() => into !== (row.decision.mergeInto || '') && save()} />}
       <input type="text" value={note} placeholder="Why (optional)" aria-label="Decision note" onInput={(e) => setNote(e.currentTarget.value)} onBlur={() => note !== (row.decision.note || '') && save()} />
-      {task && <AddTodo site={site} added={todo} class="btn" label="To-do"
-        todo={{ title: task, detail: [row.reason, note].filter(Boolean).join(' '), link: `#/site/${site.id}/pages?article=${encodeURIComponent(row.path)}`, from: `page:${row.path}`, subject: { kind: 'search', key: row.path } }} />}
       {msg && <span class="small muted">{msg}</span>}
     </div>
   );

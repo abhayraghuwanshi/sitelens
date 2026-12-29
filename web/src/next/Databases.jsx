@@ -1,8 +1,9 @@
 import { formatNumber, formatDate } from '@shared/format.js';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
-import { Card, Empty, Loading, ErrorState } from '../components/ui.jsx';
+import { Empty, Loading, ErrorState } from '../components/ui.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
+import { Bento } from '../components/Bento.jsx';
 import { ProductPage } from '../components/ProductPage.jsx';
 
 const dayLabel = (iso) => formatDate(iso.replaceAll('-', ''));
@@ -49,41 +50,33 @@ export function Databases({ range, params }) {
       </>
     );
   }
-  return <List databases={databases} sites={!site} add={add} href={(d) => `#/${site ? `site/${site}/` : ''}databases?item=${encodeURIComponent(d.item)}`} />;
+  return <List databases={databases} range={data.data.range} sites={!site} add={add} href={(d) => `#/${site ? `site/${site}/` : ''}databases?item=${encodeURIComponent(d.item)}`} />;
 }
 
 // What's wrong with it, or the limit it's close to. Nothing to say is said by staying quiet.
-function Status({ db, bare }) {
-  if (TROUBLE[db.state.key]) return <span class="text-bad small">{TROUBLE[db.state.key]}</span>;
-  const tight = db.numbers.filter((n) => share(n) >= TIGHT).sort((a, b) => share(b) - share(a))[0];
-  if (tight) return <span class="text-bad small">{tight.label} {percent(tight)} used</span>;
-  return bare ? <span class="muted">—</span> : null;
+function statusOf(db, tight) {
+  if (TROUBLE[db.state.key]) return { text: TROUBLE[db.state.key], full: true };
+  return tight && { text: `${tight.label} ${percent(tight)} used`, full: share(tight) >= 1 };
 }
 
-function List({ databases, sites, add, href }) {
-  return (
-    <Card title="Databases" flush actions={<a class="btn" href={add}>Add a database</a>}>
-      <div class="table-wrap">
-        <table class="data">
-          <thead><tr><th>Name</th><th class="num">Storage</th></tr></thead>
-          <tbody>
-            {databases.map((d) => {
-              const storage = d.numbers.find((n) => n.key === 'size');
-              return (
-                <tr key={d.item} class="clickable" onClick={() => { location.hash = href(d).slice(1); }}>
-                  <td class="cell-path"><span class="pp-name"><BrandIcon name={d.key} small /><span><a href={href(d)}><b>{d.name}</b></a><span class="t">{[d.platform, d.plan, sites && d.sites.map((s) => s.label).join(', ')].filter(Boolean).join(' · ')}</span></span></span></td>
-                  <td class="num">
-                    {storage && <div>{show(storage)}{storage.of && <span class="muted small"> of {size(storage.of)}</span>}</div>}
-                    <Status db={d} bare={!storage} />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Card>
-  );
+// All of them at once, each with every number it has. The big one is what it's closest to running out of.
+function List({ databases, range, sites, add, href }) {
+  const tiles = databases.map((d) => {
+    const tight = d.numbers.filter((n) => share(n) >= TIGHT).sort((a, b) => share(b) - share(a))[0];
+    const main = tight || d.numbers.find((n) => n.key === 'size') || d.numbers[0];
+    // The line under it is its own, or the first number's that has one.
+    const drawn = [main, ...d.numbers].find((n) => (n?.days || []).filter(Number.isFinite).length > 2);
+    const facts = d.numbers.filter((n) => n !== main).map((n) => ({ label: n.label, value: show(n), meta: n.of ? `of ${show(n, n.of)}` : n.meta, warn: share(n) >= TIGHT }));
+    if (d.cost && d.cost.amount !== null) facts.push({ label: 'Cost', value: cash(d.cost.currency)(d.cost.amount), meta: d.cost.kind === 'invoice' ? 'last invoice' : 'this month so far' });
+    if (d.tables.length) facts.push({ label: 'Biggest table', value: d.tables[0].name, meta: size(d.tables[0].bytes) });
+    return {
+      key: d.item, href: href(d), icon: <BrandIcon name={d.key} />, name: d.name, sub: [d.platform, d.plan].filter(Boolean).join(' · '), status: statusOf(d, tight),
+      main: main && { value: show(main), label: main.label.toLowerCase(), meta: main.of ? `of ${show(main, main.of)}` : main.meta },
+      ...(drawn ? { chart: { label: drawn.caption, values: drawn.days, dates: range.dates.map(dayLabel), format: (v) => show(drawn, v) } } : {}),
+      say: TROUBLE[d.state.key] ? d.state.message : '', facts, tags: sites ? d.sites.map((s) => s.label) : [],
+    };
+  });
+  return <Bento label={databases.length === 1 ? 'database' : 'databases'} tiles={tiles} actions={<a class="btn" href={add}>Add a database</a>} />;
 }
 
 function DatabasePage({ db, range }) {

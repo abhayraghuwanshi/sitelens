@@ -10,7 +10,7 @@ import { HoverLayer, dayOf, shortDay } from './HoverChart.jsx';
 
 // One page (docs/redesign/prototype.html → a page): its title and one status
 // word, one sentence on what it does for you, then its timeline (PageTimeline:
-// every change, busy day, note and to-do as dated events, each with its proof,
+// every change, busy day, note and check as dated events, each with its proof,
 // ending in Now). The page editor opens with ?edit=1.
 const fmt = (v) => (v === null || v === undefined ? '—' : Math.round(v).toLocaleString('en-US'));
 const rank = (p) => (p == null ? '—' : `#${Math.round(p)}`);

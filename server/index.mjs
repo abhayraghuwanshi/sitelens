@@ -1,5 +1,6 @@
 // Kauzl server: JSON API + the built web app, bound to 127.0.0.1.
 
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { existsSync } from 'node:fs';
@@ -58,7 +59,7 @@ import { nextStepRoutes } from './next-steps.mjs';
 import { createSearchHub, searchHubRoutes } from './search-hub.mjs';
 import { createSiteHealth, siteHealthRoutes } from './site-health.mjs';
 import { createPageReview, pageReviewRoutes } from './page-review.mjs';
-import { createPageEvents, pageEventRoutes, todoIsFor } from './page-events.mjs';
+import { createPageEvents, pageEventRoutes } from './page-events.mjs';
 import { createDiagnose, diagnoseRoutes } from './diagnose.mjs';
 import { createRedditCycles, redditCycleRoutes } from './reddit-cycles.mjs';
 import { createPageJourney, pageJourneyRoutes } from './page-journey.mjs';
@@ -97,6 +98,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const bigquery = createBigQuery({ getToken: () => auth.token(), fetchImpl });
   // Google answers kept on disk, so a restart (or a stale entry) answers at once.
   const cacheDb = openCacheDb(join(store.dir, 'cache.db'));
+  const dataTag = createHash('sha256').update(`kauzl-phone:${resolve(store.dir)}`).digest('hex').slice(0, 24);
   const engines = createEngines({ auth, bigquery, cacheDb });
   const appUrl = env.STUDIO_APP_URL || '/';
   // Hosted (server/hosted.mjs): one app per signed-in user behind a gateway,
@@ -270,7 +272,6 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     checks: async (site, path, since) => ({ checks: await diagnose.runs(site, { path, since }) }),
     index: (site, path) => searchHub.indexStatus(site, { path }),
     marks: async (site, from, to) => ({ marks: (await calendar.events({ site: site.id, from, to })).events || [] }),
-    todos: async (site, path) => ({ todos: ((await todos.list({ site: site.id })).todos || []).filter((t) => todoIsFor(t, path)) }),
   } });
   function githubDb() {
     if (!github.hasDb()) {
@@ -564,7 +565,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       // An app's downloads in the period go beside the extensions' users in the list.
       const list = await Promise.all((await extensions.list()).map(async (e) => {
         const app = isApp(e.id) ? await appStore.view(e.id, range) : null;
-        return { ...extensionView(e, range), ...(app ? { downloads: app.status === 'ready' ? app.downloads : null } : {}) };
+        return { ...extensionView(e, range), ...(app ? app.status === 'ready' ? { downloads: app.downloads, downloadsBefore: app.previous, downloadDays: app.days } : { downloads: null } : {}) };
       }));
       return { range, extensions: list, login: { available: oauthAvailable, ...installs } };
     }],
@@ -891,7 +892,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       }
     }
 
-    return serveStatic(url.pathname, res);
+    return serveStatic(url.pathname, res, dataTag);
   }
 
   return { handle, store, auth, todos, engines, extensions, appStore, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, hosting, databases, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs };
@@ -970,7 +971,7 @@ function sendError(res, err) {
   return send(res, 500, { error: 'Unexpected server error. See the terminal for details.', kind: 'server' });
 }
 
-async function serveStatic(pathname, res) {
+async function serveStatic(pathname, res, dataTag = '') {
   // The phone app is its own page: kauzl.com/phone, or 127.0.0.1:4318/phone.
   if (/^\/phone\/?$/.test(pathname)) pathname = '/phone.html';
   const safe = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
@@ -982,7 +983,9 @@ async function serveStatic(pathname, res) {
     file = join(DIST, 'index.html');
   }
   try {
-    const data = await readFile(file);
+    let data = await readFile(file);
+    // Whose numbers the phone may keep and show (web/phone-app/saved.js): a tag that says nothing else.
+    if (dataTag && file === join(DIST, 'phone.html')) data = String(data).replace('</head>', `<meta name="kauzl-data" content="${dataTag}"></head>`);
     const immutable = file.includes(`${DIST}/assets/`);
     res.writeHead(200, {
       'Content-Type': MIME[extname(file)] || 'application/octet-stream',

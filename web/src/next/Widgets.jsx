@@ -1,5 +1,5 @@
-import { curve } from '@shared/graph.js';
 import { api } from '../api.js';
+import { Spark } from '../components/Spark.jsx';
 import { useAsync } from '../hooks.js';
 import { goalValue } from './Inbox.jsx';
 import { hrefFor } from './nav.js';
@@ -23,17 +23,19 @@ export function Widgets({ goals, site = null, skip = [] }) {
   const hrefOf = (id) => hrefFor(site?.id || 'all', id.startsWith('goal:') ? 'goals' : VIEW[id] || 'timeline');
   const of = site ? `site=${encodeURIComponent(site.id)}` : '';
   const got = useAsync(async () => {
-    const { numbers } = await api.get(`/phone?${of}`);
+    const { numbers } = await api.recent(`/phone?${of}`);
     // Ad spend isn't a result, and Live is in the left bar.
     const ids = numbers.filter((n) => n.id !== 'live' && n.id !== 'spent').slice(0, MOST);
-    const all = await Promise.all(ids.map((n) => api.get(`/phone/number?metric=${encodeURIComponent(n.id)}&range=${rangeOf(n.id)}&${of}`)
+    const all = await Promise.all(ids.map((n) => api.recent(`/phone/number?metric=${encodeURIComponent(n.id)}&range=${rangeOf(n.id)}&${of}`)
       .then((d) => ({ ...n, ...d, id: n.id }), () => null)));
     return all.filter((d) => d && d.value !== null);
   }, [site?.id]);
   // A goal with a target you set comes right after today's visits; one that's behind first.
   const targets = (goals?.data || []).filter((g) => (!site || g.site === site.id) && g.now !== null && g.share !== null && g.status !== 'reached')
     .sort((a, b) => (b.status === 'behind') - (a.status === 'behind')).slice(0, 3);
-  const numbers = (got.data || []).filter((d) => !skip.includes(d.name));
+  // No visits today or in its line: nothing to say.
+  const empty = (d) => d.id === 'visits' && !d.value && !d.line?.points?.some((p) => p.v > 0);
+  const numbers = (got.data || []).filter((d) => !skip.includes(d.name) && !empty(d));
   const today = numbers.find((d) => d.id === 'visits');
   const isGoal = (d) => d.id.startsWith('goal:');
   const rest = [...numbers.filter(isGoal), ...numbers.filter((d) => !isGoal(d) && d !== today)].slice(0, MOST - targets.length - (today ? 1 : 0));
@@ -71,17 +73,5 @@ function GoalRow({ g }) {
       <b class="nx-num-n">{goalValue(g, g.now)}<small> {g.metric === 'position' ? 'aiming for' : 'of'} {goalValue(g, g.to)}</small></b>
       <span class="nx-num-bar"><i style={{ width: `${Math.round(Math.min(1, Math.max(0, g.share)) * 100)}%` }} /></span>
     </a>
-  );
-}
-
-function Spark({ line }) {
-  const pts = line?.points || [];
-  if (pts.length < 3) return <span class="nx-num-line" />;
-  const top = Math.max(1, ...pts.map((p) => p.v));
-  const xy = pts.map((p, i) => [(line.max ? p.at / line.max : i / (pts.length - 1)) * 100, 26 - (p.v / top) * 24]);
-  return (
-    <svg class="nx-num-line" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
-      <path d={curve(xy)} fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-    </svg>
   );
 }

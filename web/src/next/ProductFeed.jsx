@@ -1,8 +1,9 @@
 import { useRef } from 'preact/hooks';
-import { SOURCES } from '@shared/news.js';
+import { SOURCES, logosOf } from '@shared/news.js';
 import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { ErrorState } from '../components/ui.jsx';
+import { BrandIcon as BrandTile, brandName, hasBrand } from '../components/BrandIcon.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Composer } from './Composer.jsx';
 import { Feed, NewsMark } from './Feed.jsx';
@@ -18,12 +19,13 @@ const MARK = { web: 'up', app: 'download', github: 'github', hosting: 'hosting',
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 
 export function ProductFeed({ site, of, auth, browser, goals }) {
-  const feed = useAsync(() => api.get(`/feed?of=${encodeURIComponent(of)}`), [of]);
+  const feed = useAsync(() => api.recent(`/feed?of=${encodeURIComponent(of)}`), [of]);
   const right = useRef(null);
   useStay(right);
   const product = feed.data?.product;
   const name = site?.label || product?.label || 'Feed';
   const base = site ? `#/site/${site.id}` : '';
+  const none = product ? SOURCES.filter(([key]) => quiet(product.sources[key])).map(([key, title]) => namesOf(product.sources[key]) || (key === 'social' ? 'social posts' : title)) : [];
   const edit = site && !site.demo ? `#/account?tab=sites&edit=${encodeURIComponent(site.id)}` : '';
   // Where to connect a source that's missing, and where a connected one's full numbers are.
   const connect = { web: site ? edit : ADD_SITE, app: edit ? `${edit}&part=distribution` : '#/extensions?add=chrome', github: edit ? `${edit}&part=code` : '#/account?i=github', hosting: edit ? `${edit}&part=hosting` : '', social: '#/account?i=reddit' };
@@ -50,8 +52,9 @@ export function ProductFeed({ site, of, auth, browser, goals }) {
               <section class="nx-home-sec k-src" aria-label="Where its news comes from">
                 <h2>Its sources <span class="nx-home-note">last 28 days</span></h2>
                 <div class="nx-side-list">
-                  {SOURCES.map(([key, title]) => <Source key={key} mark={MARK[key]} title={title} s={product.sources[key]} href={product.sources[key] ? full[key] : connect[key]} />)}
+                  {SOURCES.filter(([key]) => !quiet(product.sources[key])).map(([key, title]) => <Source key={key} mark={MARK[key]} title={title} s={product.sources[key]} href={product.sources[key] ? full[key] : connect[key]} />)}
                 </div>
+                {none.length > 0 && <p class="muted small m-0">Nothing yet from {none.join(' or ')}</p>}
               </section>
             )}
             {site && <Widgets goals={goals} site={site} skip={[product?.sources?.app?.label]} />}
@@ -78,13 +81,24 @@ export function ProductFeed({ site, of, auth, browser, goals }) {
   );
 }
 
+// Connected, but nothing counted now or before: a line of zeros says nothing.
+const quiet = (s) => s?.value === 0 && !s.previous && !s.gained;
+// The services a source comes from by name, e.g. "Fly.io, Vercel".
+const logosIn = (s) => logosOf(s?.via).filter(hasBrand);
+const namesOf = (s) => logosIn(s).map(brandName).join(', ');
+
+// One place its news comes from, with that service's own logo and name when there is one.
 function Source({ mark, title, s, href }) {
   const Row = href ? 'a' : 'div';
-  const under = !s ? 'Not connected' : `${s.value === 1 ? s.label.replace(/^(star|visit)s$/, '$1') : s.label}${s.gained > 0 ? `, ${num(s.gained)} new` : s.previous !== null ? `, was ${num(s.previous)}` : ''}`;
+  const [logo] = logosIn(s);
+  const name = namesOf(s) || title;
+  // "App Store downloads" under "App Store" is just downloads.
+  const what = s && (s.label.startsWith(`${name} `) ? s.label.slice(name.length + 1) : s.label);
+  const under = !s ? 'Not connected' : `${s.value === 1 ? what.replace(/^(star|visit)s$/, '$1') : what}${s.gained > 0 ? `, ${num(s.gained)} new` : s.previous !== null ? `, was ${num(s.previous)}` : ''}`;
   return (
     <Row class="nx-side-row" href={href || undefined}>
-      <NewsMark name={mark} size={15} />
-      <span class="nx-side-name"><b>{title}</b><small title={under}>{under}</small></span>
+      {logo ? <BrandTile name={logo} /> : <NewsMark name={mark} size={15} />}
+      <span class="nx-side-name"><b title={name}>{name}</b><small title={under}>{under}</small></span>
       {s ? <span class="nx-side-n"><b>{s.value === null ? '–' : num(s.value)}</b></span> : href && <span class="nx-home-go">Connect →</span>}
     </Row>
   );

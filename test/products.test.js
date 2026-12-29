@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createStore } from '../server/store.mjs';
 import { historyRange } from '../server/github.mjs';
 import {
-  normalizeProduct, spanRange, halves, carrySnapshots, suggestProducts, blankLeadingZeros, productRoutes,
+  normalizeProduct, spanRange, halves, carrySnapshots, suggestProducts, productRoutes,
 } from '../server/products.mjs';
 
 test('normalizeProduct: slug id, deduped lists, validation', () => {
@@ -34,7 +34,6 @@ test('carrySnapshots carries the last value forward and is null before the first
   const dates = ['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04'];
   const points = [{ date: '2026-10-02', users: 50 }, { date: '2026-10-04', users: 58 }, { date: '2026-10-03', users: null }];
   assert.deepEqual(carrySnapshots(points, 'users', dates), [null, 50, 50, 58]);
-  assert.deepEqual(blankLeadingZeros([0, 0, 3, 0, 4]), [null, null, 3, 0, 4]);
 });
 
 test('suggestProducts offers Cooldesk from what is tracked, once', () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { Icon } from '../components/icons.jsx';
 import { useBottomSheet } from './sheet.js';
 
-// Detail for one item (a to-do, an alert, a source, a search): a panel on the
+// Detail for one item (an alert, a source, a search): a panel on the
 // right on desktop, a sheet from the bottom on phones. The list stays where it
 // was underneath. Escape or the scrim closes it.
 // `back`: the phone's Back button closes it (for drawers not kept in the address).

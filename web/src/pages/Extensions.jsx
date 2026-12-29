@@ -4,6 +4,7 @@ import { countryName } from '@shared/site.js';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Card, Loading, ErrorState, Segmented, Empty } from '../components/ui.jsx';
+import { Bento } from '../components/Bento.jsx';
 import { ProductPage } from '../components/ProductPage.jsx';
 import { isApp } from '../../../shared/stores.js';
 import { Icon } from '../components/icons.jsx';
@@ -60,35 +61,38 @@ export function Extensions({ range, params, onChange }) {
           Paste its link from the App Store, Chrome Web Store, Edge Add-ons or Firefox Add-ons. Kauzl reads the listing every day and keeps the history, which the stores don’t show.
           <br /><a class="btn primary" style={{ marginTop: '12px' }} href="#/extensions?add=appstore">Add one</a>
         </Empty>
-      ) : <Listings extensions={extensions} href={(id) => `#/${scoped ? `site/${scoped}/` : ''}extensions?item=${id}`} canAdd={!scoped} />}
+      ) : <Listings extensions={extensions} range={data.data.range} href={(id) => `#/${scoped ? `site/${scoped}/` : ''}extensions?item=${id}`} canAdd={!scoped} />}
     </>
   );
 }
 
-// Every app and extension, one line each. Each opens its own page.
-function Listings({ extensions, href, canAdd }) {
-  return (
-    <Card title="Apps and extensions" flush actions={canAdd && <a class="btn primary" href="#/extensions?add=appstore"><Icon name="plus" size={14} /> Add an app or extension</a>}>
-      <div class="table-wrap">
-        <table class="data">
-          <thead><tr><th>Name</th><th class="num">People</th><th class="num">Rating</th></tr></thead>
-          <tbody>
-            {extensions.map((e) => {
-              const l = e.latest || {};
-              const people = isApp(e.id) ? e.downloads : l.users;
-              return (
-                <tr key={e.id} class="clickable" onClick={() => { location.hash = href(e.id).slice(1); }}>
-                  <td class="cell-path"><span class="pp-name">{iconOf(e)}<span><a href={href(e.id)}><b>{e.label}</b></a><span class="t">{[e.storeLabel, e.version && `v${e.version}`].filter(Boolean).join(' · ')}</span></span></span></td>
-                  <td class="num">{Number.isFinite(people) ? <>{formatNumber(people)}{!isApp(e.id) && l.usersPlus ? '+' : ''} <span class="muted small">{isApp(e.id) ? 'new downloads' : 'users'}</span></> : <span class="muted">—</span>}</td>
-                  <td class="num">{l.rating ? `${l.rating.toFixed(1)} ★` : <span class="muted">—</span>}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Card>
-  );
+// Every app and extension at once: the apps, then the browser extensions, in whichever store they are.
+function Listings({ extensions, range, href, canAdd }) {
+  const tiles = extensions.map((e) => {
+    const l = e.latest || {};
+    const app = isApp(e.id);
+    const people = app ? e.downloads : l.users;
+    const rated = l.rating && { label: 'Rating', value: `${l.rating.toFixed(1)} ★`, meta: l.ratings ? `${formatNumber(l.ratings)} ratings` : '' };
+    const has = Number.isFinite(people);
+    return {
+      key: e.id, href: href(e.id), icon: iconOf(e), name: e.label, sub: e.storeLabel,
+      main: has ? { value: `${formatNumber(people)}${!app && l.usersPlus ? '+' : ''}`, label: app ? 'new downloads' : 'users', meta: app && Number.isFinite(e.downloadsBefore) ? `was ${formatNumber(e.downloadsBefore)}` : '' }
+        : rated ? { value: rated.value, label: 'rating', meta: rated.meta } : undefined,
+      chart: app ? e.downloadDays && { label: 'New downloads a day', values: e.downloadDays, dates: range.dates.map(dayLabel), format: formatNumber } : { label: 'Users', values: (e.history || []).map((h) => h.users), dates: (e.history || []).map((h) => dayLabel(h.date)), format: formatNumber },
+      facts: [
+        has && rated,
+        !app && has && e.usersChange !== null && { label: 'Change', value: `${e.usersChange > 0 ? '+' : ''}${formatNumber(e.usersChange)}`, meta: 'this period' },
+        !has && { label: app ? 'Downloads' : 'Users', value: '—', meta: app ? 'open to connect them' : 'not shown by the store' },
+        (e.version || l.version) && { label: 'Version', value: e.version || l.version, meta: e.updated },
+      ].filter(Boolean),
+    };
+  });
+  const add = canAdd && <a class="btn primary" href="#/extensions?add=appstore"><Icon name="plus" size={14} /> Add an app or extension</a>;
+  const groups = [['app', tiles.filter((t) => isApp(t.key))], ['extension', tiles.filter((t) => !isApp(t.key))]].filter(([, list]) => list.length);
+  const bento = ([one, list], actions) => <Bento key={one} label={list.length === 1 ? one : `${one}s`} tiles={list} actions={actions} />;
+  // One of each sit side by side.
+  if (groups.length === 2 && tiles.length === 2) return <>{add && <div class="bento-top end">{add}</div>}<div class="bento-pair">{groups.map((g) => bento(g))}</div></>;
+  return <>{groups.map((g, i) => bento(g, !i && add))}</>;
 }
 
 const LOGO = { chrome: 'extensions', edge: 'edge', firefox: 'firefox', appstore: 'appstore' };

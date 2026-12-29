@@ -32,6 +32,7 @@ test('a site’s hosting: its deploys, failed ones apart, and what the host coun
   assert.equal(h.known(site), true);
   assert.equal(o.hosts.length, 1);
   assert.deepEqual([o.hosts[0].name, o.hosts[0].project, o.hosts[0].deploys.count, o.hosts[0].deploys.failed], ['Vercel', 'a-web', 2, 1]);
+  assert.equal(o.hosts[0].deploys.failedDays.reduce((n, v) => n + (v || 0), 0), 1);
   assert.deepEqual(o.hosts[0].deploys.latest.map((d) => [d.label, d.ok]), [['New pricing', true], ['Broken', false], ['First', true]]);
   assert.match(o.hosts[0].traffic.note, /Web Analytics/);
   assert.equal(h.known({ id: 'demo', demo: true }), false);

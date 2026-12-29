@@ -63,7 +63,7 @@ function OutcomeBody({ site, product, range }) {
 
 // What the numbers show, as a plain list: what's leaking first, then what
 // works, then what's only worth knowing. Acting on them happens in one place,
-// the Story's "What to do next" (it turns the leaks into to-dos), so there are
+// the Story's "What to do next", so there are
 // no buttons or advice here.
 const ORDER = { bad: 0, warn: 1, good: 2, info: 3 };
 const NOTE = { bad: 'Leaking', warn: 'Leaking', good: 'Working', info: 'Worth knowing' };

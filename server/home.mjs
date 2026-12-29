@@ -80,9 +80,10 @@ const FREE_TOOLS = [
 
 // The app imports this same stylesheet through Vite. Serve its font subsets
 // directly so the public page can use them before a visitor opens the app.
-const fontSheet = import.meta.resolve('@fontsource-variable/sn-pro');
+const fontSheet = import.meta.resolve('@fontsource-variable/google-sans');
 export const HOME_FONTS = new Map();
-const fontFaces = readFileSync(new URL(fontSheet), 'utf8').replace(/\.\/files\/([\w-]+\.woff2)/g, (relative, name) => {
+// The page is in English, so only the scripts a name in it could need.
+const fontFaces = readFileSync(new URL(fontSheet), 'utf8').match(/@font-face \{[^}]*\}/g).filter((face) => /google-sans-(latin|latin-ext)-wght/.test(face)).join('\n').replace(/\.\/files\/([\w-]+\.woff2)/g, (relative, name) => {
   const path = '/fonts/' + name;
   HOME_FONTS.set(path, readFileSync(new URL(relative, fontSheet)));
   return path;
@@ -94,7 +95,7 @@ ${fontFaces}
 :root { color-scheme: light; --ink: #121211; --ink-2: #1a1a19; --ink-line: #2d2d2a; --ink-text: #c3c2b7; --paper: #f0efec;
   --amber: #efbd72; --accent: #2fa596; --accent-hi: #7fd1c4; --before: #aaa99f;
   --bg: #f6f6f4; --surface: #fcfcfb; --sunk: #f0efec; --text: #0b0b0b; --text-2: #52514e; --muted: #62615d; --line: #e3e2dd; --link: var(--text); --accent-text: #0f766e;
-  --font: "SN Pro Variable", "SN Pro", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  --font: "Google Sans Variable", "Google Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 @media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg: var(--ink); --surface: var(--ink-2); --sunk: #232321; --text: var(--paper); --text-2: var(--ink-text); --muted: #aaa99f; --line: var(--ink-line); --accent-text: var(--accent-hi); } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
@@ -277,7 +278,7 @@ export function homePage({ signedIn = false, tools = false, ga = '', v = '' } = 
 <meta name="google-site-verification" content="qnLsBOH7W_9FmBJnJ5bKtOJWl1kb0Xk0DHUlPoOr2cs">
 <meta name="msvalidate.01" content="C64479D40ED0CEA5FE903AFE5EBF9C42">
 <link rel="icon" type="image/svg+xml" href="${FAVICON}">
-<link rel="preload" href="/fonts/sn-pro-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/google-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style></head>
 <body data-page="home:">
 <header class="top"><div class="wrap">

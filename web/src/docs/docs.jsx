@@ -52,14 +52,13 @@ export const DOCS = [
     go: { href: '#/timeline?tour=1', label: 'Take the tour' },
   },
   {
-    key: 'inbox', group: 'Start here', icon: 'inbox', title: 'How the Inbox works',
-    intro: 'Everything that needs you, from every site, in one list.',
+    key: 'inbox', group: 'Start here', icon: 'bell', title: 'How notifications work',
+    intro: 'What moved, broke or was mentioned, from every site, in one list.',
     notes: [
-      { title: 'Alerts', text: 'Something moved more than usual, broke or was mentioned. Open one to see the reason.' },
-      { title: 'To-dos', text: 'Changes you mean to make, each with the numbers behind it. Claude can work on them once you connect it.' },
-      { title: 'Goals behind', text: 'A page goal that isn’t on track to be met.' },
+      { title: 'What you’re told about', text: 'Something moved more than usual, is nearly full, broke or was mentioned. Choose what to watch in its settings.' },
+      { title: 'Ask about one', text: 'Open one to see what Kauzl saw, then ask about it there.' },
     ],
-    go: { href: '#/inbox', label: 'Open the Inbox' },
+    go: { href: '#/inbox', label: 'Open notifications' },
   },
   {
     key: 'safety', group: 'Start here', icon: 'lock', title: 'How your data is kept safe',
@@ -232,7 +231,7 @@ export const DOCS = [
       { title: 'Run the command it gives you', body: 'In a terminal for Claude Code, or in Claude Desktop’s config file.' },
       { title: 'Ask a question', body: 'Try “Why did traffic drop last Tuesday?”' },
     ],
-    notes: [{ title: 'What can it change?', text: 'It can add notes, to-dos and write-ups, and update a site’s goals file in Kauzl. It can’t touch your accounts elsewhere.' }],
+    notes: [{ title: 'What can it change?', text: 'It can add notes, and update a site’s goals file in Kauzl. It can’t touch your accounts elsewhere.' }],
   },
   {
     key: 'mentions', group: 'Everything else', brand: 'reddit', title: 'Reddit and Product Hunt',

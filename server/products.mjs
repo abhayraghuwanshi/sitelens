@@ -7,7 +7,7 @@ import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { baseDomain } from '../shared/sitelens/site.js';
 import { ValidationError } from './store.mjs';
-import { historyRange, githubOverview, githubRepoSeries, SourceError } from './github.mjs';
+import { historyRange, githubOverview, githubRepoSeries, knownFrom, SourceError } from './github.mjs';
 import { listingAnalytics } from './cws-ga.mjs';
 import { isApp } from '../shared/stores.js';
 import { createCache } from './cache.mjs';
@@ -195,11 +195,6 @@ export function carrySnapshots(points, field, dates) {
   });
 }
 
-export function blankLeadingZeros(values) {
-  const first = values.findIndex((v) => v > 0);
-  return first < 0 ? values : values.map((v, i) => (i < first ? null : v));
-}
-
 // One-click suggestions built from what Studio already tracks.
 export function suggestProducts({ products, sites, repos, extensions }) {
   if (products.some((p) => p.id === 'cooldesk')) return [];
@@ -326,6 +321,7 @@ export function createProducts({ store, auth, extensions, listingProperty, appSt
       const [prevDownloads, curDownloads] = halves(total('downloads'), range.days);
       const [, curViews] = halves(total('views'), range.days);
       const starsNow = curStars.at(-1) || 0;
+      const since = (key, values) => (demo ? values : knownFrom(span.dates.slice(-values.length), values, repos.map((r) => r.since[key]).filter(Boolean).sort()[0]));
       // No snapshot before the range: count gains from the first one inside it, like the GitHub page.
       const starsBefore = prevStars.at(-1) || curStars.find((v) => v > 0) || starsNow;
       return {
@@ -342,7 +338,7 @@ export function createProducts({ store, auth, extensions, listingProperty, appSt
             ]
           : [],
         // Days before the first star snapshot are unknown, not zero.
-        series: repos.length ? { stars: blankLeadingZeros(curStars), downloads: curDownloads, repoViews: curViews } : {},
+        series: repos.length ? { stars: since('stars', curStars), downloads: since('downloads', curDownloads), repoViews: since('traffic', curViews) } : {},
       };
     } catch (err) {
       return { source: { ...source, ...failure(err) } };

@@ -7,16 +7,17 @@ import { Card, ErrorState, Segmented } from './ui.jsx';
 // and what you can do, a row of numbers, the picked number as a chart, and a short list
 // beside it of where it comes from. What only one of them has goes underneath.
 //
-// numbers: [{ key, label, value, change?, meta?, series?, note?, area?, format? }]. One with a
+// numbers: [{ key, label, value, change?, meta?, series?, note?, area?, bars?, format? }]. One with a
 //   `series` ([{ label, values }], null for a day that isn't known) can be pressed to chart it.
+// first: the key of the number whose chart it opens on, so pages of one kind open alike.
 // lists: [{ key, label, rows: [{ name, value, note? }], empty, note?, format? }].
 // aside: replaces the lists, e.g. to ask for a sign-in. blocked: replaces the chart and lists.
-export function ProductPage({ icon, name, sub, actions, numbers, dates, labels, annotations, lists = [], aside, blocked, empty, foot, error, children }) {
+export function ProductPage({ icon, name, sub, actions, first = '', numbers, dates, labels, annotations, lists = [], aside, blocked, empty, foot, error, children }) {
   const [picked, setPicked] = useState('');
   // A chart needs two known days. It opens on the first number that has something to show.
   const drawn = (n) => n.series?.some((s) => s.values.filter(Number.isFinite).length > 1);
   const moved = (n) => drawn(n) && n.series.some((s) => s.values.some((v) => v > 0));
-  const shown = numbers.find((n) => n.key === picked && drawn(n)) || numbers.find(moved) || numbers.find(drawn);
+  const shown = numbers.find((n) => n.key === picked && drawn(n)) || numbers.find((n) => n.key === first && drawn(n)) || numbers.find(moved) || numbers.find(drawn);
   const side = aside || (lists.length > 0 && <Side lists={lists} />);
   const format = shown?.format || ((v, axis) => formatNumber(v, { compact: axis }));
   return (
@@ -51,7 +52,7 @@ export function ProductPage({ icon, name, sub, actions, numbers, dates, labels, 
                 <>
                   <p class="pp-cap">{shown.caption || `${shown.label} a day`}{shown.note ? <span class="muted"> · {shown.note}</span> : null}</p>
                   <LineChart labels={labels} series={shown.series.map((s) => ({ ...s, values: s.values.map((v) => (v === null ? NaN : v)) }))}
-                    format={format} height={220} area={shown.area !== false} bars="auto" annotations={annotations} dates={dates} />
+                    format={format} height={220} area={shown.area !== false} annotations={annotations} dates={dates} />
                 </>
               ) : <p class="note">{empty || 'Nothing to chart in this period yet.'}</p>}
             </div>

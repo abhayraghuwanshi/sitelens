@@ -10,6 +10,9 @@ export const SectionTabs = createContext(null);
 // On a phone the tabs fold into the title: "All pages ⌄" opens a menu of them.
 export const SectionTitle = createContext(null);
 
+// Where a page goes back to when it doesn't say so itself (NextApp.jsx).
+export const PageBack = createContext(null);
+
 const PHONE = '(max-width: 640px)';
 export function usePhoneWidth() {
   const [on, setOn] = useState(() => typeof matchMedia === 'function' && matchMedia(PHONE).matches);
@@ -27,7 +30,9 @@ export function usePhoneWidth() {
 // back: the desktop app has no back button. On a phone the time range and options
 // stay in one line as iOS pull-downs ("90d ⌄", "Most visits ⌄"); actions stay as they are.
 // corner: a small action top right (a phone's "Edit"): on the back link's line, else the title's.
-export function Page({ title, sub, time, actions, options, back, corner, children }) {
+export function Page({ title, sub, time, actions, options, back: own, corner, children }) {
+  const from = useContext(PageBack);
+  const back = own || from;
   const tabs = useContext(SectionTabs);
   const titleMenu = useContext(SectionTitle);
   const phone = usePhoneWidth();

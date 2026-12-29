@@ -6,7 +6,6 @@ import { useAsync, usePersistent } from '../hooks.js';
 import { Card, KpiStrip, Loading, ErrorState, Segmented } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { Markdown } from '../components/Markdown.jsx';
-import { ArticleTodos, useTodos } from '../components/Todos.jsx';
 import { ArticleGoal } from '../components/PageGoal.jsx';
 import { usePageRow, DecisionSelect, DecisionNote, LABELS, TONE } from './PageReview.jsx';
 import { PageDetail, BingVolume, Opportunities } from './SearchHub.jsx';
@@ -14,7 +13,7 @@ import { PageTrend } from './Pages.jsx';
 
 // One page's own view. On top: what it is, the suggestion and your decision,
 // and its numbers. Below, four tabs so nothing is a long scroll:
-//  - Overview: goal, to-dos, index status, checks, the decision's note;
+//  - Overview: goal, index status, checks, the decision's note;
 //  - Search & demand: what's rising, new or falling for it, Bing's volume for
 //    its searches, the closest wins, and every search it shows up for;
 //  - Content: title and description, Claude's suggestions, the article, publish;
@@ -45,7 +44,6 @@ export function ArticleEditor({ site, range, path, onClose, only = '' }) {
   const d = useAsync(() => api.get(`/sites/${site.id}/articles/detail${qs({ path, range })}`), [site.id, path, range]);
   // Visits, engagement, Bing and AI come from the page's row in All pages.
   const page = usePageRow(site, path, range);
-  const todos = useTodos({ site: site.id });
   const [savedTab, setTab] = usePersistent('pageTab', 'overview');
   const tab = only || savedTab;
   const [md, setMd] = useState('');
@@ -163,8 +161,8 @@ export function ArticleEditor({ site, range, path, onClose, only = '' }) {
               }))} />
             </Card>
             {row?.decision && (
-              <Card title="Your decision" sub={`${row.decision.decision === 'merge' ? 'Merge' : row.decision.decision[0].toUpperCase() + row.decision.decision.slice(1)}: a note, and a to-do to do it`}>
-                <DecisionNote site={site} row={row} todo={(todos.data?.todos || []).find((t) => t.from === `page:${row.path}`)} onSaved={page.reload} />
+              <Card title="Your decision" sub={`${row.decision.decision === 'merge' ? 'Merge' : row.decision.decision[0].toUpperCase() + row.decision.decision.slice(1)}`}>
+                <DecisionNote site={site} row={row} onSaved={page.reload} />
               </Card>
             )}
             <Card title="Index status" sub="Whether Google and Bing have this page, and when they last crawled it">
@@ -172,9 +170,6 @@ export function ArticleEditor({ site, range, path, onClose, only = '' }) {
             </Card>
           </div>
           <div class="pv-col">
-            <Card title="To-dos">
-              <ArticleTodos site={site} path={a.path} />
-            </Card>
             {data.checks.length > 0 && (
               <Card title="Checks">
                 <ul class="checks">

@@ -225,6 +225,7 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
       deploys: deploys && {
         count: good.length, failed: deploys.list.length - good.length, from: deploys.from, latest: deploys.list.slice(0, 10),
         days: range.dates.map((d) => (d < deploys.from ? null : perDay.get(d) || 0)),
+        failedDays: range.dates.map((d) => (d < deploys.from ? null : deploys.list.filter((x) => !x.ok && isoDay(x.at) === d).length)),
       },
     };
   }

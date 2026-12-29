@@ -3,7 +3,6 @@ import { api, qs } from '../api.js';
 import { useAsync, withParam } from '../hooks.js';
 import { Card, Loading, ErrorState, Segmented } from '../components/ui.jsx';
 import { RedditCycles } from './RedditCycles.jsx';
-import { AddTodo, useTodos } from '../components/Todos.jsx';
 
 // Content cycles (server/content-cycles.mjs): every N days (14 by default) each
 // article is measured for that window in Google, Bing and AI, with the readers
@@ -176,10 +175,9 @@ const COLUMNS = [
 const DOT = { grow: 'up', keep: 'up', improve: 'warn', watch: 'down', cut: 'down', new: 'muted' };
 
 // A page needs you this cycle when its verdict has a next step nobody has taken:
-// a winner with no follow-up to-do yet, or an improve/cut not yet marked.
-const needsYou = (x, todos) =>
-  (x.verdict === 'grow' && !todos.some((t) => t.from === `cycle:${x.path}`))
-  || ((x.verdict === 'improve' || x.verdict === 'cut') && !x.decision?.decision);
+// an improve or a cut not yet marked.
+const needsYou = (x) => (x.verdict === 'improve' || x.verdict === 'cut') && !x.decision?.decision;
+// Winners always get a card: there's nothing to decide, but they're worth adding to.
 // Biggest first: winners by what they earn, improves by the readers and
 // impressions at stake, cuts by how long they've been live with nothing.
 const ORDER = {
@@ -191,10 +189,8 @@ const ORDER = {
 const SHOWN = 3;
 
 function Board({ site, d, r, current, cycle, setCycle, onSaved }) {
-  const todos = useTodos({ site: site.id });
-  const list = todos.data?.todos || [];
   const off = Object.entries(r.sources || {}).filter(([k, v]) => k !== 'ai' && v !== true);
-  const need = r.rows.filter((x) => needsYou(x, list)).length;
+  const need = r.rows.filter((x) => needsYou(x)).length;
   return (
     <>
       {off.length > 0 && <p class="note m-0">{off.map(([k, v]) => `${{ google: 'Search Console', bing: 'Bing', ga4: 'GA4' }[k]}: ${v || 'not connected'}.`).join(' ')}</p>}
@@ -202,36 +198,37 @@ function Board({ site, d, r, current, cycle, setCycle, onSaved }) {
       <div class="cboard">
         {COLUMNS.map((col) => (
           <Column key={col.name} col={col} rows={r.rows.filter((x) => col.verdicts.includes(x.verdict)).sort(ORDER[col.name])}
-            site={site} r={r} current={current} todos={list} onSaved={onSaved} />
+            site={site} r={r} current={current} onSaved={onSaved} />
         ))}
       </div>
-      <p class="note">Each page is judged once a cycle against the others in its category: <b>Grow</b> (it’s working, add to it), <b>Improve</b> (shown or visited, but it loses the click or the reader), <b>Cut</b> (nothing found it: merge or redirect it), or <b>Too new</b>. Only pages waiting on you get a card; the rest fold into the line at the bottom of each column. Acting on a verdict saves it as the page’s decision.</p>
+      <p class="note">Each page is judged once a cycle against the others in its category: <b>Grow</b> (it’s working, add to it), <b>Improve</b> (shown or visited, but it loses the click or the reader), <b>Cut</b> (nothing found it: merge or redirect it), or <b>Too new</b>. Winners and pages waiting on you get a card; the rest fold into the line at the bottom of each column. Acting on a verdict saves it as the page’s decision.</p>
     </>
   );
 }
 
 // Full cards for the first few that need you; the rest as one-line rows.
-function Column({ col, rows, site, r, current, todos, onSaved }) {
+function Column({ col, rows, site, r, current, onSaved }) {
   const [more, setMore] = useState(false);
   const [quietOpen, setQuietOpen] = useState(false);
-  const open = rows.filter((x) => needsYou(x, todos));
-  const quiet = rows.filter((x) => !needsYou(x, todos));
+  const card = (x) => x.verdict === 'grow' || needsYou(x);
+  const open = rows.filter(card);
+  const quiet = rows.filter((x) => !card(x));
   const cards = open.slice(0, SHOWN);
   const rest = open.slice(SHOWN);
   const counts = {};
   for (const x of quiet) {
-    const k = x.verdict === 'new' ? 'too new' : x.verdict === 'keep' ? 'keep' : x.verdict === 'watch' ? 'to watch' : x.verdict === 'grow' ? 'with a to-do' : 'already marked';
+    const k = x.verdict === 'new' ? 'too new' : x.verdict === 'keep' ? 'keep' : x.verdict === 'watch' ? 'to watch' : 'already marked';
     counts[k] = (counts[k] || 0) + 1;
   }
   const quietLine = Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(' · ');
-  const row = (x) => <CompactRow key={x.path} site={site} x={x} todos={todos} onSaved={onSaved} />;
+  const row = (x) => <CompactRow key={x.path} site={site} x={x} onSaved={onSaved} />;
   return (
     <section class="ccol" aria-label={col.name}>
-      <h3><span class={col.tone}>{col.name}</span> · {open.length ? `${open.length} to decide` : 'nothing to decide'}</h3>
-      {cards.map((x) => <PageCard key={x.path} site={site} x={x} r={r} current={current} todos={todos} onSaved={onSaved} />)}
+      <h3><span class={col.tone}>{col.name}</span> · {col.name === 'Grow' ? `${open.length} working` : open.length ? `${open.length} to decide` : 'nothing to decide'}</h3>
+      {cards.map((x) => <PageCard key={x.path} site={site} x={x} r={r} current={current} onSaved={onSaved} />)}
       {rest.length > 0 && (more
         ? <div class="crows">{rest.map(row)}</div>
-        : <button type="button" class="ccol-more" onClick={() => setMore(true)}>Show {rest.length} more to decide</button>)}
+        : <button type="button" class="ccol-more" onClick={() => setMore(true)}>Show {rest.length} more</button>)}
       {quiet.length > 0 && (
         <>
           <button type="button" class="ccol-quiet" aria-expanded={quietOpen} onClick={() => setQuietOpen(!quietOpen)}>
@@ -246,12 +243,10 @@ function Column({ col, rows, site, r, current, todos, onSaved }) {
 }
 
 // One line: the page, its reason on hover, and where it stands.
-function CompactRow({ site, x, todos, onSaved }) {
+function CompactRow({ site, x, onSaved }) {
   const [busy, setBusy] = useState(false);
   const decided = x.decision?.decision;
-  const todo = todos.find((t) => t.from === `cycle:${x.path}`);
   const state = decided ? `Marked ${DECIDED[decided] || decided}`
-    : todo ? (todo.status === 'done' ? 'To-do done' : 'To-do open')
     : { keep: 'Keep', watch: 'Watch', new: 'Too new' }[x.verdict] || '';
   const undo = async () => {
     setBusy(true);
@@ -270,7 +265,7 @@ function CompactRow({ site, x, todos, onSaved }) {
   );
 }
 
-function PageCard({ site, x, r, current, todos, onSaved }) {
+function PageCard({ site, x, r, current, onSaved }) {
   const label = x.verdict === 'keep' ? 'Keep' : x.verdict === 'watch' ? 'Watch' : '';
   const dots = [...(x.past || []), { n: r.n, start: r.start, verdict: x.verdict, now: true }];
   return (
@@ -279,7 +274,7 @@ function PageCard({ site, x, r, current, todos, onSaved }) {
       {label && <span class={`ccard-sub ${DOT[x.verdict]}`}>{label}</span>}
       <span class="cwhy" title={x.why}>{x.reason || x.why}</span>
       <div class="cfoot">
-        <Next site={site} x={x} current={current} todos={todos} onSaved={onSaved} />
+        <Next site={site} x={x} current={current} onSaved={onSaved} />
         <span class="cdots" aria-label="Verdict each cycle">
         {dots.map((h) => <span key={h.n} class={`cdot ${DOT[h.verdict]}`} title={`${shortDate(h.start)}: ${VERDICTS[h.verdict].label}${h.now ? ' (this cycle)' : ''}`}><i />{monthOf(h.start)}</span>)}
         </span>
@@ -290,8 +285,8 @@ function PageCard({ site, x, r, current, todos, onSaved }) {
 const monthOf = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
 
 // What to do this cycle, and where it stands: one click from a verdict to a
-// decision or a to-do.
-function Next({ site, x, current, todos, onSaved }) {
+// decision.
+function Next({ site, x, current, onSaved }) {
   const [busy, setBusy] = useState(false);
   const act = async (verdict) => {
     setBusy(true);
@@ -302,16 +297,11 @@ function Next({ site, x, current, todos, onSaved }) {
       setBusy(false);
     }
   };
-  const from = `cycle:${x.path}`;
-  const added = todos.find((t) => t.from === from);
   const link = pageHref(site, x.path);
   const decided = x.decision?.decision;
   return (
     <div class="cnext">
-      {x.verdict === 'grow' && (
-        <AddTodo site={site} added={added} class="btn cycle-act" label="To-do: write a follow-up"
-          todo={{ title: `Write a follow-up to ${x.title || x.path}${x.google?.query ? ` around “${x.google.query}”` : ''}`, detail: x.why, link, from, subject: { kind: 'search', key: x.path } }} />
-      )}
+      {x.verdict === 'grow' && <a class="btn cycle-act" href={link}>Open the page</a>}
       {(x.verdict === 'cut' || x.verdict === 'improve') && (decided
         ? <button class="btn ghost cycle-act" type="button" disabled={busy} onClick={() => act('clear')}>Undo</button>
         : <button class="btn cycle-act" type="button" disabled={busy} onClick={() => act(x.verdict)}>{x.verdict === 'cut' ? 'Mark to remove' : 'Mark to improve'}</button>)}

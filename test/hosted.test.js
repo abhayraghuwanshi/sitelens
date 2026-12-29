@@ -526,9 +526,9 @@ test('robots.txt keeps crawlers out of the app and points at the tools sitemap',
 test('home and sign-in pages may load the brand fonts; both link the free tools', async () => {
   const home = await call('/');
   assert.match(home.headers['content-security-policy'], /font-src 'self'/);
-  assert.match(home.body, /font-family: 'SN Pro Variable'/);
+  assert.match(home.body, /font-family: 'Google Sans Variable'/);
   assert.doesNotMatch(home.body, /fonts\.googleapis\.com|Bricolage Grotesque|Host Grotesk/);
-  const font = await call('/fonts/sn-pro-latin-wght-normal.woff2');
+  const font = await call('/fonts/google-sans-latin-wght-normal.woff2');
   assert.equal(font.headers['content-type'], 'font/woff2');
   assert.equal(font.body.slice(0, 4), 'wOF2');
   assert.doesNotMatch(home.headers['content-security-policy'], /script-src[^;]*unsafe-inline/);

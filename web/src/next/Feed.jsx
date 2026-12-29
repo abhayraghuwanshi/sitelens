@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { tidyDeploy } from '@shared/deploy.js';
-import { SOURCES, aroundText, afterText, brandOf, figuresOf, isFrom, lookOf, newsLook, fromText, toneOf, whatText } from '@shared/news.js';
+import { SOURCES, aroundText, afterText, brandOf, figuresOf, isFrom, lookOf, newsLook, fromText, placeName, toneOf, whatText } from '@shared/news.js';
 import { BrandIcon as BrandTile, hasBrand } from '../components/BrandIcon.jsx';
-import { Meter, NumberCard, PictureCard } from '../components/PostCards.jsx';
+import { LimitCard, NumberCard, PictureCard } from '../components/PostCards.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
@@ -40,6 +40,7 @@ const filterNow = () => new URLSearchParams(location.hash.split('?')[1] || '').g
 // one column of posts, each with what you can do about it under it. `children` go above the posts.
 export function Feed({ feed, own = false, children }) {
   // The filter is in the address, so going back or reloading keeps it, and Home clears it.
+  // Picking one tells the app (hashchange), for the back link of the page opened next.
   const [asked, setFilter] = useState(filterNow);
   useEffect(() => {
     const read = () => setFilter(filterNow());
@@ -59,11 +60,11 @@ export function Feed({ feed, own = false, children }) {
     <section class="nx-stream" aria-label="What’s new">
       {tabs.length > 2 && (
         <div class="nx-stream-tabs" role="group" aria-label="Show">
-          {tabs.map(([k, label]) => <button key={k} type="button" aria-pressed={filter === k} class={filter === k ? 'on' : ''} onClick={() => { setFilter(k); history.replaceState(history.state, '', hrefWith('show', k === 'all' ? '' : k)); toTop(); }}><span>{label}</span></button>)}
+          {tabs.map(([k, label]) => <button key={k} type="button" aria-pressed={filter === k} class={filter === k ? 'on' : ''} onClick={() => { setFilter(k); history.replaceState(history.state, '', hrefWith('show', k === 'all' ? '' : k)); dispatchEvent(new Event('hashchange')); toTop(); }}><span>{label}</span></button>)}
         </div>
       )}
       {children}
-      {nearlyFull.map((w) => <Warning key={w.id} w={w} />)}
+      {nearlyFull.map((w) => <Warning key={w.id} w={w} own={own} />)}
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
         : !items.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
         : !days.length ? !nearlyFull.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
@@ -71,7 +72,7 @@ export function Feed({ feed, own = false, children }) {
           const [name, on] = dayName(date, feed.data.today);
           return (
             <div key={date}>
-              {picked.filter((x) => x.date === date).map((x) => <Entry key={x.id} item={x} when={[Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]} />)}
+              {picked.filter((x) => x.date === date).map((x) => <Entry key={x.id} item={x} own={own} when={[Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]} />)}
             </div>
           );
         })}
@@ -82,22 +83,18 @@ export function Feed({ feed, own = false, children }) {
 }
 
 // Nearly full: above the posts until it's fixed, and it opens the numbers behind it.
-function Warning({ w }) {
+function Warning({ w, own }) {
   const { product } = w;
   const from = fromText([w]);
   const brand = brandOf([w]);
+  const [name, others] = own ? placeName(from) : [product.label, from];
   return (
     <article class="nx-fe k-warn">
       <a class="nx-fe-open" href={w.link} aria-label={`${product.label}: ${w.title}, ${w.app}`} />
-      <span class="nx-fe-who">
-        <SiteIcon site={{ id: product.site, label: product.label, host: product.site ? product.host : '', demo: product.demo }} />
-        {hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name="alert" />}
-      </span>
+      <Who product={product} brand={brand} own={own} look="alert" />
       <div class="nx-fe-main">
-        <span class="nx-fe-top"><b>{product.label}</b> {from && `${from} · `}<span>Now</span><span class={`nx-pill ${w.full ? 'down' : 'warn'}`}>{w.full ? 'Full' : 'Nearly full'}</span></span>
-        <span class="nx-fe-line">{w.title}</span>
-        <Meter share={w.share} full={w.full} />
-        <small>{w.app}: {w.detail}</small>
+        <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>Now</span><span class={`nx-pill ${w.full ? 'down' : 'warn'}`}>{w.full ? 'Full' : 'Nearly full'}</span></span>
+        <LimitCard w={w} />
       </div>
     </article>
   );
@@ -124,41 +121,49 @@ export function NewsMark({ name, size = 11 }) {
   return <i class={flip ? 'nx-mark down' : 'nx-mark'} style={{ '--w-bg': bg, '--w-ink': ink }}><Icon name={icon} size={size} /></i>;
 }
 
-function Entry({ item, when: [name, on] }) {
+// Whose news it is, with where it came from in the corner. In one product's own feed (`own`) its logo
+// would only repeat, so the place it came from stands there by itself.
+function Who({ product, brand, own, look }) {
+  const from = (size) => (hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name={look} size={size} />);
+  if (own) return <span class="nx-fe-who own">{from(18)}</span>;
+  return (
+    <span class="nx-fe-who">
+      <SiteIcon site={{ id: product.site, label: product.label, host: product.site ? product.host : '', demo: product.demo }} />
+      {from(11)}
+    </span>
+  );
+}
+
+function Entry({ item, own, when: [name, on] }) {
   const { product, kind, entries, date } = item;
   const alert = entries.find((e) => e.alert);
-  // Where it came from has a logo of its own; the rest has an icon for what it is.
   const brand = brandOf(entries);
-  const mark = (size) => (hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name={lookOf(kind, entries)} size={size} />);
   const Body = BODY[kind];
   // An issue, pull request or UTM link opens itself; with several, each line is its own link.
   const gh = kind === 'issue' || kind === 'pull';
   const utm = kind === 'link';
   const href = (gh || utm) && entries.length > 1 ? '' : gh ? pushPanel({ kind: 'gh', key: ghKey(entries[0].repo, entries[0].number) })
     : utm ? pushPanel({ kind: 'link', key: linkKey(product.site, entries[0].name) })
-    : alert ? `#/inbox?tab=alerts&open=${encodeURIComponent(alert.alert)}` : pushPanel({ kind: 'day', key: date });
+    : alert ? `#/inbox?tab=alerts&open=${encodeURIComponent(alert.alert)}` : pushPanel({ kind: 'ask', key: item.id });
   const tie = aroundText(item.around) || afterText(item.after);
   const what = whatText(kind, entries);
   const from = fromText(entries);
+  const [who, others] = own ? placeName(from) : [product.label, from];
   const figures = figuresOf(kind, entries);
   const url = out(entries);
   return (
     <article class={`nx-fe k-${kind}${url ? ' has-out' : ''}`}>
-      {href && <a class="nx-fe-open" href={href} aria-label={`${product.label}: ${what}${from && `, ${from}`}, ${name}`} />}
-      <span class="nx-fe-who">
-        <SiteIcon site={{ id: product.site, label: product.label, host: product.site ? product.host : '', demo: product.demo }} />
-        {mark(11)}
-      </span>
+      {href && <a class="nx-fe-open" href={href} onClick={() => remember(item)} aria-label={`${product.label}: ${what}${from && `, ${from}`}, ${name}`} />}
+      <Who product={product} brand={brand} own={own} look={lookOf(kind, entries)} />
       <div class="nx-fe-main">
-        <span class="nx-fe-top"><b>{product.label}</b> {from && `${from} · `}<span title={on}>{name}</span><span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>{entries.some((e) => e.unread) && <em>New</em>}</span>
+        <span class="nx-fe-top"><b>{who}</b> {others && `${others} · `}<span title={on}>{name}</span><span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>{entries.some((e) => e.unread) && <em>New</em>}</span>
         {figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} day={name} date={date} /> : <Body entries={entries} product={product} />}
         {item.picture && <PictureCard src={item.picture} host={product.host} />}
         {tie && <span class="nx-fe-tie"><Icon name="link" size={13} />{tie}</span>}
       </div>
-      <div class="nx-fe-acts">
-        {url && <a class="nx-fe-act" href={url} target="_blank" rel="noopener noreferrer" aria-label="Open where it lives" title="Open where it lives"><Icon name="external" size={14} /></a>}
-        <a class="nx-fe-act" href={pushPanel({ kind: 'ask', key: item.id })} onClick={() => remember(item)}><Icon name="sparkles" size={14} />Ask AI</a>
-      </div>
+      {url && <div class="nx-fe-acts">
+        <a class="nx-fe-act" href={url} target="_blank" rel="noopener noreferrer" aria-label="Open where it lives" title="Open where it lives"><Icon name="external" size={14} /></a>
+      </div>}
     </article>
   );
 }

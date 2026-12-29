@@ -4,7 +4,6 @@ import { api, qs } from '../api.js';
 import { useAsync, usePersistent } from '../hooks.js';
 import { Loading, ErrorState, Segmented } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { AddTodo } from '../components/Todos.jsx';
 import { Drawer, hrefWith } from './Drawer.jsx';
 import { usePhoneWidth } from './Page.jsx';
 import { HoverLayer } from './HoverChart.jsx';
@@ -365,7 +364,6 @@ function Gaps({ site }) {
           <p class="m-0"><b>“{on.q}”</b> <span class="muted">· {on.topic}</span></p>
           <p class="m-0 muted small">Neither Google nor Bing shows {site.label} for it yet{v[on.q] ? <>. About <b>{fmt(v[on.q])}</b> Bing searches a month in the US.</> : vol.loading ? '.' : '. Bing has no numbers for it, so few people search this exact wording.'} A page that answers it is the way in.</p>
           <div class="nx-gap-act">
-            <AddTodo site={site} class="btn primary" label="To-do: write a page for it" todo={{ title: `Write a page for “${on.q}”`, from: `gap:${on.q}`, subject: { kind: 'query', key: on.q }, link: '' }} />
             <button type="button" class="btn" onClick={() => dispatchEvent(new CustomEvent('kauzl:trend', { detail: on.q }))}><Icon name="trend" size={13} /> See its trend</button>
           </div>
         </div>
@@ -450,7 +448,6 @@ function QueryPanel({ site, r, eng, onClose }) {
       <p class="muted small m-0">Where it stands{eng !== 'both' ? ` on ${eng === 'google' ? 'Google' : 'Bing'}` : ''}: <span class={`nx-pill ${r.s.tone}`}>{r.s.word}</span></p>
       <div class="nx-btns">
         {r.page && <a class="btn" href={`#/site/${site.id}/pages?article=${encodeURIComponent(r.page)}`}><Icon name="pages" size={13} /> Open the page</a>}
-        <AddTodo site={site} todo={{ title: `Move up for “${r.key}”${r.page ? ` (${r.page})` : ''}`, from: `search:${r.key}`, subject: { kind: 'query', key: r.key }, link: r.page ? `#/site/${site.id}/pages?article=${encodeURIComponent(r.page)}` : '' }} label="To-do: move it up" />
       </div>
     </Drawer>
   );

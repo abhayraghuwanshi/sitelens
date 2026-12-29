@@ -3,6 +3,7 @@ import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Card, Empty, Loading, ErrorState } from '../components/ui.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
+import { Bento } from '../components/Bento.jsx';
 import { ProductPage } from '../components/ProductPage.jsx';
 
 const dayLabel = (iso) => formatDate(iso.replaceAll('-', ''));
@@ -48,43 +49,58 @@ export function Hosting({ range, params }) {
       </>
     );
   }
-  return <>{failed}<Projects hosts={hosts} sites={!site} href={(h) => `#/${site ? `site/${site}/` : ''}hosting?item=${encodeURIComponent(h.item)}`} /></>;
+  return <>{failed}<Projects hosts={hosts} range={data.data.range} sites={!site} href={(h) => `#/${site ? `site/${site}/` : ''}hosting?item=${encodeURIComponent(h.item)}`} /></>;
 }
 
-// Every project, one line each. Each opens its own page.
-function Projects({ hosts, sites, href }) {
-  return (
-    <Card title="Projects" flush>
-      <div class="table-wrap">
-        <table class="data">
-          <thead><tr><th>Name</th><th class="num">Deploys</th><th class="num">Cost</th></tr></thead>
-          <tbody>
-            {hosts.map((h) => (
-              <tr key={h.item} class="clickable" onClick={() => { location.hash = href(h).slice(1); }}>
-                <td class="cell-path"><span class="pp-name"><BrandIcon name={h.key} small /><span><a href={href(h)}><b>{h.project}</b></a><span class="t">{[h.name, h.plan, sites && h.site.label].filter(Boolean).join(' · ')}</span></span></span></td>
-                <td class="num">{h.deploys ? formatNumber(h.deploys.count) : <span class="muted">—</span>}</td>
-                <td class="num">{h.cost.amount === null ? <span class="muted">Not shared</span> : <>{cash(h.cost.currency)(h.cost.amount)} <span class="muted small">{WHEN[h.cost.kind]}</span></>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
-  );
+// What every host reports, first and in the same order wherever a host is shown, so two of them
+// can be compared. What only one kind of host counts comes after.
+function common({ cost, deploys }) {
+  const money = cash(cost.currency);
+  const last = deploys?.latest.find((d) => d.ok);
+  const none = { value: '—', meta: 'not shared' };
+  return [
+    { key: 'cost', label: 'Cost', ...(cost.amount === null ? none : { value: money(cost.amount), meta: WHEN[cost.kind] }), days: cost.days, format: money },
+    { key: 'deploys', label: 'Deploys', ...(deploys ? { value: formatNumber(deploys.count), meta: 'this period' } : none), days: deploys?.days },
+    { key: 'failed', label: 'Failed deploys', ...(deploys ? { value: formatNumber(deploys.failed), meta: 'this period' } : none), days: deploys?.failedDays },
+    { key: 'last', label: 'Last deploy', ...(deploys ? { value: last ? dayLabel(new Date(last.at).toISOString().slice(0, 10)) : '—', meta: last ? '' : 'none this period' } : none) },
+  ];
+}
+
+// Every project at once: the same numbers and the same graph on each, drawn to one scale.
+const NEAR = 0.8; // the share the alerts warn at, unless changed
+function Projects({ hosts, range, sites, href }) {
+  const top = Math.max(1, ...hosts.flatMap((h) => h.deploys?.days || []).filter(Number.isFinite));
+  const tiles = hosts.map((h) => {
+    const [cost, ...rest] = common(h);
+    const counted = h.traffic?.numbers || [];
+    const near = counted.filter((n) => n.of && n.value / n.of >= NEAR).sort((a, b) => b.value / b.of - a.value / a.of)[0];
+    return {
+      key: h.item, href: href(h), icon: <BrandIcon name={h.key} />, name: h.project, sub: [h.name, h.plan].filter(Boolean).join(' · '),
+      status: near ? { text: `${near.label} ${Math.floor((near.value / near.of) * 100)}% used`, full: near.value / near.of >= 0.98 } : h.problems.length ? { text: 'Not all read' } : null,
+      main: { value: cost.value, label: h.cost.amount === null ? 'cost not shared' : cost.meta },
+      chart: h.deploys && { label: 'Deploys a day', values: h.deploys.days, dates: range.dates.map(dayLabel), format: (v) => `${formatNumber(v)} deploy${v === 1 ? '' : 's'}`, top },
+      say: h.problems[0] || '',
+      facts: [
+        ...rest.map(({ label, value, meta, key }) => ({ label, value, meta, warn: key === 'failed' && h.deploys?.failed > 0 })),
+        ...counted.map((n) => ({ label: n.label, value: show(n), meta: [n.of && `of ${size(n.of / MB)}`, n.meta].filter(Boolean).join(' · '), warn: n.of && n.value / n.of >= NEAR })),
+      ],
+      tags: sites ? [h.site.label] : [],
+    };
+  });
+  return <Bento label={hosts.length === 1 ? 'project' : 'projects'} tiles={tiles} />;
 }
 
 function HostPage({ host, range, settings }) {
   const { deploys, traffic, cost } = host;
   const money = cash(cost.currency);
   const numbers = [
-    cost.amount !== null && { key: 'cost', label: 'Cost', value: money(cost.amount), meta: WHEN[cost.kind], series: cost.days && [{ label: 'Cost', values: cost.days }], format: money },
+    ...common(host).map(({ days, ...n }) => ({ ...n, series: days && [{ label: n.label, values: days }] })),
     ...(traffic?.numbers || []).map((n) => ({
       key: n.key, label: n.label, value: show(n), meta: [n.of && `of ${size(n.of / MB)}`, n.meta].filter(Boolean).join(' · '),
       series: n.days && [{ label: n.label, values: n.unit === 'bytes' ? n.days.map((v) => (v === null ? null : v / MB)) : n.days }],
       ...(n.unit === 'bytes' ? { format: size, caption: n.key === 'memory' ? 'Most memory in use each day' : 'Disk in use', area: false } : {}),
     })),
-    deploys && { key: 'deploys', label: 'Deploys', value: formatNumber(deploys.count), meta: deploys.failed ? `${formatNumber(deploys.failed)} failed` : 'this period', series: [{ label: 'Deploys', values: deploys.days }] },
-  ].filter(Boolean);
+  ];
   const lists = [
     ...(cost.parts.length ? [{ key: 'cost', label: cost.kind === 'estimate' ? 'Cost a month' : 'Cost by service', rows: cost.parts.map((p) => ({ name: p.name, value: p.amount, note: p.note })), format: money, empty: '' }] : []),
     ...(traffic?.lists || []).filter((l) => l.rows.length).map((l) => ({ ...l, empty: '' })),
@@ -93,7 +109,7 @@ function HostPage({ host, range, settings }) {
   return (
     <ProductPage icon={<BrandIcon name={host.key} small />} name={host.project} sub={[host.name, host.plan].filter(Boolean).join(' · ')}
       actions={<>{(host.console || cost.url) && <a class="btn ghost" href={host.console || cost.url} target="_blank" rel="noreferrer">Open {host.key === 'firebase' ? 'Firebase' : host.name} ↗</a>}<a class="btn ghost" href={settings}>Change hosts</a></>}
-      numbers={numbers} dates={range.dates} labels={range.dates.map(dayLabel)} lists={lists}
+      first="deploys" numbers={numbers} dates={range.dates} labels={range.dates.map(dayLabel)} lists={lists}
       foot={(notes.length > 0 || host.problems.length > 0) && <>{host.problems.map((p) => <p key={p} class="text-bad m-0">{p}</p>)}{notes.map((n) => <p key={n} class="m-0">{n}</p>)}</>}>
       {deploys && (
         <Card title="Latest deploys" flush={deploys.latest.length > 0}>

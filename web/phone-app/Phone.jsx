@@ -2,16 +2,17 @@ import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../src/api.js';
 import { Ask, AskButton } from './Ask.jsx';
-import { useData, warm } from './data.js';
+import { signOut, useData, useOld, warm } from './data.js';
 import { Goals } from './Goals.jsx';
 import { Badge, Glyph, ICON, kindOf, Owl, skyOf } from './looks.jsx';
 import { Line, liveLine } from './Line.jsx';
 import { looksFor, Looked, Posts, Tabs } from './Look.jsx';
 import { Roll, Rows, Slide, useLeaving } from './motion.jsx';
 import { News, newsPath } from './News.jsx';
+import { LimitSheet } from './LimitSheet.jsx';
 import { LinkSheet } from './LinkSheet.jsx';
 import { usePager } from './pager.js';
-import { ago, gap, say } from './words.js';
+import { ago, gap, say, since } from './words.js';
 
 const RANGES = [['today', 'Today'], ['7d', '7 days'], ['28d', '28 days'], ['90d', '3 months'], ['1y', '1 year']];
 const LIVE_EVERY = 30_000;
@@ -39,6 +40,8 @@ export function Phone() {
   const [shown, setShown] = useState(null); // stays while the sheet slides away
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
+  // Home's feed is asked for with the menu, not after it: the app opens on it.
+  useState(() => { if (view.tab === 'home') warm(newsPath(view.site === 'all' ? '' : `site:${view.site}`)); });
   const menu = useData(`/phone?${q({ site: view.site })}`);
 
   // A site that was removed, or a menu that no longer has the chosen number.
@@ -79,7 +82,7 @@ export function Phone() {
       <div class="sky" />
       {view.tab === 'settings' ? <Settings />
         : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
-        : view.tab === 'home' && sites.length ? <News of={view.site === 'all' ? view.of || '' : `site:${view.site}`} sites={sites} look={look} open={open} show={show} goals={CAN_SET ? setGoaling : null} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
+        : view.tab === 'home' && sites.length ? <News of={view.site === 'all' ? view.of || '' : `site:${view.site}`} sites={sites} look={look} open={open} show={show} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
           : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
             : <Timeline site={view.site} metric={metric} range={view.range} numbers={numbers} first={view.look} pick={(id) => set({ metric: id })} ask={setAsking} />}
       {panel && <button type="button" class="scrim" aria-label="Close" onClick={() => setPanel(false)} />}
@@ -98,6 +101,7 @@ export function Phone() {
           </div>
         </div>
       )}
+      {view.tab !== 'settings' && <Old />}
       <nav class="bar" aria-label="Main">
         <div class="tabs-pill">
           <Slide on={view.tab} />
@@ -107,10 +111,24 @@ export function Phone() {
         {view.tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${site?.name || 'All sites'}, change site or dates, or open settings`} onClick={() => setPanel(!panel)}><Owl />{site && <span>{site.name}</span>}</button>}
       </nav>
       {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
-      {linkIs && <LinkSheet is={linkIs} link={shown} graph={(to) => { setLink(null); open(to); }} close={() => setLink(null)} />}
+      {linkIs && shown.limit && <LimitSheet is={linkIs} w={shown.limit} close={() => setLink(null)} />}
+      {linkIs && !shown.limit && <LinkSheet is={linkIs} link={shown} graph={(to) => { setLink(null); open(to); }} close={() => setLink(null)} />}
       {goalsIs && <Goals is={goalsIs} sites={sites} site={goaling?.id ? goaling : site} close={() => setGoaling(false)} saved={menu.retry} />}
       {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
     </div>
+  );
+}
+
+// The numbers on screen are the last ones saved. Shows only if newer ones take a moment.
+function Old() {
+  const old = useOld();
+  if (!old) return null;
+  const { at, error, retry } = old;
+  return (
+    <p class={error ? 'old old-stuck' : 'old'} role="status">
+      <span>{error?.kind === 'auth' ? 'Google needs you to sign in again on kauzl.com. ' : error ? `Can’t reach ${DESK} just now. ` : ''}These are from {since(at)}</span>
+      {error ? <button type="button" onClick={retry}>Try again</button> : <small>Updating</small>}
+    </p>
   );
 }
 
@@ -324,7 +342,12 @@ function Account() {
   if (!data) return <p class="note" role="status">Loading</p>;
   // Using Kauzl in this browser without an account: signing out there would delete its data.
   if (!data.email) return <><p class="note">You’re using Kauzl in this browser without an account.</p><a class="wide" href="/login">Sign in</a></>;
-  return <><p class="note">Signed in as</p><p class="who">{data.email}</p><form method="post" action="/logout"><button type="submit" class="wide bad">Sign out</button></form></>;
+  return <><p class="note">Signed in as</p><p class="who">{data.email}</p><p class="note">Your last numbers are kept on this phone so the app opens with them. Signing out removes them.</p><SignOut /></>;
+}
+
+function SignOut() {
+  const go = async (e) => { e.preventDefault(); const form = e.currentTarget; await signOut(); form.submit(); };
+  return <form method="post" action="/logout" onSubmit={go}><button type="submit" class="wide bad">Sign out</button></form>;
 }
 
 function Empty() {

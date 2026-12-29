@@ -4,7 +4,8 @@
 import { EASE, still } from './motion.jsx';
 
 const LONGEST = 6000; // after this, show the page as it is, still loading
-const READY = '.now, .middle, .blocked, .settings, .home .quiet, .news-day';
+// Something to see. test/phone-opening.test.js checks Home's posts still have this name.
+export const READY = '.now, .middle, .blocked, .settings, .home .quiet, .home .posts';
 
 export function openUp(root) {
   const splash = document.getElementById('splash');

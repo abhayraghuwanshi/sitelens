@@ -1,6 +1,8 @@
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
+import { ideasOf } from '@shared/news.js';
+import { Chat } from './Chat.jsx';
 import { Markdown } from '../components/Markdown.jsx';
 
 // One GitHub issue or pull request in the side panel: what was asked, and what people said.
@@ -20,7 +22,7 @@ export const GitHubState = ({ item }) => <i class={`nx-fe-state ${item.state}`}>
 
 const on = (at) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
-export function GitHubItem({ id }) {
+export function GitHubItem({ id, site = null }) {
   const at = ghOf(id);
   const d = useAsync(() => (at ? api.get(`/github/item${qs({ repo: at.repo, number: at.number })}`) : Promise.resolve(null)), [id]);
   if (!at) return <p class="muted">That isn’t a GitHub issue or pull request.</p>;
@@ -47,6 +49,7 @@ export function GitHubItem({ id }) {
         {x.moreComments > 0 && <p class="muted small m-0">{x.moreComments} more on GitHub.</p>}
       </section>
       <a class="btn gi-go" href={x.url} target="_blank" rel="noreferrer">{x.type === 'pull' ? 'Review on GitHub ↗' : 'Reply on GitHub ↗'}</a>
+      <Chat site={site?.id} ideas={ideasOf(x.type === 'pull' ? 'pull' : 'issue')} about={`GitHub ${x.type === 'pull' ? 'pull request' : 'issue'} ${at.repo}#${at.number}, ${stateName(x).toLowerCase()}: ${x.title}`} />
     </div>
   );
 }

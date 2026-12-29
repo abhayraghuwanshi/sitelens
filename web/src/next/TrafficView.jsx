@@ -3,7 +3,6 @@ import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { AddTodo } from '../components/Todos.jsx';
 import { Campaigns } from './Campaigns.jsx';
 import { AdMoney, moneyFormat } from './AdMoney.jsx';
 import { family } from './Journeys.jsx';
@@ -374,7 +373,6 @@ function SourcePanel({ site, s, avg, total, campaigns, onClose }) {
       <div class="nx-btns">
         <a class="btn" href={`#/site/${site.id}/timeline`}><Icon name="calendar" size={13} /> See it by day</a>
         {site.modes?.warehouse && <a class="btn" href={`#/site/${site.id}/journeys`}><Icon name="route" size={13} /> Where they go</a>}
-        <AddTodo site={site} todo={{ title: `Look into ${s.name} traffic`, from: `source:${s.name}`, subject: { kind: 'source', key: s.name } }} label="To-do" />
       </div>
     </Drawer>
   );

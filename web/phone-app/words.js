@@ -21,6 +21,14 @@ export function short(v, { money = false, currency = '' } = {}) {
 }
 export const gap = (v) => `${v > 0 ? '+' : '−'}${Math.abs(v).toLocaleString('en-US')}`;
 export const ago = (min) => (min < 1 ? 'Now' : `${min} min`);
+// When saved numbers are from: "6:40 pm", "yesterday, 6:40 pm", "24 Dec".
+export function since(at, now = Date.now()) {
+  const d = new Date(at);
+  const midnight = (t) => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); };
+  const days = Math.round((midnight(now) - midnight(at)) / 86_400_000);
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP])M$/, (_, x) => ` ${x.toLowerCase()}m`);
+  return days < 1 ? time : days === 1 ? `yesterday, ${time}` : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
 // A spot on Google: 1st, 2nd, 3rd, 11th.
 export function nth(n) {
   const end = n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';

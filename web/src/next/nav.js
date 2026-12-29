@@ -13,7 +13,7 @@ export const VIEWS = [
   { key: 'story', label: 'Home', icon: 'grid', own: true },
   { key: 'timeline', label: 'Trends', icon: 'calendar' },
   { key: 'jobs', label: 'Jobs', icon: 'refresh' },
-  { key: 'inbox', label: 'Inbox', icon: 'inbox' },
+  { key: 'inbox', label: 'Notifications', icon: 'bell' },
   { key: 'pages', label: 'Pages', icon: 'pages', report: true },
   { key: 'search', label: 'Search', icon: 'search', report: true },
   { key: 'traffic', label: 'Traffic', icon: 'arrows', report: true },
@@ -41,8 +41,8 @@ export const SECTIONS = {
 
 // Old view names → [view, tab, extra params]. Covers Explore's tabs and the old sidebar.
 export const LEGACY = {
-  todos: ['inbox', 'todos'],
-  alerts: ['inbox', 'alerts'],
+  todos: ['inbox', ''],
+  alerts: ['inbox', ''],
   articles: ['pages', 'pages'],
   cycles: ['pages', 'pages'],
   health: ['pages', 'health'],
@@ -94,8 +94,8 @@ export function resolve(parts, params) {
   // One site's repos or extension are a section of that site.
   if (['github', 'extensions', 'hosting', 'databases'].includes(section) && params.get('site')) return { scope: params.get('site'), view: section, tab: '' };
   if (section === 'calendar') return { scope: params.get('site') || 'all', view: 'timeline', tab: '' };
-  if (section === 'todos') return { scope: 'all', view: 'inbox', tab: 'todos' };
-  if (section === 'alerts') return { scope: 'all', view: params.get('view') === 'settings' ? 'alert-settings' : 'inbox', tab: 'alerts' };
+  if (section === 'todos') return { scope: 'all', view: 'inbox', tab: '' };
+  if (section === 'alerts') return { scope: 'all', view: params.get('view') === 'settings' ? 'alert-settings' : 'inbox', tab: '' };
   if (section === 'settings' || section === 'account') return { scope: 'all', view: 'account', tab: '' };
   // The full uptime and PageSpeed history (?full=1) is still its own page.
   if (section === 'health' && params.get('site') && !params.get('full')) return { scope: params.get('site'), view: 'pages', tab: 'health' };
@@ -129,3 +129,17 @@ export const MORE_VIEWS = [
   { key: 'hosting', icon: 'cloud', label: 'Hosting', fact: 'Deploys and what your host counted', section: true },
   { key: 'databases', icon: 'database', label: 'Databases', fact: 'How full they are, and if they answer', section: true },
 ];
+
+// Views without an item in the sidebar: each has a back link.
+export const NO_ITEM = new Set(['inbox', 'live', 'health', 'raw', ...VIEWS.filter((v) => v.report).map((v) => v.key)]);
+
+// The pages you went through to get here, as [{ place, view, label, href }], this one last. Going back to
+// one drops what came after it, so two pages never point at each other. Home, Trends and Jobs start afresh,
+// and the same view of another site takes the place of the one before it.
+const STARTS = new Set(['story', 'feed', 'timeline', 'jobs']);
+export function walk(trail, now) {
+  if (STARTS.has(now.view)) return [now];
+  const seen = trail.findIndex((x) => x.place === now.place);
+  const before = seen >= 0 ? trail.slice(0, seen) : trail.at(-1)?.view === now.view ? trail.slice(0, -1) : trail;
+  return [...before, now].slice(-20);
+}

@@ -30,9 +30,14 @@ export const fromText = (entries) => [...new Set(entries.flatMap((e) => e.via ||
 
 // The logo for where it came from: its name in BrandIcon.jsx, which may not have one (a newsletter).
 const LOGO = { googleanalytics: 'analytics', googlesearch: 'google', chromewebstore: 'extensions', edgeaddons: 'edge', firefoxaddons: 'firefox', hackernews: 'hn', redditads: 'reddit', xads: 'x', metaads: 'meta', linkedinads: 'linkedin', postgresql: 'postgres' };
-export function brandOf(entries) {
-  const [first = ''] = entries.flatMap((e) => e.via || []);
-  return LOGO[first] || first;
+export const logosOf = (via) => (via || []).map((h) => LOGO[h] || h);
+export const brandOf = (entries) => logosOf(entries.flatMap((e) => e.via || []))[0] || '';
+
+// Who a post in one product's own feed is from: its first @name, then the others. The product's own
+// name would only repeat on every post.
+export function placeName(from) {
+  const [first = 'Kauzl', ...rest] = from.split(' ').filter(Boolean);
+  return [first, rest.join(' ')];
 }
 
 // What kind of news it is: the post's tag.
