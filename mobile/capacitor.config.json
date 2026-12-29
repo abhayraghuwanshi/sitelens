@@ -4,5 +4,6 @@
   "webDir": "www",
   "backgroundColor": "#c6ddfb",
   "server": { "allowNavigation": ["kauzl.com"], "errorPath": "index.html" },
-  "ios": { "contentInset": "never", "scrollEnabled": true }
+  "ios": { "contentInset": "never", "scrollEnabled": true },
+  "plugins": { "SystemBars": { "style": "LIGHT" } }
 }
