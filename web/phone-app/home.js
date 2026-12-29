@@ -38,16 +38,32 @@ export function sortCards(cards, off, today) {
 
 /* --- the small line --- */
 
-// The last 28 days in a box of w by h. A day nobody reported is a gap, not a drop to 0.
-export function lineOf(days, w, h) {
-  const known = days.filter((v) => v !== null);
-  if (known.length < 2) return null;
-  const top = Math.max(1, ...known);
-  const at = (v, i) => [(i * w) / (days.length - 1), h - (v / top) * h];
+// `span` days in a box of w by h, scrolled `back` days from the newest (fractions too, under a finger).
+// A day nobody reported is a gap, not a drop to 0. `at`: the day at the line's end. `more`: older ones wait.
+const NEAR = 4; // days just out of sight still count for the height, less the further away, so it never jumps
+export function lineOf(days, w, h, { span = days.length, back = 0 } = {}) {
+  const end = days.length - 1 - back;
+  const start = end - span + 1;
+  // Between two days the dot rides along the line, at its end.
+  const from = Math.floor(end);
+  const [a, b] = [days[from] ?? null, days[from + 1] ?? null];
+  const between = a !== null && b !== null ? a + (b - a) * (end - from) : null;
+  const top = Math.max(1, between || 0, ...days.map((v, i) => (v || 0) * Math.max(0, 1 - Math.max(0, start - i, i - end) / NEAR)));
+  const x = (i) => w - ((end - i) * w) / (span - 1);
+  const y = (v) => h - (v / top) * h;
   const runs = [[]];
-  days.forEach((v, i) => { if (v === null) runs.push([]); else runs.at(-1).push(at(v, i)); });
-  const last = days.findLastIndex((v) => v !== null);
-  return { path: runs.filter((r) => r.length).map(curve).join(''), dot: at(days[last], last) };
+  let known = 0;
+  let at = -1;
+  days.forEach((v, i) => {
+    if (i <= start - 2 || i >= end + 2) return;
+    if (v === null) { runs.push([]); return; }
+    runs.at(-1).push([x(i), y(v)]);
+    if (i >= start) known += 1;
+    if (i <= Math.round(end)) at = i;
+  });
+  if (known < 2 || at < 0) return null;
+  const dot = between === null ? [x(at), y(days[at])] : [w, y(between)];
+  return { path: runs.filter((r) => r.length).map(curve).join(''), dot, at, more: start > 0.01 };
 }
 export const readLine = (days, name) => `${name}: ${days.map((v) => (v === null ? 'not known' : say(v))).join(', ')}`;
 

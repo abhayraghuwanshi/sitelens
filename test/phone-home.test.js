@@ -73,6 +73,9 @@ test('the top says yesterday’s visits, how each site did, and that they’re o
   const got = await make({ visits: { s1: (d) => (d === Y ? 60 : 20), s2: (d) => (d === Y ? 0 : 5) } }).home();
   assert.deepEqual([got.date, got.top.value, got.top.label, got.top.text, got.top.more], ['Tuesday 29 December', 60, 'visits', 'yesterday, to your two sites.', 'Both are online.']);
   assert.deepEqual([got.top.days.length, got.top.days[0], got.top.days.at(-1), got.top.open], [28, 25, 60, { number: { site: 'all', metric: 'visits' } }]);
+  // Two months more to scroll back through, from the first day anybody was counted.
+  assert.deepEqual([got.top.day, got.top.before.length, got.top.before.at(-1)], [Y, 62, 25]);
+  assert.equal((await make({ visits: { s1: (d) => (d < '2026-11-20' ? 0 : 3) } }).home({ site: 's1' })).top.before.length, 11);
   const list = got.cards.find((c) => c.id === 'sites');
   assert.equal(list.title, 'Your sites, yesterday');
   assert.deepEqual(list.rows.map((r) => [r.title, r.value, r.sub]), [['Desk', '60 visits', 'More than usual'], ['Shop', 'None', 'Nobody was counted']]);

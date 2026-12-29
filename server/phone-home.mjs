@@ -13,7 +13,7 @@ import { showsOnHome } from './home-repos.mjs';
 import { downNeeds, failedNeeds, limitNeeds, needCards, oldQuestions, questionNeeds, waitingPeople } from './phone-home-needs.mjs';
 import { readNewcomers } from './phone-home-numbers.mjs';
 import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo } from './phone-home-news.mjs';
-import { lastCounted, moneyPair, searchRow, siteDays, sitesList, topOf } from './phone-home-sites.mjs';
+import { LINE_BACK, lastCounted, moneyPair, searchRow, siteDays, sitesList, topOf } from './phone-home-sites.mjs';
 import { dayName, fullDay, post } from './phone-home-words.mjs';
 import { ValidationError } from './store.mjs';
 
@@ -113,8 +113,8 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
     const last = addDays(today, -1);
     const newcomers = attempt('Your databases', () => readNewcomers({ metrics, products: mine, today, told: got.items }), { items: [], errors: [] });
     const sites = await Promise.all(mine.map(async (p) => {
-      // The same days the feed has just read, so this comes from what is kept.
-      const read = await attempt(p.label, () => calendar.metrics({ site: p.site, from: addDays(last, -(FEED_DAYS - 1)), to: today }), { days: [] });
+      // Kept days only. A few more than the line goes back: Google may be days late.
+      const read = await attempt(p.label, () => calendar.metrics({ site: p.site, from: addDays(last, -(LINE_BACK + 5)), to: today }), { days: [] });
       errors.push(...(read.errors || []).map((e) => `${e.site}: ${e.message}`));
       const saw = allSites.find((s) => s.id === p.site);
       return { ...p, measured: Boolean(saw.demo || saw.propertyId || read.days.some((d) => Number.isFinite(d.sessions))), ...siteDays({ got: read, heard: heard.get(p.site), today }) };

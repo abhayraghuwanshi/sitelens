@@ -51,6 +51,22 @@ test('a missing day is a gap in the line, never a 0, and the dot is on the last 
   assert.equal(readLine([1, null], 'Last 2 days'), 'Last 2 days: 1, not known');
 });
 
+test('the line scrolls back a day at a time, and never past what is known', () => {
+  const days = [9, 1, 2, 3, 4, 5, 6];
+  const at = (back) => lineOf(days, 100, 40, { span: 3, back });
+  assert.deepEqual([at(0).at, at(0).more, at(0).dot], [6, true, [100, 0]]);
+  assert.deepEqual([at(2).at, at(1.4).at, at(1.6).at], [4, 5, 4]); // the nearest day
+  assert.deepEqual([at(4).at, at(4).more], [2, false]);
+  // Halfway between two days the dot stays at the end, and nothing leaps out of the box or jumps.
+  assert.equal(at(1.5).dot[0], 100);
+  for (let back = 0; back <= 4; back += 0.05) {
+    const [now, next] = [at(back), at(Math.min(4, back + 0.05))];
+    assert.ok(now.dot[1] >= -0.01 && now.dot[1] <= 40);
+    assert.ok(Math.abs(now.dot[1] - next.dot[1]) < 3, `a jump at ${back}`);
+  }
+  assert.ok(at(-0.5).dot[0] < 100); // pulled past the newest day, it gives a little
+});
+
 test('Ask hears about the day on screen, in whole facts that fit', () => {
   const post = (i) => ({ type: 'post', product: 'Shop', when: 'yesterday', title: `Thing number ${i} happened` });
   const day = { date: 'Tuesday 29 December', top: { value: 47, label: 'visits', text: 'yesterday, to your four sites.' } };

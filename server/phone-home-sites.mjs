@@ -5,6 +5,7 @@ import { usualOf } from './phone-trend.mjs';
 import { dayName, inWords, line, localDay, num, onDay, openHome, openNumber, sentences, some, times } from './phone-home-words.mjs';
 
 const LINE = 28;
+export const LINE_BACK = 90; // how far back the line at the top can be scrolled
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const range = (from, n) => Array.from({ length: n }, (_, i) => addDays(from, i));
 
@@ -44,9 +45,12 @@ export function topOf(sites, { today, uptime, own }) {
   const yesterday = addDays(today, -1);
   const where = own ? '' : n === 1 ? `, to ${measured[0].label}` : counted.length === n ? `, to your ${inWords(n)} sites` : `, to ${inWords(counted.length)} of your ${inWords(n)} sites`;
   const late = measured.some((s) => s.signIn) ? 'Google needs you to sign in again.' : day === yesterday ? '' : day < addDays(today, -3) ? `Google has sent nothing since ${dayName(day, today)}.` : 'Google hasn’t counted yesterday yet.';
+  // Older days to scroll back to, from the first one anybody was counted on.
+  const older = range(addDays(day, 1 - LINE_BACK), LINE_BACK - LINE).map(total);
+  const first = older.findIndex((v) => v !== null);
   return {
     value, label: value === 1 ? 'visit' : 'visits', text: `${onDay(day, today)}${where}.`, more: sentences(late, onlineText(sites, uptime)),
-    days: range(addDays(day, 1 - LINE), LINE).map(total), name: 'Last 28 days', open: openNumber(own ? measured[0].site : 'all', 'visits'),
+    days: range(addDays(day, 1 - LINE), LINE).map(total), before: first < 0 ? [] : older.slice(first), day, name: 'Last 28 days', open: openNumber(own ? measured[0].site : 'all', 'visits'),
   };
 }
 

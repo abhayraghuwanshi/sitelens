@@ -14,13 +14,20 @@
 .h-all { flex: none; min-height: 44px; margin: -4px 0; display: flex; align-items: center; }
 .h-all span { padding: 7px 14px; border-radius: 17px; background: var(--chip); color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 700; }
 
-.h-top { position: relative; padding: 0 20px 26px; display: flow-root; }
+.h-top { --line: clamp(92px, 36vw, 152px); position: relative; padding: 0 20px 26px; display: flow-root; }
 .h-date { font-size: 16px; line-height: 22px; font-weight: 500; }
 .h-num { margin: 4px 0 2px; font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -.02em; }
 /* The line stands beside the date and the number; the words under them have the whole width. */
-.h-line { float: right; width: clamp(92px, 36vw, 152px); margin-left: 14px; padding-right: 5px; }
+.h-line { float: right; width: var(--line); margin-left: 14px; padding-right: 5px; }
 .h-date + .h-line { margin-top: -22px; }
 .h-line small { display: block; margin: 2px -5px 7px 0; color: var(--ink); line-height: 18px; font-weight: 500; text-align: right; }
+.h-line button { position: relative; z-index: 2; font: inherit; font-weight: 700; color: inherit; }
+.h-line button::after { content: ''; position: absolute; inset: -12px -10px -10px; }
+/* Over the whole top, so there is room for a finger. It holds nothing: it only says how far you slid
+   (right to left, so the newest day is where it starts). */
+.h-slide { position: absolute; z-index: 1; inset: 0; overflow: auto hidden; direction: rtl; overscroll-behavior-x: contain; scrollbar-width: none; cursor: pointer; }
+.h-slide::-webkit-scrollbar { display: none; }
+.h-slide i { display: block; height: 1px; width: calc(100% + var(--older) * (var(--line) - 5px)); }
 .h-line svg { display: block; width: 100%; height: auto; overflow: visible; }
 
 /* The title is the button; its press reaches the whole card. */

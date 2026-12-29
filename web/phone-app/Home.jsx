@@ -1,12 +1,12 @@
 // Home: one minute in the morning. The number, what needs you first, what happened, then plain
 // lines and the end. The server decides what is said and in which order (server/phone-home.mjs).
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { AskButton } from './Ask.jsx';
 import { useData } from './data.js';
 import { aboutDay, askAbout, goes, homePath, keepLater, lineOf, readLater, readLine, sortCards } from './home.js';
 import { Card, List, Tap } from './HomeCards.jsx';
-import { Rows } from './motion.jsx';
-import { dayName, iso } from './trends.js';
+import { Rows, still } from './motion.jsx';
+import { dayName, iso, isYesterday, shift } from './trends.js';
 import { say } from './words.js';
 
 // `of`: one product by its key, '' for all of them.
@@ -26,26 +26,38 @@ export function Home({ of, sites, look, open, show, ask, fresh }) {
           <button type="button" class="h-all" onClick={() => look('')}><span>All products</span></button>
         </header>
       )}
-      <Top top={data?.top} date={of ? '' : date} go={go} />
+      <Top key={`top ${of}`} top={data?.top} date={of ? '' : date} go={go} />
       {data ? <Day key={of} {...{ data, of, name, go, ask }} /> : got.error ? <div class="quiet"><p>Couldn’t load what’s new.</p><button type="button" class="more" onClick={got.retry}>Try again</button></div>
         : <div class="wait-short" role="status" aria-label="Loading" />}
     </main>
   );
 }
 
-// The date, the number that sums the day up, and its last weeks as a line.
+// The date, the number that sums the day up, and its last weeks as a line. Slide sideways and the
+// line goes back in time; the number is always the day at its end.
 function Top({ top, date, go }) {
+  const slide = useRef(null);
+  const [back, setBack] = useState(0); // days, with fractions while it moves
   const to = goes(top?.open);
-  const num = top && `${say(top.value)} ${top.label}`;
+  const before = top?.before || [];
+  const days = top ? [...before, ...top.days] : [];
+  const line = top && lineOf(days, W, H, { span: top.days.length, back });
+  const away = line ? days.length - 1 - line.at : 0;
+  const value = away ? days[line.at] : top?.value;
+  const num = top && `${say(value)} ${away ? (value === 1 ? 'visit' : 'visits') : top.label}`;
+  const follow = ({ currentTarget: el }) => setBack((-el.scrollLeft * before.length) / Math.max(1, el.scrollWidth - el.clientWidth));
+  const newest = () => slide.current.scrollTo({ left: 0, behavior: still() ? 'auto' : 'smooth' });
   return (
     <section class="h-top">
       {date && <h1 class="h-date">{date}</h1>}
       {top && (
         <>
-          <Line days={top.days} name={top.name} />
+          {line && <Line line={line} label={readLine(top.days, top.name)}>{away ? <button type="button" onClick={newest}>{isYesterday(top.day) ? 'Show yesterday' : 'Show the latest'}</button> : top.name}</Line>}
           <h2 class="h-num">{to ? <Tap to={to} go={go} class="h-open">{num}</Tap> : num}</h2>
-          <p>{top.text}</p>
-          {top.more && <p>{top.more}</p>}
+          <p>{away ? `on ${dayName(shift(top.day, -away))}.` : top.text}</p>
+          {/* About now, so not beside an older day; its place stays. */}
+          {top.more && <p style={away ? { visibility: 'hidden' } : undefined}>{top.more}</p>}
+          {line && before.length > 0 && <div class="h-slide" ref={slide} aria-hidden="true" tabIndex={-1} onScroll={follow} onClick={to ? () => go(to) : undefined}><i style={{ '--older': before.length / (top.days.length - 1) }} /></div>}
         </>
       )}
     </section>
@@ -53,14 +65,15 @@ function Top({ top, date, go }) {
 }
 
 const [W, H] = [148, 38];
-function Line({ days, name }) {
-  const line = lineOf(days, W, H);
-  if (!line) return null;
+function Line({ line, label, children }) {
   return (
     <div class="h-line">
-      <small>{name}</small>
-      <svg role="img" aria-label={readLine(days, name)} viewBox={`0 0 ${W} ${H}`} fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-        <path d={line.path} /><circle cx={line.dot[0]} cy={line.dot[1]} r="5" fill="currentColor" stroke="none" />
+      <small>{children}</small>
+      <svg role="img" aria-label={label} viewBox={`0 0 ${W} ${H}`} fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        {/* It fades out on the left where there are older days. */}
+        <linearGradient id="h-older"><stop offset="0" stop-color="#fff" stop-opacity={line.more ? 0 : 1} /><stop offset=".16" stop-color="#fff" /></linearGradient>
+        <mask id="h-seen" maskUnits="userSpaceOnUse" x="-4" y="-6" width={W + 4} height={H + 12}><rect x="-4" y="-6" width={W + 4} height={H + 12} fill="url(#h-older)" stroke="none" /></mask>
+        <path d={line.path} mask="url(#h-seen)" /><circle cx={line.dot[0]} cy={line.dot[1]} r="5" fill="currentColor" stroke="none" />
       </svg>
     </div>
   );

@@ -6,8 +6,8 @@
   --chip: #fff; --pick: #fff; --back: #14161f; --off: #a3a8b3; --note: #14161f; --on-note: #fff; --note-soft: #c3c7d1; --focus: #2467e3;
   --glass: rgba(255, 255, 255, .86); --glass-soft: #5f636e; --glass-on: rgba(22, 24, 29, .07); --glass-line: rgba(22, 24, 29, .12);
   --good: #12753a; --bad: #b3261e; --late: #fff3e0; --owl: #16181d; --owl-eye: #fff; --owl-look: #16181d;
-  /* People seen from above (crowd.css). Yellow means new, and nothing else is yellow. */
-  --crowd-shadow: #ccd2da; --crowd-coat: #14161f; --crowd-head: #7f8aa0; --crowd-new: #ffcf33; --crowd-new-head: #14161f;
+  /* The people on the cards (crowd.css). Yellow means new, and nothing else is yellow. */
+  --crowd-shadow: #dde1e8; --crowd-legs: #4a5370; --crowd-coat: #14161f; --crowd-head: #8f99ae; --crowd-new: #ffcf33; --crowd-thing: #b9c1cf;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -15,7 +15,7 @@
     --chip: #2a2e3b; --pick: #535a6e; --back: #2a2e3b; --off: #6b7183; --note: #fff; --on-note: #14161f; --note-soft: #5a6070; --focus: #8ab4ff;
     --glass: rgba(46, 50, 63, .88); --glass-soft: #b4b9c7; --glass-on: rgba(255, 255, 255, .14); --glass-line: rgba(255, 255, 255, .18);
     --good: #7fd6a0; --bad: #ff9d94; --late: #3a3222; --owl: #fff; --owl-eye: #2a2e3a; --owl-look: #fff;
-    --crowd-shadow: #3b4256; --crowd-coat: #8d98bc; --crowd-head: #e9ecf5; --crowd-new-head: #0a0c12;
+    --crowd-shadow: #10121a; --crowd-legs: #59648a; --crowd-coat: #98a3c7; --crowd-head: #e9ecf5; --crowd-thing: #7681a5;
   }
   /* What opens over the page is a step lighter than its cards. */
   .panel, .card { --sheet: #2a2e3a; --fill: #3a3f4f; }

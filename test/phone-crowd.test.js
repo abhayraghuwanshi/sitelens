@@ -41,10 +41,10 @@ const inside = ([x, y], shape) => {
   return odd;
 };
 
-// Each figure of a picture again, as its outlines: shadow (and star), coat, head.
+// Each figure of a picture again, as its outlines: shadow, legs, coat (and star), head.
 function figures(art, width) {
   const { layers, n } = layout(art, width);
-  const parts = [layers.shadow, layers.fresh + layers.coat, layers.freshHead + layers.head].map(subpaths);
+  const parts = [layers.shadow, layers.legs, layers.fresh + layers.coat, layers.head].map(subpaths);
   return Array.from({ length: n }, (_, i) => parts.flatMap((all) => all.slice((i * all.length) / n, ((i + 1) * all.length) / n)).map(outline));
 }
 
@@ -63,9 +63,8 @@ test('exactly as many people as counted, and exactly the new ones in yellow', ()
       for (const width of WIDTHS) {
         const { layers } = layout(people(n, { fresh }), width);
         assert.equal(count(layers.shadow), n);
-        assert.equal(count(layers.freshHead), Math.min(fresh, n));
-        assert.equal(count(layers.head), n - Math.min(fresh, n));
-        assert.equal(count(layers.fresh) + count(layers.coat), n * 3);
+        assert.equal(count(layers.head), n);
+        assert.deepEqual([count(layers.fresh), count(layers.coat)], [Math.min(fresh, n) * 3, (n - Math.min(fresh, n)) * 3]);
       }
     }
   }
@@ -77,7 +76,7 @@ test('the same numbers always give the same picture', () => {
   assert.equal(shadows(0), shadows(6), 'a new coat moves nobody');
 });
 
-test('nobody and no shadow is cut off, at any width', () => {
+test('nobody is cut off, at any width', () => {
   const arts = [...POSES.flatMap((pose) => [1, 2, 4, 5, 8, 12, 13, 28, 60].map((n) => people(n, { pose }))), ...THINGS.flatMap((t) => [one(t), one(t, { n: 9 })])];
   for (const art of arts) {
     for (const width of WIDTHS) {
@@ -90,7 +89,7 @@ test('nobody and no shadow is cut off, at any width', () => {
   }
 });
 
-test('nobody stands through anybody else, or in their shadow', () => {
+test('nobody stands through anybody else', () => {
   for (const pose of POSES) {
     for (const n of [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 28, 41, 60]) {
       for (const width of WIDTHS) {
@@ -107,11 +106,11 @@ test('nobody stands through anybody else, or in their shadow', () => {
 });
 
 test('every pose and every thing is closed paths with real numbers', () => {
-  for (const pose of POSES) for (const small of [false, true]) for (const [k, d] of Object.entries(person({ x: 40, y: 90, s: 24, pose, small }))) if (k !== 'box') { assert.ok(d); good(d, `${pose} ${k}`); }
+  for (const pose of POSES) for (const sway of [-1, 0, 1]) for (const [k, d] of Object.entries(person({ x: 40, y: 90, s: 24, pose, sway }))) if (k !== 'box') { assert.ok(d); good(d, `${pose} ${k}`); }
   for (const name of THINGS) {
     for (const more of [{}, { dark: true }, { fill: 0 }, { fill: 1 }, { fill: 7 }, { fill: NaN }]) {
       const { box, ...layers } = thing({ thing: name, x: 40, y: 90, s: 24, ...more });
-      assert.ok(layers.coat && box.every(Number.isFinite), name);
+      assert.ok((layers.thing || layers.head) && box.every(Number.isFinite), name);
       for (const [k, d] of Object.entries(layers)) good(d, `${name} ${k}`);
     }
   }
@@ -132,7 +131,7 @@ test('what can’t be drawn honestly is not drawn', () => {
   for (const art of [null, undefined, {}, { kind: 'robot', n: 3 }, people(0), people(-4), people(NaN), people('many'), people(5000), people(Infinity), one('spaceship'), one('constructor')]) assert.equal(layout(art, 362), null);
   for (const width of [0, -10, NaN, undefined]) assert.equal(layout(people(3), width), null);
   const odd = layout(people('8', { fresh: 99, pose: 'dance' }), 362);
-  assert.equal(count(odd.layers.freshHead), 8);
+  assert.deepEqual([count(odd.layers.head), count(odd.layers.fresh), odd.layers.coat], [8, 24, '']);
   assert.equal(count(layout(people(3, { fresh: -2 }), 362).layers.head), 3);
   assert.equal(count(layout(people(240), 260).layers.shadow), 240);
 });

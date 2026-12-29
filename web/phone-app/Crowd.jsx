@@ -1,4 +1,4 @@
-// The people (or the one thing) on a card, drawn from above. See crowd.js for who stands where.
+// The people (or the one thing) on a card. See crowd.js for who stands where.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { LAYERS, drawn, layout } from './crowd.js';
 import './crowd.css';
