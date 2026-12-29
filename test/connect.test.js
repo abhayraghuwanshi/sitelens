@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clientDocument, createConnect, githubAccessToken, posthogAccessToken } from '../server/connect.mjs';
+import { clientDocument, createConnect, githubAccessToken, plausibleAccessToken, posthogAccessToken } from '../server/connect.mjs';
 import { createBing } from '../server/bing.mjs';
 import { createVercel } from '../server/vercel.mjs';
 import { createNetlify } from '../server/netlify.mjs';
+import { createPlausible } from '../server/plausible.mjs';
 import { createStore } from '../server/store.mjs';
 
 const ENV = { GITHUB_APP_CLIENT_ID: 'Iv1.x', GITHUB_APP_CLIENT_SECRET: 'gsec', GITHUB_APP_SLUG: 'sitelens-studio', BING_CLIENT_ID: 'bid', BING_CLIENT_SECRET: 'bsec', VERCEL_CLIENT_ID: 'oac_x', VERCEL_CLIENT_SECRET: 'vsec', VERCEL_INTEGRATION_SLUG: 'sitelens' };
@@ -176,6 +177,108 @@ test('Connect PostHog needs nothing set up: the document says who asks, and the 
   clock += 3_600_000;
   assert.deepEqual(await Promise.all([token(), token()]), ['pha_2', 'pha_2']);
   assert.equal(refreshes, 1, 'asked at once, it is refreshed once');
+}));
+
+// plausible.io as its sign-in sees it: a token endpoint, and an assistant address with two tools.
+function fakePlausibleSignIn({ sites = [{ domain: 'tabs.example', timezone: 'Etc/UTC' }], answer = () => ({ results: [] }) } = {}) {
+  const seen = { tokens: [], tools: [], refuse: false };
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    if (u === 'https://plausible.io/login/oauth/token') {
+      const body = Object.fromEntries(new URLSearchParams(String(init.body)));
+      seen.tokens.push(body);
+      if (seen.refuse) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      const n = seen.tokens.length;
+      return Response.json({ access_token: `at${n}`, refresh_token: `rt${n}`, token_type: 'Bearer', expires_in: 3600 });
+    }
+    assert.equal(u, 'https://plausible.io/mcp', 'a sign-in never goes to the key’s address');
+    const { method, params } = JSON.parse(init.body);
+    // Plausible turns a call away when these don't say the same thing.
+    assert.equal(init.headers['Mcp-Method'], method);
+    assert.equal(init.headers['Mcp-Name'], params.name);
+    assert.equal(init.headers['MCP-Protocol-Version'], params._meta['io.modelcontextprotocol/protocolVersion']);
+    seen.tools.push({ auth: init.headers.Authorization, name: params.name, args: params.arguments });
+    if (seen.refuse) return Response.json({ error: 'invalid_token' }, { status: 401 });
+    const said = params.name === 'list_sites' ? { sites } : answer(params.arguments);
+    if (said.error) return Response.json({ jsonrpc: '2.0', id: 1, result: { isError: true, content: [{ type: 'text', text: said.error }] } });
+    return Response.json({ jsonrpc: '2.0', id: 1, result: { isError: false, content: [{ type: 'text', text: JSON.stringify(said) }] } });
+  };
+  return { seen, fetchImpl };
+}
+const BACK = { code: 'c', iss: 'https://plausible.io' };
+
+test('Connect Plausible needs nothing set up, and a pasted key and server make way for it', async () => withStore(async (store) => {
+  await store.update((s) => { s.sources = { plausibleKey: 'old' }; s.plausible = { baseUrl: 'https://stats.example.com', siteMap: { a: 'x.example' } }; });
+  const { seen, fetchImpl } = fakePlausibleSignIn();
+  const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl });
+  assert.equal(connect.available('plausible'), true);
+  const doc = clientDocument('https://x.test');
+  const link = new URL(connect.startUrl('plausible'));
+  const start = link.searchParams;
+  assert.equal(link.origin + link.pathname, 'https://plausible.io/login/oauth/authorize');
+  assert.equal(start.get('client_id'), doc.client_id);
+  assert.ok(doc.redirect_uris.includes(start.get('redirect_uri')));
+  assert.deepEqual([start.get('scope'), start.get('resource'), start.get('code_challenge_method')], ['sites:read:* stats:read:*', 'https://plausible.io/mcp', 'S256']);
+  await connect.finish('plausible', new URLSearchParams({ ...BACK, state: start.get('state') }));
+  const [asked] = seen.tokens;
+  assert.deepEqual([asked.grant_type, asked.client_id, asked.redirect_uri, asked.resource], ['authorization_code', doc.client_id, 'https://x.test/auth/plausible/callback', 'https://plausible.io/mcp']);
+  assert.ok(asked.code_verifier.length >= 43);
+  const saved = await store.get();
+  assert.equal(saved.sources.plausibleKey, undefined);
+  assert.deepEqual(saved.plausible, { siteMap: { a: 'x.example' } });
+}));
+
+test('an answer that doesn’t say it’s from Plausible is refused before its code is used', async () => withStore(async (store) => {
+  const { seen, fetchImpl } = fakePlausibleSignIn();
+  const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl });
+  for (const iss of [undefined, 'https://evil.example']) {
+    const state = new URL(connect.startUrl('plausible')).searchParams.get('state');
+    await assert.rejects(connect.finish('plausible', new URLSearchParams({ code: 'c', state, ...(iss ? { iss } : {}) })), /didn’t come from Plausible/);
+  }
+  assert.equal(seen.tokens.length, 0);
+}));
+
+async function signedIn(store, options, clock = { at: Date.parse('2026-10-30T12:00:00Z') }) {
+  const fake = fakePlausibleSignIn(options);
+  const now = () => clock.at;
+  const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl: fake.fetchImpl, now });
+  await connect.finish('plausible', new URLSearchParams({ ...BACK, state: new URL(connect.startUrl('plausible')).searchParams.get('state') }));
+  return { ...fake, clock, now, plausible: createPlausible({ store, env: { PLAUSIBLE_API_KEY: 'from-env' }, fetchImpl: fake.fetchImpl, now }) };
+}
+
+test('signed in to Plausible, sites and numbers come from where its token works', async () => withStore(async (store) => {
+  const { seen, plausible } = await signedIn(store, { answer: (q) => ({ results: q.dimensions?.[0] === 'time:day' ? [{ dimensions: ['2026-10-30'], metrics: [4, 5, 4, 25] }] : q.dimensions ? [] : [{ dimensions: [], metrics: [4, 5, 4, 25] }] }) });
+  assert.equal((await plausible.status()).keySource, 'oauth');
+  assert.deepEqual(await plausible.sites(), [{ domain: 'tabs.example', timezone: 'Etc/UTC' }]);
+  const a = await plausible.analytics('tabs.example', '7d');
+  assert.deepEqual([a.totals.visitors, a.totals.pageviews, a.series.visitors.at(-1)], [4, 5, 4]);
+  const daily = seen.tools.find((t) => t.args.dimensions?.[0] === 'time:day');
+  assert.deepEqual([daily.name, daily.args.site_id, daily.auth], ['query_stats', 'tabs.example', 'Bearer at1']);
+}));
+
+test('Plausible’s token is refreshed once for everyone who asks, and never brings back a sign-in taken out meanwhile', async () => withStore(async (store) => {
+  const { seen, plausible, clock, now, fetchImpl } = await signedIn(store);
+  clock.at += 3_600_000;
+  const token = () => plausibleAccessToken({ store, fetchImpl, now });
+  assert.deepEqual(await Promise.all([token(), token()]), ['at2', 'at2']);
+  assert.deepEqual(seen.tokens.slice(1), [{ grant_type: 'refresh_token', refresh_token: 'rt1', client_id: 'https://x.test/oauth/client.json' }]);
+  assert.equal((await store.get()).sources.plausibleOAuth.refreshToken, 'rt2');
+
+  clock.at += 3_600_000;
+  const late = plausibleAccessToken({ store, now, fetchImpl: async (...args) => { await plausible.save({ key: '' }); return fetchImpl(...args); } });
+  assert.equal(await late, 'at3');
+  assert.equal((await store.get()).sources.plausibleOAuth, undefined);
+  assert.equal((await plausible.status()).keySource, 'env', 'the server’s own key is back in use');
+}));
+
+test('a Plausible sign-in that stopped working says so, and a refused question says why', async () => withStore(async (store) => {
+  const { seen, plausible, clock } = await signedIn(store, { answer: () => ({ error: 'Your team reached its hourly request limit (300 per hour).' }) });
+  await assert.rejects(plausible.analytics('tabs.example', '7d'), (err) => err.status === 429 && /hourly request limit/.test(err.message));
+  seen.refuse = true;
+  await assert.rejects(plausible.sites({ fresh: true }), (err) => err.kind === 'plausible-auth' && /connecting again/.test(err.message));
+  assert.match((await plausible.status()).lastError, /connecting again/);
+  clock.at += 3_600_000;
+  await assert.rejects(plausible.sites({ fresh: true }), (err) => err.kind === 'needs-plausible' && err.status === 409);
 }));
 
 test('Connect Netlify shows once it is registered, and its token works like a pasted one', async () => withStore(async (store) => {

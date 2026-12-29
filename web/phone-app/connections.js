@@ -4,7 +4,7 @@ const token = (label = 'Access token', more = {}) => ({ key: 'token', label, sec
 
 export const SERVICES = {
   plausible: {
-    group: 'Visits', about: 'Visits, for websites that use Plausible', gives: 'See who visits your websites, where they come from and what they read, for websites without Google Analytics.',
+    group: 'Visits', about: 'Visits, for websites that use Plausible', gives: 'See who visits your websites, where they come from and what they read, for websites without Google Analytics.', signIn: 'Continue with Plausible', after: 'Plausible asks if Kauzl may read your websites and their numbers.',
     key: { steps: ['In Plausible, open Settings, then API keys.', 'Make a new key and choose Stats API.'], href: 'https://plausible.io/settings/api-keys', open: 'Open Plausible', fields: [token('API key')] },
   },
   posthog: {

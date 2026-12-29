@@ -634,6 +634,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       vercel: connect.available('vercel'),
       github: connect.available('github'),
       posthog: connect.available('posthog'),
+      plausible: connect.available('plausible'),
       netlify: connect.available('netlify'),
       // Where to add or remove repos once GitHub is connected.
       githubRepos: githubReposUrl(),
@@ -875,7 +876,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         if (name === 'github') {
           github.reset();
           github.sync().catch(() => {});
-        } else ({ bing, vercel, posthog, netlify })[name].reset();
+        } else ({ bing, vercel, posthog, plausible, netlify })[name].reset();
         res.writeHead(302, { Location: `${appUrl}#/settings?i=${name}` }).end();
       } catch (err) {
         console.error(`[connect ${name}]`, err.message);

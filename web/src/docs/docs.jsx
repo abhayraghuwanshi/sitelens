@@ -93,9 +93,9 @@ export const DOCS = [
   },
   {
     key: 'plausible', group: 'Your numbers', brand: 'plausible', title: 'Plausible',
-    intro: 'Visitors, page views and goals from Plausible.',
+    intro: 'Visitors, page views and goals from Plausible. The quickest way is Connect Plausible, on any plan; with your own Plausible server, use a key.',
     steps: [
-      { title: 'Create a Stats API key', body: 'Settings → API keys → New API key, and choose Stats API.', href: 'https://plausible.io/settings/api-keys', cta: 'Plausible API keys' },
+      { title: 'Create a Stats API key', body: 'Settings → API keys → New API key, and choose Stats API. Some plans don’t have it; signing in works without.', href: 'https://plausible.io/settings/api-keys', cta: 'Plausible API keys' },
       { title: 'Paste it in Kauzl', body: 'Kauzl matches Plausible’s sites to yours by domain.' },
     ],
     notes: [{ title: 'Self-hosted Plausible', text: 'Make the key on your own server and give Kauzl its address as well.' }],

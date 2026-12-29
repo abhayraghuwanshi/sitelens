@@ -1,17 +1,20 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { CHANGED, Section, Gets, Facts, SecretField, SignInRow } from './ConnectionKit.jsx';
 
 const DEFAULT_BASE = 'https://plausible.io';
 
-// Plausible: a Stats API key and, for self-hosted installs, the server URL. Each
+// Plausible: a sign-in, or a Stats API key and, for self-hosted installs, the server URL. Each
 // Kauzl site is matched to a Plausible site_id by domain; a hand-picked one wins.
 export function PlausibleSettings() {
   const status = useAsync(() => api.get('/plausible/status'), []);
   const list = useAsync(() => api.get('/plausible/sites').catch(() => null), []);
+  const connect = useAsync(() => api.get('/connect').catch(() => ({})), []);
   const s = status.data || {};
+  const signedIn = s.keySource === 'oauth';
   const connected = Boolean(s.keySource);
+  const [failed, setFailed] = useState('');
   const [baseUrl, setBaseUrl] = useState(null);
   const base = baseUrl ?? s.baseUrl ?? DEFAULT_BASE;
 
@@ -29,6 +32,15 @@ export function PlausibleSettings() {
     status.reload();
     list.reload();
     return 'Removed the saved key.';
+  }
+  async function disconnect() {
+    setFailed('');
+    try {
+      await remove();
+      window.dispatchEvent(new Event(CHANGED));
+    } catch (err) {
+      setFailed(err.message);
+    }
   }
   async function match(siteId, plausibleSite) {
     await api.post('/plausible/match', { siteId, plausibleSite });
@@ -52,9 +64,16 @@ export function PlausibleSettings() {
         ]} />
       </Section>
 
+      {(connect.data?.plausible || signedIn) && (
+        <Section title="Account">
+          <SignInRow to="plausible" name="Plausible" on={signedIn} onDisconnect={disconnect}
+            title={signedIn ? 'Connected to Plausible' : 'Sign in with Plausible'} sub={signedIn ? 'Connect again to pick another team.' : 'The quickest way: no key to copy. Kauzl can only read your sites and their numbers.'} />
+          {failed && <p class="small text-bad m-0">{failed}</p>}
+        </Section>
+      )}
 
-      <Section title="API key">
-        <SecretField label="Plausible Stats API key" placeholder="Paste the key" source={s.keySource || ''} envName="PLAUSIBLE_API_KEY"
+      <Section title={signedIn ? 'Or use a key instead' : 'API key'} sub={signedIn ? '' : 'For a self-hosted Plausible, or if you’d rather not sign in.'}>
+        <SecretField label="Plausible Stats API key" placeholder="Paste the key" source={signedIn ? '' : s.keySource || ''} envName="PLAUSIBLE_API_KEY"
           extra={baseField} onSave={saveKey} onRemove={remove} />
         {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
       </Section>
@@ -63,7 +82,7 @@ export function PlausibleSettings() {
         <Section title="Server">
           <Facts items={[
             { label: 'Plausible URL', value: <span class="mono">{s.baseUrl}</span> },
-            { label: 'API key', value: s.keySource === 'env' ? 'From .env' : 'Saved in Kauzl' },
+            { label: 'API key', value: s.keySource === 'env' ? 'From .env' : signedIn ? 'Signed in, none needed' : 'Saved in Kauzl' },
           ]} />
         </Section>
       )}

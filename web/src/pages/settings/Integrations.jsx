@@ -49,7 +49,7 @@ const GROUPS = [
         desc: 'Visitors, pageviews, bounce rate and goals from Plausible, hosted or self-hosted.',
         status: ({ plausible: p }) => (p?.source
           ? { on: !p.error, text: p.error || via(p.source, 'API key'), warn: Boolean(p.error) }
-          : { on: false, text: 'Needs an API key' }),
+          : { on: false, text: 'Sign in, or add an API key' }),
       },
       {
         key: 'posthog', brand: 'posthog', name: 'PostHog', icon: 'trend', panel: 'posthog',

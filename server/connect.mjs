@@ -1,5 +1,5 @@
-// "Connect Bing", "Connect Vercel", "Connect GitHub", "Connect PostHog" and "Connect Netlify":
-// OAuth instead of pasting a key.
+// "Connect Bing", "Connect Vercel", "Connect GitHub", "Connect PostHog", "Connect Plausible" and
+// "Connect Netlify": OAuth instead of pasting a key.
 //  - Bing Webmaster: authorization code → access token (1 h) + refresh token,
 //    scope webmaster.read. bing.mjs refreshes the access token as it expires.
 //  - Vercel: an Integration's install flow → a long-lived token for the
@@ -11,6 +11,9 @@
 //  - PostHog: sign-in for one project the user picks, query:read only. PostHog
 //    reads who's asking from /oauth/client.json (clientDocument), so there's
 //    nothing to register. Access token (hours) + refresh token.
+//  - Plausible: the same document, for one team's sites and stats. Its token only
+//    works on plausible.io/mcp, so plausible.mjs asks there. Access token (1 h) +
+//    refresh token (30 days, new with every refresh).
 //  - Netlify: an OAuth app; its token lasts until the user takes it away.
 // The others need the app owner to register a client once (see docs/hosting.md);
 // until then the buttons stay hidden and pasting a key works as before.
@@ -18,6 +21,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { EngineError } from './engines.mjs';
 
+export const PLAUSIBLE_MCP = 'https://plausible.io/mcp';
 export const PROVIDERS = {
   bing: {
     label: 'Bing',
@@ -42,6 +46,16 @@ export const PROVIDERS = {
     // Finds the account in either region.
     authUrl: 'https://oauth.posthog.com/oauth/authorize/',
     tokenUrl: 'https://oauth.posthog.com/oauth/token/',
+    asks: { scope: 'query:read', required_access_level: 'project' },
+  },
+  plausible: {
+    label: 'Plausible',
+    env: [],
+    authUrl: 'https://plausible.io/login/oauth/authorize',
+    tokenUrl: 'https://plausible.io/login/oauth/token',
+    asks: { scope: 'sites:read:* stats:read:*' },
+    issuer: 'https://plausible.io', // it says so on the way back, so another service's code can't pass for its
+    resource: PLAUSIBLE_MCP,
   },
   netlify: {
     label: 'Netlify',
@@ -53,14 +67,16 @@ export const PROVIDERS = {
 export const CAN_LINK = Object.keys(PROVIDERS);
 
 const POSTHOG_HOMES = ['https://us.posthog.com', 'https://eu.posthog.com'];
-// Kauzl on someone's own computer has no address PostHog can read, so it uses kauzl.com's.
+// The services that read who's asking from this document instead of registering it.
+const BY_DOCUMENT = Object.keys(PROVIDERS).filter((name) => PROVIDERS[name].asks);
+// Kauzl on someone's own computer has no address they can read, so it uses kauzl.com's.
 const documentUrl = (baseUrl) => `${baseUrl.startsWith('https://') ? baseUrl : 'https://kauzl.com'}/oauth/client.json`;
 export const clientDocument = (baseUrl) => ({
   client_id: documentUrl(baseUrl),
   client_name: 'Kauzl',
   client_uri: baseUrl,
   logo_uri: `${baseUrl}/phone-icon.png`,
-  redirect_uris: [`${baseUrl}/auth/posthog/callback`, 'http://127.0.0.1/auth/posthog/callback'],
+  redirect_uris: BY_DOCUMENT.flatMap((name) => [`${baseUrl}/auth/${name}/callback`, `http://127.0.0.1/auth/${name}/callback`]),
   token_endpoint_auth_method: 'none',
   'com.posthog': { scopes: ['query:read'] },
 });
@@ -78,10 +94,11 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
     const state = randomBytes(18).toString('base64url');
     const pending = { provider: name, expires: now() + 15 * 60_000 };
     states.set(state, pending);
-    if (name === 'posthog') {
+    const { authUrl, asks, resource } = PROVIDERS[name];
+    if (asks) {
       pending.verifier = randomBytes(32).toString('base64url');
-      return `${PROVIDERS.posthog.authUrl}?${new URLSearchParams({
-        response_type: 'code', client_id: documentUrl(baseUrl), redirect_uri: redirectUri('posthog'), scope: 'query:read', required_access_level: 'project',
+      return `${authUrl}?${new URLSearchParams({
+        response_type: 'code', client_id: documentUrl(baseUrl), redirect_uri: redirectUri(name), ...asks, ...(resource ? { resource } : {}),
         code_challenge: createHash('sha256').update(pending.verifier).digest('base64url'), code_challenge_method: 'S256', state })}`;
     }
     if (name === 'netlify') {
@@ -117,6 +134,8 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
     if (state || !['vercel', 'github'].includes(name)) {
       if (!pending || pending.provider !== name || pending.expires < now()) throw new EngineError('That link expired or was not started here. Try again.');
     }
+    const { asks, issuer, resource } = PROVIDERS[name];
+    if (issuer && query.get('iss') !== issuer) throw new EngineError(`That answer didn’t come from ${PROVIDERS[name].label}. Try again.`);
     const code = query.get('code');
     if (!code) throw new EngineError(`${PROVIDERS[name].label} sent no code back. Try again.`);
     if (name === 'github') {
@@ -139,13 +158,14 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
       }
       return {};
     }
-    if (name === 'posthog') {
-      const t = await exchange('posthog', { grant_type: 'authorization_code', client_id: documentUrl(baseUrl), code, redirect_uri: redirectUri('posthog'), code_verifier: pending.verifier });
-      const { base, project } = await posthogProject(t.access_token, fetchImpl);
+    if (asks) {
+      const t = await exchange(name, { grant_type: 'authorization_code', client_id: documentUrl(baseUrl), code, redirect_uri: redirectUri(name), code_verifier: pending.verifier, ...(resource ? { resource } : {}) });
+      const at = name === 'posthog' ? await posthogProject(t.access_token, fetchImpl) : {};
       await store.update((s) => {
-        s.sources = { ...(s.sources || {}), posthogOAuth: posthogTokens(t, now, documentUrl(baseUrl)) };
-        delete s.sources.posthogKey;
-        s.posthog = { ...(s.posthog || {}), projectId: project, baseUrl: base };
+        s.sources = { ...(s.sources || {}), [`${name}OAuth`]: keptTokens(t, now, documentUrl(baseUrl)) };
+        delete s.sources[`${name}Key`];
+        s[name] = { ...(s[name] || {}), ...at };
+        if (!at.baseUrl) delete s[name].baseUrl; // the sign-in's own server, not one the key was for
       });
       return;
     }
@@ -214,38 +234,43 @@ async function posthogProject(token, fetchImpl) {
       signal: AbortSignal.timeout(20_000),
     });
     const said = res.ok ? await res.json().catch(() => ({})) : {};
-    if (said.active && said.scoped_teams?.length) return { base, project: String(said.scoped_teams[0]) };
+    if (said.active && said.scoped_teams?.length) return { baseUrl: base, projectId: String(said.scoped_teams[0]) };
   }
   throw new EngineError('PostHog didn’t say which project to read. Try again and pick one project.', { status: 502 });
 }
-const posthogTokens = (t, now, clientId, previous = {}) => ({
+const keptTokens = (t, now, clientId, previous = {}) => ({
   accessToken: t.access_token, refreshToken: t.refresh_token || previous.refreshToken || '', expiresAt: now() + (Number(t.expires_in) || 3600) * 1000, clientId,
 });
 
-// A usable PostHog token: the stored one, refreshed when it's about to expire. A refresh token
-// works once, so everyone who asks at the same time shares one refresh.
-const refreshing = new WeakMap(); // store → promise
-export async function posthogAccessToken({ store, fetchImpl = fetch, now = Date.now }) {
-  const o = (await store.get()).sources?.posthogOAuth;
+// A usable token for a service that signs in by document: the stored one, refreshed when it's about
+// to expire. A refresh token works once, so everyone who asks at the same time shares one refresh.
+const refreshing = Object.fromEntries(BY_DOCUMENT.map((name) => [name, new WeakMap()])); // store → promise
+async function signedInToken(name, { store, fetchImpl = fetch, now = Date.now }) {
+  const kept = `${name}OAuth`;
+  const { label, tokenUrl } = PROVIDERS[name];
+  const o = (await store.get()).sources?.[kept];
   if (!o?.accessToken) return '';
   if (o.expiresAt - 5 * 60_000 > now()) return o.accessToken;
-  if (!refreshing.has(store)) {
-    refreshing.set(store, (async () => {
-      const res = await fetchImpl(PROVIDERS.posthog.tokenUrl, {
+  if (!refreshing[name].has(store)) {
+    refreshing[name].set(store, (async () => {
+      const res = await fetchImpl(tokenUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
         body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: o.refreshToken, client_id: o.clientId }),
         signal: AbortSignal.timeout(20_000),
       });
       const t = await res.json().catch(() => ({}));
-      if (res.status >= 500 || res.status === 429) throw new EngineError('PostHog isn’t answering right now.', { status: 502, kind: 'posthog' });
-      if (!res.ok || !t.access_token) throw new EngineError('PostHog needs connecting again.', { status: 409, kind: 'needs-posthog', hint: 'Settings → Integrations → PostHog → Connect PostHog.' });
-      await store.update((s) => { s.sources.posthogOAuth = posthogTokens(t, now, o.clientId, o); });
+      if (res.status >= 500 || res.status === 429) throw new EngineError(`${label} isn’t answering right now.`, { status: 502, kind: name });
+      if (!res.ok || !t.access_token) throw new EngineError(`${label} needs connecting again.`, { status: 409, kind: `needs-${name}`, hint: `Settings → Integrations → ${label} → Connect ${label}.` });
+      // Disconnected while this was on its way: it stays disconnected.
+      await store.update((s) => { if (s.sources?.[kept]) s.sources[kept] = keptTokens(t, now, o.clientId, o); });
       return t.access_token;
-    })().finally(() => refreshing.delete(store)));
+    })().finally(() => refreshing[name].delete(store)));
   }
-  return refreshing.get(store);
+  return refreshing[name].get(store);
 }
+export const posthogAccessToken = (from) => signedInToken('posthog', from);
+export const plausibleAccessToken = (from) => signedInToken('plausible', from);
 
 // A fresh Bing access token from the stored refresh token.
 export async function refreshBing({ store, env = process.env, fetchImpl = fetch, now = Date.now }) {
