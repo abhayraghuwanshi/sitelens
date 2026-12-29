@@ -83,7 +83,9 @@ test('platformOf, utmCampaign and normalizeAccounts', () => {
   assert.equal(utmCampaign('', 'https://cool-desk.com/?utm_source=reddit&utm_campaign=launch-post'), 'launch-post');
   assert.deepEqual(normalizeAccounts([{ platform: 'reddit', handle: 'u/Me_1' }, { platform: 'reddit', handle: 'https://www.reddit.com/user/me_1/' }, { platform: 'medium', handle: '@writer' }]),
     [{ platform: 'reddit', handle: 'Me_1' }, { platform: 'medium', handle: 'writer' }]);
-  assert.throws(() => normalizeAccounts([{ platform: 'linkedin', handle: 'me' }]), /by URL/);
+  assert.deepEqual(normalizeAccounts([{ platform: 'x', handle: 'https://x.com/me' }, { platform: 'instagram', handle: '@me.too' }, { platform: 'linkedin', handle: 'https://www.linkedin.com/in/me-1/' }, { platform: 'tiktok', handle: 'https://www.tiktok.com/@me' }]).map((a) => a.handle),
+    ['me', 'me.too', 'me-1', 'me']);
+  assert.deepEqual(['https://www.instagram.com/p/x/', 'https://www.tiktok.com/@me/video/1'].map(platformOf), ['instagram', 'tiktok']);
   assert.throws(() => normalizeAccounts([{ platform: 'hn', handle: 'a b' }]), /username/);
   assert.deepEqual(normalizeAccounts([
     { platform: 'bluesky', handle: 'https://bsky.app/profile/me.bsky.social' },

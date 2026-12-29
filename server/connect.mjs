@@ -1,4 +1,5 @@
-// "Connect Bing", "Connect Vercel" and "Connect GitHub": OAuth instead of pasting a key.
+// "Connect Bing", "Connect Vercel", "Connect GitHub", "Connect PostHog" and "Connect Netlify":
+// OAuth instead of pasting a key.
 //  - Bing Webmaster: authorization code → access token (1 h) + refresh token,
 //    scope webmaster.read. bing.mjs refreshes the access token as it expires.
 //  - Vercel: an Integration's install flow → a long-lived token for the
@@ -7,10 +8,14 @@
 //    with the app's permissions. Sign-in gives a user token (8 h, refreshed
 //    from a 6-month refresh token); with no installation yet, the callback
 //    sends the user on to install it, and the install comes back here too.
-// Each needs the app owner to register a client once (see docs/hosting.md);
+//  - PostHog: sign-in for one project the user picks, query:read only. PostHog
+//    reads who's asking from /oauth/client.json (clientDocument), so there's
+//    nothing to register. Access token (hours) + refresh token.
+//  - Netlify: an OAuth app; its token lasts until the user takes it away.
+// The others need the app owner to register a client once (see docs/hosting.md);
 // until then the buttons stay hidden and pasting a key works as before.
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { EngineError } from './engines.mjs';
 
 export const PROVIDERS = {
@@ -31,7 +36,34 @@ export const PROVIDERS = {
     env: ['VERCEL_CLIENT_ID', 'VERCEL_CLIENT_SECRET', 'VERCEL_INTEGRATION_SLUG'],
     tokenUrl: 'https://api.vercel.com/v2/oauth/access_token',
   },
+  posthog: {
+    label: 'PostHog',
+    env: [],
+    // Finds the account in either region.
+    authUrl: 'https://oauth.posthog.com/oauth/authorize/',
+    tokenUrl: 'https://oauth.posthog.com/oauth/token/',
+  },
+  netlify: {
+    label: 'Netlify',
+    env: ['NETLIFY_CLIENT_ID', 'NETLIFY_CLIENT_SECRET'],
+    authUrl: 'https://app.netlify.com/authorize',
+    tokenUrl: 'https://api.netlify.com/oauth/token',
+  },
 };
+export const CAN_LINK = Object.keys(PROVIDERS);
+
+const POSTHOG_HOMES = ['https://us.posthog.com', 'https://eu.posthog.com'];
+// Kauzl on someone's own computer has no address PostHog can read, so it uses kauzl.com's.
+const documentUrl = (baseUrl) => `${baseUrl.startsWith('https://') ? baseUrl : 'https://kauzl.com'}/oauth/client.json`;
+export const clientDocument = (baseUrl) => ({
+  client_id: documentUrl(baseUrl),
+  client_name: 'Kauzl',
+  client_uri: baseUrl,
+  logo_uri: `${baseUrl}/phone-icon.png`,
+  redirect_uris: [`${baseUrl}/auth/posthog/callback`, 'http://127.0.0.1/auth/posthog/callback'],
+  token_endpoint_auth_method: 'none',
+  'com.posthog': { scopes: ['query:read'] },
+});
 
 export function createConnect({ store, env = process.env, baseUrl, fetchImpl = fetch, now = Date.now }) {
   const states = new Map(); // state → { provider, expires }
@@ -44,7 +76,17 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
   function startUrl(name) {
     if (!available(name)) throw new EngineError(`Connecting ${PROVIDERS[name].label} isn’t set up on this server. Paste a key instead.`, { status: 409 });
     const state = randomBytes(18).toString('base64url');
-    states.set(state, { provider: name, expires: now() + 15 * 60_000 });
+    const pending = { provider: name, expires: now() + 15 * 60_000 };
+    states.set(state, pending);
+    if (name === 'posthog') {
+      pending.verifier = randomBytes(32).toString('base64url');
+      return `${PROVIDERS.posthog.authUrl}?${new URLSearchParams({
+        response_type: 'code', client_id: documentUrl(baseUrl), redirect_uri: redirectUri('posthog'), scope: 'query:read', required_access_level: 'project',
+        code_challenge: createHash('sha256').update(pending.verifier).digest('base64url'), code_challenge_method: 'S256', state })}`;
+    }
+    if (name === 'netlify') {
+      return `${PROVIDERS.netlify.authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.NETLIFY_CLIENT_ID, redirect_uri: redirectUri('netlify'), state })}`;
+    }
     if (name === 'github') {
       return `${PROVIDERS.github.authUrl}?${new URLSearchParams({ client_id: env.GITHUB_APP_CLIENT_ID, redirect_uri: redirectUri('github'), state })}`;
     }
@@ -72,7 +114,7 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
     const pending = states.get(state);
     states.delete(state);
     // Vercel and a GitHub install only hand back the state when they started here.
-    if (state || name === 'bing') {
+    if (state || !['vercel', 'github'].includes(name)) {
       if (!pending || pending.provider !== name || pending.expires < now()) throw new EngineError('That link expired or was not started here. Try again.');
     }
     const code = query.get('code');
@@ -96,6 +138,24 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
         return { next: `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new?${new URLSearchParams({ state: next })}` };
       }
       return {};
+    }
+    if (name === 'posthog') {
+      const t = await exchange('posthog', { grant_type: 'authorization_code', client_id: documentUrl(baseUrl), code, redirect_uri: redirectUri('posthog'), code_verifier: pending.verifier });
+      const { base, project } = await posthogProject(t.access_token, fetchImpl);
+      await store.update((s) => {
+        s.sources = { ...(s.sources || {}), posthogOAuth: posthogTokens(t, now, documentUrl(baseUrl)) };
+        delete s.sources.posthogKey;
+        s.posthog = { ...(s.posthog || {}), projectId: project, baseUrl: base };
+      });
+      return;
+    }
+    if (name === 'netlify') {
+      const t = await exchange('netlify', { grant_type: 'authorization_code', client_id: env.NETLIFY_CLIENT_ID, client_secret: env.NETLIFY_CLIENT_SECRET, code, redirect_uri: redirectUri('netlify') });
+      await store.update((s) => {
+        s.sources = { ...(s.sources || {}), netlifyToken: t.access_token };
+        s.netlify = { ...(s.netlify || {}), via: 'oauth' };
+      });
+      return;
     }
     if (name === 'bing') {
       const t = await exchange('bing', { client_id: env.BING_CLIENT_ID, client_secret: env.BING_CLIENT_SECRET, code, grant_type: 'authorization_code', redirect_uri: redirectUri('bing') });
@@ -142,6 +202,49 @@ export async function githubAccessToken({ store, env = process.env, fetchImpl = 
     s.sources.githubOAuth = githubTokens(t, now, o);
   });
   return t.access_token;
+}
+
+// Which project the user picked, and where it lives: only its own region knows the token.
+async function posthogProject(token, fetchImpl) {
+  for (const base of POSTHOG_HOMES) {
+    const res = await fetchImpl(`${base}/oauth/introspect/`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({ token }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const said = res.ok ? await res.json().catch(() => ({})) : {};
+    if (said.active && said.scoped_teams?.length) return { base, project: String(said.scoped_teams[0]) };
+  }
+  throw new EngineError('PostHog didn’t say which project to read. Try again and pick one project.', { status: 502 });
+}
+const posthogTokens = (t, now, clientId, previous = {}) => ({
+  accessToken: t.access_token, refreshToken: t.refresh_token || previous.refreshToken || '', expiresAt: now() + (Number(t.expires_in) || 3600) * 1000, clientId,
+});
+
+// A usable PostHog token: the stored one, refreshed when it's about to expire. A refresh token
+// works once, so everyone who asks at the same time shares one refresh.
+const refreshing = new WeakMap(); // store → promise
+export async function posthogAccessToken({ store, fetchImpl = fetch, now = Date.now }) {
+  const o = (await store.get()).sources?.posthogOAuth;
+  if (!o?.accessToken) return '';
+  if (o.expiresAt - 5 * 60_000 > now()) return o.accessToken;
+  if (!refreshing.has(store)) {
+    refreshing.set(store, (async () => {
+      const res = await fetchImpl(PROVIDERS.posthog.tokenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: o.refreshToken, client_id: o.clientId }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const t = await res.json().catch(() => ({}));
+      if (res.status >= 500 || res.status === 429) throw new EngineError('PostHog isn’t answering right now.', { status: 502, kind: 'posthog' });
+      if (!res.ok || !t.access_token) throw new EngineError('PostHog needs connecting again.', { status: 409, kind: 'needs-posthog', hint: 'Settings → Integrations → PostHog → Connect PostHog.' });
+      await store.update((s) => { s.sources.posthogOAuth = posthogTokens(t, now, o.clientId, o); });
+      return t.access_token;
+    })().finally(() => refreshing.delete(store)));
+  }
+  return refreshing.get(store);
 }
 
 // A fresh Bing access token from the stored refresh token.

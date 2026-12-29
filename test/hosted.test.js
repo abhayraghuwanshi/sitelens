@@ -206,6 +206,26 @@ test('sign-in asks Google for openid email only; the Google card’s sign-in con
   assert.doesNotMatch(more.get('scope'), /logging|evil/);
 });
 
+test('connecting a service from the iPhone app’s browser signs in first, then goes on to it', async () => {
+  const headers = { 'fly-client-ip': '203.0.113.41' };
+  const state = async (then) => new URL((await call(`/login/google?then=${then}`, { headers })).headers.location).searchParams.get('state');
+  const done = await call(`/login/callback?code=alice@example.com&state=${await state('github')}`, { headers });
+  assert.equal(done.headers.location, '/auth/github');
+  const cookie = String(done.headers['set-cookie']).split(';')[0];
+  assert.equal((await call('/login/google?then=posthog', { cookie, headers })).headers.location, '/auth/posthog', 'signed in already');
+  // Only services Kauzl connects to; anything else is a plain sign-in.
+  const other = await call(`/login/callback?code=alice@example.com&state=${await state(encodeURIComponent('//evil.example'))}`, { headers });
+  assert.doesNotMatch(other.headers.location, /evil/);
+  const stranger = await call(`/login/callback?code=eve@example.com&state=${await state('github')}`, { headers });
+  assert.doesNotMatch(String(stranger.headers.location), /auth\/github/);
+});
+
+test('the document PostHog reads about Kauzl is public', async () => {
+  const doc = JSON.parse((await call('/oauth/client.json')).body);
+  assert.equal(doc.client_id, `https://${HOST}/oauth/client.json`);
+  assert.ok(doc.redirect_uris.includes(`https://${HOST}/auth/posthog/callback`));
+});
+
 test('the second sign-in, for extension installs, comes back to the app and keeps who is signed in', async () => {
   const { cookie } = await signIn('alice@example.com');
   const start = new URL((await call('/auth/google?for=installs', { cookie })).headers.location).searchParams;

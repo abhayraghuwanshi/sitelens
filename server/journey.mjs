@@ -63,6 +63,8 @@ const FAMILIES = [
   [/^dev\.to$|^devto$/, 'dev.to'],
   [/(^|\.)medium\.com$|^medium$/, 'medium.com'],
   [/(^|\.)facebook\.com$/, 'Facebook'],
+  [/(^|\.)instagram\.com$|^instagram$/, 'Instagram'],
+  [/(^|\.)tiktok\.com$|^tiktok$/, 'TikTok'],
   [/(^|\.)youtube\.com$/, 'YouTube'],
   [/(^|\.)github\.com$/, 'GitHub'],
   [/chatgpt|openai/, 'ChatGPT'],

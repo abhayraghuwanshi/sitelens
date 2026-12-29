@@ -321,6 +321,14 @@ export function githubStatus(path) {
   }
 }
 
+// Every synced repo with its stars, best known first. One query, so a list of them is quick.
+export function githubRepoList(path) {
+  return withDb(path, (db) => db.prepare(`SELECT r.name, r.description AS about, r.private,
+      (SELECT s.stars FROM repo_stats s WHERE s.repo_id = r.id ORDER BY s.date DESC LIMIT 1) AS stars
+    FROM repos r WHERE r.hidden = 0 ORDER BY r.archived, r.fork, stars DESC, r.name COLLATE NOCASE`).all()
+    .map((r) => ({ name: r.name, about: r.about || '', private: Boolean(r.private), stars: r.stars || 0 })));
+}
+
 // Daily series for a set of repos over any { start, end, dates } range, e.g. a
 // doubled range for previous-period deltas. Used by the product page.
 export function githubRepoSeries(path, names, range, { includeHistory = false } = {}) {

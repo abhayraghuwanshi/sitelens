@@ -102,7 +102,7 @@ export const DOCS = [
   },
   {
     key: 'posthog', group: 'Your numbers', brand: 'posthog', title: 'PostHog',
-    intro: 'Visitors, sessions, top pages and conversions from PostHog.',
+    intro: 'Visitors, sessions, top pages and conversions from PostHog. The quickest way is Connect PostHog; with your own PostHog server, use a key.',
     steps: [
       { title: 'Create a personal API key', body: 'Settings → Personal API keys → Create personal API key.', href: 'https://us.posthog.com/settings/user-api-keys', cta: 'PostHog API keys' },
       { title: 'Find your project ID', body: 'Settings → Project → Project ID.' },

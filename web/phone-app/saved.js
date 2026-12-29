@@ -6,7 +6,7 @@ const MOST = 60; // answers kept, newest first
 const DAYS = 14; // an older one says too little to show
 const SLOW = 600; // iPhone sometimes never answers: open without them
 
-export const keeps = (path) => /^\/phone(\?|\/(?!live\b|ask\b|setup\b|find\b|analytics\b))/.test(path);
+export const keeps = (path) => /^\/phone(\?|\/(?!live\b|ask\b|setup\b|find\b|analytics\b|repos\b|connections\b|accounts\b))/.test(path);
 const who = () => document.querySelector('meta[name=kauzl-data]')?.content || '';
 
 let opened = null;

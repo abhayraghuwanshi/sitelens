@@ -50,13 +50,13 @@ test('searching asks every store, and says which didn’t answer', async () => {
   await assert.rejects(find('https://testflight.apple.com/join/abc'), /TestFlight/);
 });
 
-function kauzl({ google = {}, connected = true } = {}) {
+function kauzl({ google = {}, connected = true, github } = {}) {
   const store = createStore(mkdtempSync(join(tmpdir(), 'kauzl-')));
   const extensions = createExtensionTracker({ store, fetchImpl: async () => answer({ results: [{ trackId: 12345, trackName: 'Notes', averageUserRating: 4.5, userRatingCount: 9, version: '1' }], resultCount: 1 }) });
   const auth = { token: async () => { if (!connected) throw new Error('Connect Google first.'); return 't'; }, status: async () => ({ connected, email: 'me@example.com', mode: 'oauth', oauthAvailable: true }) };
   const products = createProducts({ store, auth, extensions, githubDb: () => { throw new Error('none'); } });
   const gone = [];
-  const setup = createPhoneSetup({ store, auth, products, extensions, cache, find: async () => ({ apps: [{ id: 'ios-12345', store: 'appstore', name: 'Notes' }], missed: [], host: 'notes.example' }), removed: (id) => gone.push(id),
+  const setup = createPhoneSetup({ store, auth, products, extensions, cache, github, find: async () => ({ apps: [{ id: 'ios-12345', store: 'appstore', name: 'Notes' }], missed: [], host: 'notes.example' }), removed: (id) => gone.push(id),
     google: { listAccountSummaries: async () => [{ id: '9', name: 'Notes', account: 'Me' }], listDataStreams: async () => [], runReport: async () => ({ rows: [{ hostName: 'www.notes.example', sessions: '40' }, { hostName: '(not set)', sessions: '3' }] }), listSearchSites: async () => [{ siteUrl: 'sc-domain:notes.example' }], ...google } });
   return { store, products, extensions, setup, gone };
 }
@@ -71,10 +71,45 @@ test('an app and its website become one app', async () => {
   const site = await setup.add({ site: { host: 'https://www.notes.example/', property: '9' }, to: key });
   const { apps } = await setup.setup();
   assert.equal(apps.length, 1);
-  assert.deepEqual({ ...apps[0], stores: apps[0].stores.length }, { key: site.key, name: 'My notes', site: site.key.slice(5), host: 'www.notes.example', property: '9', search: true, stores: 1, repos: 0 });
+  assert.deepEqual({ ...apps[0], stores: apps[0].stores.length }, { key: site.key, name: 'My notes', site: site.key.slice(5), host: 'www.notes.example', property: '9', search: true, stores: 1, repos: [] });
   assert.equal((await products.list()).length, 1);
   assert.equal((await setup.search('notes', 'us')).site.have, true, 'with or without www, it’s the same website');
   await assert.rejects(setup.add({ site: { host: 'notes.example' } }), /already here/);
+});
+
+const HUB = (names, more = {}) => ({ source: async () => 'oauth', available: () => true, choose: () => 'https://github.com/apps/x', status: () => ({ login: 'me' }), repos: () => names.map((name) => ({ name, about: '', private: false, stars: 1 })), sync: async () => {}, ...more });
+
+test('a repo is found by name or link, and is an app by itself', async () => {
+  const { setup } = kauzl({ github: HUB(['me/notes-cli', 'me/other']) });
+  assert.deepEqual((await setup.setup()).github, { connected: true, again: false, login: 'me', signIn: true });
+  assert.deepEqual((await setup.search('notes', 'us')).repos.map((r) => [r.name, r.have]), [['me/notes-cli', false]]);
+  const { key } = await setup.add({ repo: 'me/notes-cli' });
+  assert.deepEqual((await setup.setup()).apps.map((a) => [a.key, a.name, a.repos]), [[key, 'notes-cli', ['me/notes-cli']]]);
+  const link = await setup.search('https://github.com/me/notes-cli', 'us');
+  assert.deepEqual([link.repos[0].have, link.apps, link.link], [true, [], 'me/notes-cli']);
+  assert.deepEqual((await setup.search('https://github.com/you/theirs', 'us')).repos, []);
+  await assert.rejects(setup.add({ repo: 'you/theirs' }), /can’t see that repo/);
+  await assert.rejects(setup.setRepo({ key, repo: 'me/notes-cli', on: false }), /all the app has/);
+});
+
+test('repos are ticked on and off an app', async () => {
+  const { setup } = kauzl({ github: HUB(['me/notes', 'me/other']) });
+  const { key } = await setup.add({ site: { host: 'notes.example' }, name: 'Notes' });
+  const now = async () => (await setup.setup()).apps[0].repos;
+  const on = await setup.setRepo({ key, repo: 'me/notes', on: true });
+  await setup.setRepo({ key: on.key, repo: 'me/other', on: true });
+  assert.deepEqual(await now(), ['me/notes', 'me/other']);
+  assert.deepEqual((await setup.repos()).repos.map((r) => r.used), [['Notes'], ['Notes']]);
+  await setup.setRepo({ key: on.key, repo: 'me/notes', on: false });
+  assert.deepEqual(await now(), ['me/other']);
+});
+
+test('without GitHub there are no repos, and a sign-in that ended says so', async () => {
+  const { setup } = kauzl();
+  assert.deepEqual(await setup.repos(), { syncing: false, error: '', choose: '', repos: [] });
+  assert.deepEqual((await setup.setup()).github, { connected: false, again: false, login: '', signIn: false });
+  const ended = kauzl({ github: HUB([], { status: () => ({ again: true }) }) });
+  assert.equal((await ended.setup.setup()).github.again, true);
 });
 
 test('adding the same app twice changes nothing', async () => {
@@ -143,10 +178,10 @@ test('the phone guesses which app a thing belongs to only when it’s clear', ()
   assert.equal(belongsTo(apps, { name: 'Dock', by: 'kauzl.com' }), 'b');
   assert.equal(belongsTo(apps, { name: 'Something else' }), '');
   assert.deepEqual([country(['en-IN', 'en']), country(['es-419']), country(['zh-Hant-TW']), country([undefined])], ['in', 'us', 'tw', 'us']);
-  assert.equal(partsOf({ host: 'a.com', stores: [{ store: 'App Store' }, { store: 'App Store' }] }), 'a.com, App Store');
-  assert.match(nextOf({ site: 's', stores: [] }), /Connect Google Analytics/);
+  assert.equal(partsOf({ host: 'a.com', stores: [{ store: 'App Store' }, { store: 'App Store' }], repos: [] }), 'a.com, App Store');
+  assert.match(nextOf({ site: 's', stores: [], repos: [] }), /Connect Google Analytics/);
 });
 
 test('searches and settings aren’t kept on the phone', () => {
-  assert.deepEqual(['/phone/home', '/phone?site=all', '/phone/setup', '/phone/find?q=a', '/phone/analytics?property=1'].map(keeps), [true, true, false, false, false]);
+  assert.deepEqual(['/phone/home', '/phone?site=all', '/phone/setup', '/phone/find?q=a', '/phone/analytics?property=1', '/phone/connections/vercel', '/phone/repos', '/phone/accounts'].map(keeps), [true, true, false, false, false, false, false, false]);
 });

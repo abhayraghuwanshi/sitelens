@@ -50,6 +50,7 @@ import { createStore } from './store.mjs';
 import { scopesFor, EXTRA_SCOPES } from './auth.mjs';
 import { Agent } from 'undici';
 import { guardOutgoingFetch } from './net-guard.mjs';
+import { CAN_LINK, clientDocument } from './connect.mjs';
 import { homePage, HOME_FONTS, HOME_JS } from './home.mjs';
 import { privacyPage, termsPage } from './legal.mjs';
 import { loginPage, waitlistPage, adminPage, waitlistCsv, signedInPage } from './pages.mjs';
@@ -594,7 +595,7 @@ export function createGateway({
     const infoRes = await fetchImpl(USERINFO_URL, { headers: { Authorization: `Bearer ${token.access_token}` } });
     const info = await infoRes.json().catch(() => ({}));
     if (!infoRes.ok || !info.email || info.email_verified !== true) throw new Error('Google did not confirm an email address.');
-    return { email: String(info.email).toLowerCase(), token, consented: pending.consent, viewer: pending.viewer, connect: pending.connect, extras: pending.extras || [] };
+    return { email: String(info.email).toLowerCase(), token, consented: pending.consent, viewer: pending.viewer, connect: pending.connect, then: pending.then, extras: pending.extras || [] };
   }
 
   // "Sign in with Google" on the Google card (?connect=1): the sign-in also connects
@@ -684,6 +685,10 @@ export function createGateway({
     if (url.pathname === '/home.js') {
       return res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).end(HOME_JS);
     }
+    // Who Kauzl is, for the services that read it when someone signs in to them (server/connect.mjs).
+    if (url.pathname === '/oauth/client.json') {
+      return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).end(JSON.stringify(clientDocument(origin)));
+    }
     if (url.pathname === '/robots.txt') {
       return res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).end(robotsTxt(origin, { tools: Boolean(toolsOrigin) }));
     }
@@ -727,13 +732,16 @@ export function createGateway({
       const state = randomBytes(18).toString('base64url');
       const consent = url.searchParams.has('consent');
       const viewer = url.searchParams.has('viewer');
+      // The iPhone app opens these in the browser, which has a sign-in of its own (?then=github): on to it once signed in.
+      const then = !challenge && CAN_LINK.includes(url.searchParams.get('then')) ? url.searchParams.get('then') : '';
+      if (then && sessionUser(req)) return res.writeHead(302, { Location: `/auth/${then}` }).end();
       // Signing in only says who you are (openid email): nothing Google has to verify,
       // so the Google app can be published without a test-user list. Google data comes
       // from a service account key on the Google card; ?connect=1 (from that card) is
       // the optional other way: sign in with Google for the data too (?add=bigquery,logging).
       const connect = url.searchParams.has('connect') && !viewer && !challenge;
       const extras = String(url.searchParams.get('add') || '').split(',').filter((k) => Object.hasOwn(EXTRA_SCOPES, k));
-      loginStates.set(state, { expires: now() + 10 * 60_000, consent, viewer, connect, extras, challenge });
+      loginStates.set(state, { expires: now() + 10 * 60_000, consent, viewer, connect, extras, challenge, then });
       const params = new URLSearchParams(!connect ? {
         client_id: env.GOOGLE_CLIENT_ID,
         redirect_uri: `${origin}/login/callback`,
@@ -758,7 +766,7 @@ export function createGateway({
       const challenge = loginStates.get(url.searchParams.get('state'))?.challenge;
       try {
         if (url.searchParams.get('error')) throw new Error('Sign-in was cancelled.');
-        const { email, token, consented, viewer, connect, extras } = await finishLogin(url.searchParams.get('code'), url.searchParams.get('state'));
+        const { email, token, consented, viewer, connect, extras, then } = await finishLogin(url.searchParams.get('code'), url.searchParams.get('state'));
         if (!mayEnter(email)) {
           // They told us who they are, so they're on the waitlist now.
           if (!waitlistBusy()) joinWaitlist(email, 'sign-in');
@@ -774,6 +782,7 @@ export function createGateway({
         const done = connect && allowedEmails.has(email) ? await connectGoogle(user, email, token, consented) : true;
         if (!done) return res.writeHead(302, { Location: `/login/google?connect=1&consent=1${extras.length ? `&add=${extras.join(',')}` : ''}` }).end();
         if (connect) return res.writeHead(302, { Location: '/#/account?i=google' }).end();
+        if (then && allowedEmails.has(email)) return res.writeHead(302, { Location: `/auth/${then}` }).end();
         // With kauzl.com's analytics on, pass through a page that records the sign-in.
         return res.writeHead(302, { Location: tagId ? `/signed-in?e=${firstTime ? 'sign_up' : 'login'}` : '/' }).end();
       } catch (err) {

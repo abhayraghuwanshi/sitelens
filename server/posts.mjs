@@ -12,8 +12,9 @@
 //  - Bluesky: the public AppView, app.bsky.feed.getAuthorFeed. No key.
 //  - Mastodon: the instance's public accounts/lookup + statuses API. No key.
 //  - Lobsters: /~<name>/stories.json. No key.
-//  - LinkedIn, X and anything else: added by URL. Their APIs don't let you
-//    read your own posts without partner approval or a paid tier.
+//  - X, Instagram, LinkedIn, TikTok and anything else: added by URL. X charges
+//    for every post read, and the others want a sign-in and an approved app.
+//    Their usernames are saved all the same, so they're ready when that comes.
 //
 // A post belongs to a product when it names one (product name, keywords,
 // domains, repos) or when you assign it. Traffic is GA4 sessions from that
@@ -44,8 +45,10 @@ export const PLATFORMS = {
   bluesky: { label: 'Bluesky', family: 'Bluesky', fetch: true, handle: 'name.bsky.social', pattern: /^[a-z0-9.-]{3,253}\.[a-z]{2,}$/i },
   mastodon: { label: 'Mastodon', family: 'Mastodon', fetch: true, handle: 'name@mastodon.social', pattern: /^[\w.-]{1,40}@[a-z0-9.-]+\.[a-z]{2,}$/i },
   lobsters: { label: 'Lobsters', family: 'Lobsters', fetch: true, handle: 'username' },
-  linkedin: { label: 'LinkedIn', family: 'LinkedIn', fetch: false },
-  x: { label: 'X', family: 'X', fetch: false },
+  x: { label: 'X', family: 'X', fetch: false, handle: 'username', pattern: /^\w{1,15}$/ },
+  instagram: { label: 'Instagram', family: 'Instagram', fetch: false, handle: 'username', pattern: /^[\w.]{1,30}$/ },
+  linkedin: { label: 'LinkedIn', family: 'LinkedIn', fetch: false, handle: 'username or company page', pattern: /^(company\/)?[\p{L}\p{N}_%-]{2,100}$/u },
+  tiktok: { label: 'TikTok', family: 'TikTok', fetch: false, handle: 'username', pattern: /^[\w.]{2,24}$/ },
   other: { label: 'Other', family: '', fetch: false },
 };
 
@@ -257,6 +260,8 @@ export function platformOf(url) {
   })();
   if (/(^|\.)linkedin\.com$|^lnkd\.in$/.test(host)) return 'linkedin';
   if (/^(x|twitter)\.com$/.test(host)) return 'x';
+  if (/(^|\.)instagram\.com$/.test(host)) return 'instagram';
+  if (/(^|\.)tiktok\.com$/.test(host)) return 'tiktok';
   if (/(^|\.)reddit\.com$|^redd\.it$/.test(host)) return 'reddit';
   if (host === 'news.ycombinator.com') return 'hn';
   if (host === 'dev.to') return 'devto';
@@ -371,8 +376,10 @@ export function normalizeAccounts(input = []) {
   const out = [];
   for (const a of input) {
     const platform = String(a?.platform || '');
-    const handle = cleanHandle(a?.handle);
-    if (!PLATFORMS[platform]?.fetch) throw new ValidationError(`${PLATFORMS[platform]?.label || platform || 'That platform'} can’t be fetched; add its posts by URL instead.`);
+    // linkedin.com/in/me is a person, linkedin.com/company/us a page: only the page keeps its first part.
+    const handle = platform === 'linkedin' ? String(a?.handle || '').trim().replace(/^(https?:\/\/)?([\w-]+\.)*linkedin\.com\//i, '').replace(/^(in\/|@)/i, '').replace(/[?#].*$|\/+$/g, '')
+      : platform === 'tiktok' ? cleanHandle(String(a?.handle || '').trim().replace(/^(https?:\/\/)?([\w-]+\.)*tiktok\.com\/@?/i, '').split(/[/?#]/)[0]) : cleanHandle(a?.handle);
+    if (!PLATFORMS[platform]?.handle) throw new ValidationError(`${PLATFORMS[platform]?.label || platform || 'That platform'} can’t be fetched; add its posts by URL instead.`);
     if (!(PLATFORMS[platform].pattern || /^[\w.-]{2,40}$/).test(handle)) throw new ValidationError(`“${a?.handle}” isn’t a ${PLATFORMS[platform].label} username.`);
     if (!out.some((x) => x.platform === platform && x.handle.toLowerCase() === handle.toLowerCase())) out.push({ platform, handle });
   }
@@ -500,7 +507,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     if (syncing) return syncing;
     syncing = (async () => {
       const result = { added: {}, errors: {} };
-      for (const { platform, handle } of await accounts()) {
+      for (const { platform, handle } of (await accounts()).filter((a) => PLATFORMS[a.platform]?.fetch)) {
         const key = `${platform}:${handle}`;
         try {
           result.added[key] = save(await fetchers[platform](handle));
@@ -518,6 +525,16 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     } finally {
       syncing = null;
     }
+  }
+
+  // The saved usernames alone, for a form: no posts, no traffic.
+  async function accountState() {
+    const list = await accounts();
+    return {
+      accounts: list,
+      platforms: Object.entries(PLATFORMS).filter(([, p]) => p.handle).map(([key, p]) => ({ key, label: p.label, fetch: p.fetch })),
+      errors: Object.fromEntries(list.map((a) => [a.platform, status.errors[`${a.platform}:${a.handle}`]]).filter(([, e]) => e)),
+    };
   }
 
   async function saveAccounts(input) {
@@ -819,6 +836,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     detail,
     annotations,
     saveAccounts,
+    accountState,
     addManual,
     isMine,
     setProduct,

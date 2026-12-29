@@ -23,6 +23,7 @@
 
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { posthogAccessToken } from './connect.mjs';
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
 import { historyRange } from './github.mjs';
@@ -121,11 +122,13 @@ export function createPostHog({
   const cache = createCache({ db: cacheDb, name: 'posthog', staleFor: cacheDb ? DAY : 0, now });
   let lastError = '';
 
-  async function config() {
+  // `saved`: only what's stored is wanted, so a sign-in isn't refreshed for it.
+  async function config({ saved = false } = {}) {
     const s = await store.get();
+    const signedIn = Boolean(s.sources?.posthogOAuth) && !s.sources.posthogKey;
     return {
-      token: s.sources?.posthogKey || env.POSTHOG_API_KEY || '',
-      keySource: s.sources?.posthogKey ? 'settings' : env.POSTHOG_API_KEY ? 'env' : '',
+      token: signedIn ? (saved ? '' : await posthogAccessToken({ store, fetchImpl, now }).catch((err) => { lastError = err.message; throw err; })) : s.sources?.posthogKey || env.POSTHOG_API_KEY || '',
+      keySource: signedIn ? 'oauth' : s.sources?.posthogKey ? 'settings' : env.POSTHOG_API_KEY ? 'env' : '',
       projectId: s.posthog?.projectId || env.POSTHOG_PROJECT_ID || '',
       projectSource: s.posthog?.projectId ? 'settings' : env.POSTHOG_PROJECT_ID ? 'env' : '',
       baseUrl: normalizeBase(s.posthog?.baseUrl || env.POSTHOG_BASE_URL || DEFAULT_BASE),
@@ -193,7 +196,7 @@ export function createPostHog({
   }
 
   async function status() {
-    const cfg = await config();
+    const cfg = await config({ saved: true });
     return {
       baseUrl: cfg.baseUrl,
       baseSource: cfg.baseSource,
@@ -251,7 +254,8 @@ export function createPostHog({
   }
 
   async function save({ key, projectId, baseUrl } = {}) {
-    const cfg = await config();
+    // A new or emptied key doesn't need the old one to still work.
+    const cfg = await config({ saved: key !== undefined });
     const base = baseUrl === undefined ? cfg.baseUrl : await assertPublicBase(baseUrl, { hosted });
     const value = key === undefined ? cfg.token : String(key ?? '').trim();
     const project = projectId === undefined ? cfg.projectId : String(projectId ?? '').trim();
@@ -260,6 +264,7 @@ export function createPostHog({
     await store.update((s) => {
       s.sources = { ...(s.sources || {}) };
       if (key !== undefined) {
+        delete s.sources.posthogOAuth;
         if (value) s.sources.posthogKey = value;
         else delete s.sources.posthogKey;
       }

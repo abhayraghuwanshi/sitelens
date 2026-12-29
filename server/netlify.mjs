@@ -33,7 +33,7 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     const s = await store.get();
     return {
       token: s.sources?.netlifyToken || env.NETLIFY_TOKEN || '',
-      tokenSource: s.sources?.netlifyToken ? 'settings' : env.NETLIFY_TOKEN ? 'env' : '',
+      tokenSource: s.sources?.netlifyToken ? (s.netlify?.via === 'oauth' ? 'oauth' : 'settings') : env.NETLIFY_TOKEN ? 'env' : '',
       siteMap: s.netlify?.siteMap || {},
     };
   }
@@ -97,6 +97,7 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
       s.sources = { ...(s.sources || {}) };
       if (t) s.sources.netlifyToken = t;
       else delete s.sources.netlifyToken;
+      if (s.netlify) delete s.netlify.via;
     });
     cache.clear();
     lastError = '';

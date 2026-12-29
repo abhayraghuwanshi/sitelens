@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createConnect, githubAccessToken } from '../server/connect.mjs';
+import { clientDocument, createConnect, githubAccessToken, posthogAccessToken } from '../server/connect.mjs';
 import { createBing } from '../server/bing.mjs';
 import { createVercel } from '../server/vercel.mjs';
+import { createNetlify } from '../server/netlify.mjs';
 import { createStore } from '../server/store.mjs';
 
 const ENV = { GITHUB_APP_CLIENT_ID: 'Iv1.x', GITHUB_APP_CLIENT_SECRET: 'gsec', GITHUB_APP_SLUG: 'sitelens-studio', BING_CLIENT_ID: 'bid', BING_CLIENT_SECRET: 'bsec', VERCEL_CLIENT_ID: 'oac_x', VERCEL_CLIENT_SECRET: 'vsec', VERCEL_INTEGRATION_SLUG: 'sitelens' };
@@ -141,4 +142,54 @@ test('a GitHub token without expiry (expiry turned off on the app) is used as is
     s.sources = { githubOAuth: { accessToken: 'ghu_forever', refreshToken: '', expiresAt: 0 } };
   });
   assert.equal(await githubAccessToken({ store, env: ENV, fetchImpl: async () => { throw new Error('no network'); } }), 'ghu_forever');
+}));
+
+test('Connect PostHog needs nothing set up: the document says who asks, and the token picks the project', async () => withStore(async (store) => {
+  let clock = 1_000_000;
+  let refreshes = 0;
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    if (u === 'https://oauth.posthog.com/oauth/token/') {
+      const body = new URLSearchParams(String(init.body));
+      assert.equal(body.get('client_id'), 'https://x.test/oauth/client.json');
+      if (body.get('grant_type') === 'refresh_token') { refreshes += 1; assert.equal(body.get('refresh_token'), 'r1'); return Response.json({ access_token: 'pha_2', refresh_token: 'r2', expires_in: 3600 }); }
+      assert.ok(body.get('code_verifier').length >= 43);
+      return Response.json({ access_token: 'pha_1', refresh_token: 'r1', expires_in: 3600 });
+    }
+    if (u === 'https://us.posthog.com/oauth/introspect/') return Response.json({ active: false });
+    if (u === 'https://eu.posthog.com/oauth/introspect/') return Response.json({ active: true, scoped_teams: [77] });
+    throw new Error(`unexpected ${u}`);
+  };
+  const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl, now: () => clock });
+  assert.equal(connect.available('posthog'), true);
+  const doc = clientDocument('https://x.test');
+  const start = new URL(connect.startUrl('posthog')).searchParams;
+  assert.equal(start.get('client_id'), doc.client_id);
+  assert.ok(doc.redirect_uris.includes(start.get('redirect_uri')));
+  assert.equal(start.get('code_challenge_method'), 'S256');
+  await connect.finish('posthog', new URLSearchParams({ code: 'c', state: start.get('state') }));
+  const saved = await store.get();
+  assert.deepEqual([saved.posthog.projectId, saved.posthog.baseUrl], ['77', 'https://eu.posthog.com']);
+
+  const token = () => posthogAccessToken({ store, fetchImpl, now: () => clock });
+  assert.equal(await token(), 'pha_1');
+  clock += 3_600_000;
+  assert.deepEqual(await Promise.all([token(), token()]), ['pha_2', 'pha_2']);
+  assert.equal(refreshes, 1, 'asked at once, it is refreshed once');
+}));
+
+test('Connect Netlify shows once it is registered, and its token works like a pasted one', async () => withStore(async (store) => {
+  assert.equal(createConnect({ store, env: {}, baseUrl: 'https://x.test' }).available('netlify'), false);
+  const env = { NETLIFY_CLIENT_ID: 'nid', NETLIFY_CLIENT_SECRET: 'nsec' };
+  const fetchImpl = async (url, init = {}) => {
+    const u = String(url);
+    if (u === 'https://api.netlify.com/oauth/token') return Response.json({ access_token: 'nt' });
+    if (u.startsWith('https://api.netlify.com/api/v1/user')) { assert.equal(init.headers.Authorization, 'Bearer nt'); return Response.json({ email: 'me@example.com' }); }
+    return Response.json([]);
+  };
+  const connect = createConnect({ store, env, baseUrl: 'https://x.test', fetchImpl });
+  const start = new URL(connect.startUrl('netlify')).searchParams;
+  await connect.finish('netlify', new URLSearchParams({ code: 'c', state: start.get('state') }));
+  assert.equal((await store.get()).sources.netlifyToken, 'nt');
+  assert.equal((await createNetlify({ store, env, fetchImpl }).status()).tokenSource, 'oauth');
 }));

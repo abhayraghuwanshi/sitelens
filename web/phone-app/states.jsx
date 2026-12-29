@@ -12,7 +12,7 @@ export function Blocked({ why }) {
   const [title, text] = {
     access: ['Sign in to see your installs', `Google only shares these with the account that publishes your extension. Open ${DESK} on your computer, go to Stores, and choose Sign in with Google. Installs show up here after that.`],
     off: ['Turn on install counts', 'In the Chrome Web Store Developer Dashboard, open your extension, then Store listing, and turn on Google Analytics. Installs are counted from that day.'],
-    appkey: ['Add a key to see downloads', `Apple shares these only with a key from App Store Connect. Open ${DESK} on your computer, go to Connections, and choose App Store Connect.`],
+    appkey: ['Add a key to see downloads', `Apple shares these only with a key from App Store Connect. ${CAN_SET ? 'Open Settings here' : `Open ${DESK} on your computer`}, go to Connections, and choose App Store Connect.`],
     unlinked: ['No app or extension linked to this site', CAN_SET ? 'Open Settings here, pick this app, and add its store page.' : `Open ${DESK} on your computer, go to this site’s settings, and tick it under Distribution.`],
   }[why];
   return <section class="sheet blocked"><h2>{title}</h2><p>{text}</p></section>;

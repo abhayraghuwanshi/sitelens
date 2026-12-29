@@ -30,7 +30,7 @@ test('the link becomes a cookie, and the key leaves the address', () => {
 test('a phone reaches the phone app and nothing else', () => {
   for (const url of ['/phone', '/assets/phone-Ab_1.js', '/phone-look.js', '/api/phone', '/api/phone/sites', '/api/phone/home?site=all', '/api/phone/news?site=all', '/api/phone/link?site=a&name=x', '/api/phone/number?metric=visits', '/api/phone/trend?metric=visits', '/api/phone/why?date=x', '/api/phone/lens?by=page', '/api/phone/row?by=page']) assert.equal(knock(url, { cookie }).passed?.headers.host, '127.0.0.1:4318', url);
   assert.ok(knock('/api/timeline', { cookie, method: 'POST' }).passed);
-  for (const url of ['/', '/api/phone/setup', '/api/phone/find?q=a', '/api/phone/analytics', '/api/state', '/api/settings', '/auth/google', '/assets/../api/state', '/assets/%2e%2e/index.html']) assert.equal(knock(url, { cookie }).status, 404, url);
+  for (const url of ['/', '/api/phone/setup', '/api/phone/find?q=a', '/api/phone/analytics', '/api/phone/repos', '/api/phone/connections', '/api/phone/connections/vercel', '/api/phone/accounts', '/api/state', '/api/settings', '/auth/google', '/assets/../api/state', '/assets/%2e%2e/index.html']) assert.equal(knock(url, { cookie }).status, 404, url);
   assert.equal(knock('/api/phone', { cookie, method: 'POST' }).status, 404);
 });
 

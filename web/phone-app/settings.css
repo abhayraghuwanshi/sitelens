@@ -45,3 +45,13 @@
 .set-file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .set-file.busy { color: var(--soft); }
 @media (prefers-reduced-motion: reduce) { .settings { animation: none; } }
+
+/* A service's logo in its own colours; one that is only black follows the text. */
+.set-mark { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--fill); color: var(--ink); }
+.set-mark > svg { width: 22px; height: 22px; }
+.set-mark.lg { width: 56px; height: 56px; border-radius: 14px; background: var(--chip); }
+.set-mark.lg > svg { width: 30px; height: 30px; }
+.set-steps { margin: 6px 0 14px; padding-left: 20px; list-style: decimal; font-size: 15px; line-height: 21px; color: var(--soft); }
+.settings .set-steps li { display: list-item; padding: 0 0 0 2px; border: 0; min-height: 0; margin-top: 6px; overflow-wrap: anywhere; }
+.set-on { background: var(--fill); }
+.settings code { font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }

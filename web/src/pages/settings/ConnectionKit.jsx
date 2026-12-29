@@ -95,6 +95,19 @@ export function Facts({ items }) {
   );
 }
 
+// Signing in to a service in place of pasting its key.
+export function SignInRow({ to, name, on, title, sub, onDisconnect }) {
+  return (
+    <div class="cx-key-saved">
+      <div class="cx-key-text"><b>{title}</b><span class="small muted">{sub}</span></div>
+      <div class="row gap-6">
+        <a class={`btn ${on ? 'ghost' : 'primary'}`} href={`/auth/${to}`}>{on ? 'Connect again' : `Connect ${name}`}</a>
+        {on && <button class="btn ghost danger" type="button" onClick={onDisconnect}>Disconnect</button>}
+      </div>
+    </div>
+  );
+}
+
 // A key or token. `source` says where the saved one comes from: 'settings'
 // (saved here), 'env' (.env, can't be removed here), 'oauth', or '' (none).
 // onSave(value) resolves to a message (or throws); onRemove() likewise.

@@ -2,7 +2,7 @@ import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
-import { ConnectionHero, Section, Gets, Facts, SecretField, SeveralPicked } from './ConnectionKit.jsx';
+import { ConnectionHero, Section, Gets, Facts, SecretField, SeveralPicked, SignInRow } from './ConnectionKit.jsx';
 
 // Netlify: a personal access token, then each site it hosts. Production deploys
 // — including the failed ones — show on the matched site's Timeline.
@@ -10,6 +10,8 @@ const TOKENS_URL = 'https://app.netlify.com/user/applications#personal-access-to
 
 export function NetlifySettings() {
   const status = useAsync(() => api.get('/netlify/status'), []);
+  const connect = useAsync(() => api.get('/connect').catch(() => ({})), []);
+  const signedIn = status.data?.tokenSource === 'oauth';
   const s = status.data || {};
   const connected = Boolean(s.tokenSource);
 
@@ -28,7 +30,7 @@ export function NetlifySettings() {
         status={status.data ? {
           on: connected,
           warn: Boolean(s.lastError),
-          text: s.lastError || (connected ? `Token from ${s.tokenSource === 'env' ? '.env' : 'Settings'}${s.login ? ` · ${s.login}` : ''}` : 'No token yet'),
+          text: s.lastError || (connected ? `${signedIn ? 'Signed in' : `Token from ${s.tokenSource === 'env' ? '.env' : 'Settings'}`}${s.login ? ` · ${s.login}` : ''}` : 'No token yet'),
         } : null}
         link={{ label: 'Netlify tokens', href: TOKENS_URL }}
       />
@@ -42,8 +44,15 @@ export function NetlifySettings() {
       </Section>
 
 
-      <Section title="Personal access token">
-        <SecretField label="Netlify token" placeholder="Paste your personal access token" source={s.tokenSource || ''} envName="NETLIFY_TOKEN" onSave={saveToken} onRemove={() => saveToken('')} />
+      {(connect.data?.netlify || signedIn) && (
+        <Section title="Account">
+          <SignInRow to="netlify" name="Netlify" on={signedIn} onDisconnect={() => saveToken('')}
+            title={signedIn ? `Connected${s.login ? ` as ${s.login}` : ''}` : 'Sign in with Netlify'} sub={signedIn ? 'No token needed.' : 'The quickest way: no token to copy.'} />
+        </Section>
+      )}
+
+      <Section title={signedIn ? 'Or use a token instead' : 'Personal access token'}>
+        <SecretField label="Netlify token" placeholder="Paste your personal access token" source={signedIn ? '' : s.tokenSource || ''} envName="NETLIFY_TOKEN" onSave={saveToken} onRemove={() => saveToken('')} />
         {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
       </Section>
 

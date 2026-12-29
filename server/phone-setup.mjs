@@ -1,12 +1,15 @@
-// The phone app's Settings: find your app, add it, connect Google Analytics. Quick to start with;
-// BigQuery, hosting, repos and the rest are set up on the web.
+// The phone app's Settings: find your app, add it, connect Google Analytics and GitHub. Quick to
+// start with; every other service is in phone-connect.mjs, and BigQuery is set up on the web.
 //
-//   GET  /api/phone/setup            your apps, and how Google is connected
+//   GET  /api/phone/setup            your apps, and how Google and GitHub are connected
 //   GET  /api/phone/find?q=          apps by name or link, or a website (store-search.mjs)
 //   GET  /api/phone/analytics        your Google Analytics properties; ?property= the websites in one
-//   POST /api/phone/add              { app: { link } } or { site: { host, property } }, with { name, to }:
+//   POST /api/phone/add              { app: { link } }, { site: { host, property } } or { repo }, with { name, to }:
 //                                    `to` is the app it's a part of, by its key
 //   POST /api/phone/analytics        { site, property, host }: connects a site that's already here
+//   GET  /api/phone/repos            your GitHub repos, and which apps each is a part of
+//   POST /api/phone/repos            { key, repo, on }: a repo is part of an app, or not
+//   POST /api/phone/repos/look       asks GitHub again
 //   POST /api/phone/remove           { key }
 
 import { baseDomain } from '../shared/sitelens/site.js';
@@ -31,10 +34,10 @@ export function appsOf({ sites, products, extensions }) {
   return [
     ...sites.filter((s) => !s.demo).map((s) => {
       const p = products.find((x) => x.siteId === s.id);
-      return { key: `site:${s.id}`, name: p?.label || s.label || s.host, site: s.id, host: s.host, property: s.propertyId || '', search: Boolean(s.searchSite), stores: stores(p?.extensionIds || []), repos: p?.repos?.length || 0 };
+      return { key: `site:${s.id}`, name: p?.label || s.label || s.host, site: s.id, host: s.host, property: s.propertyId || '', search: Boolean(s.searchSite), stores: stores(p?.extensionIds || []), repos: p?.repos || [] };
     }),
-    ...products.filter((p) => !real.has(p.siteId)).map((p) => ({ key: `product:${p.id}`, name: p.label, site: '', host: p.domains?.[0]?.name || '', property: '', search: false, stores: stores(p.extensionIds || []), repos: p.repos?.length || 0 })),
-    ...extensions.filter((e) => !used.has(e.id)).map((e) => ({ key: `store:${e.id}`, name: nameOf(e), site: '', host: '', property: '', search: false, stores: stores([e.id]), repos: 0 })),
+    ...products.filter((p) => !real.has(p.siteId)).map((p) => ({ key: `product:${p.id}`, name: p.label, site: '', host: p.domains?.[0]?.name || '', property: '', search: false, stores: stores(p.extensionIds || []), repos: p.repos || [] })),
+    ...extensions.filter((e) => !used.has(e.id)).map((e) => ({ key: `store:${e.id}`, name: nameOf(e), site: '', host: '', property: '', search: false, stores: stores([e.id]), repos: [] })),
   ];
 }
 
@@ -53,26 +56,42 @@ export function searchFor(host, list) {
   return urls.find((u) => u === `sc-domain:${bare(host)}`) || urls.find((u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') === bare(host)) || '';
 }
 
+const letters = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+// The repos a search means: the one a link names, else those with the words in their name.
+export const repoIn = (text) => /(?:^|\/\/|www\.)github\.com\/([\w.-]+\/[\w.-]+)/i.exec(String(text || '').trim())?.[1].replace(/\.git$/, '') || '';
+export function reposFor(q, repos) {
+  const named = repoIn(q);
+  if (named) return repos.filter((r) => r.name.toLowerCase() === named.toLowerCase());
+  const word = letters(q);
+  return word.length < 3 ? [] : repos.filter((r) => letters(r.name.split('/')[1]).includes(word)).slice(0, 4);
+}
+
+const NO_GITHUB = { source: async () => '', available: () => false, choose: () => '', status: () => ({}), repos: () => [], sync: async () => {} };
 const tidy = ({ name, to }) => ({ name: String(name || ''), to: String(to || '') });
 
-export function createPhoneSetup({ store, auth, products, extensions, find, cache, saved = () => {}, removed = () => {}, google = { listAccountSummaries, listDataStreams, runReport, listSearchSites } }) {
+export function createPhoneSetup({ store, auth, products, extensions, find, cache, saved = () => {}, removed = () => {}, github = NO_GITHUB, google = { listAccountSummaries, listDataStreams, runReport, listSearchSites } }) {
   const read = async () => ({ sites: await store.sites(), products: await products.list(), extensions: await extensions.list() });
 
   async function setup() {
-    const [all, g] = await Promise.all([read(), auth.status()]);
+    const [all, g, hub] = await Promise.all([read(), auth.status(), github.source()]);
+    const { login = '', again = false } = github.status();
     return {
       apps: appsOf(all),
       google: { connected: Boolean(g.connected && !g.expired && !g.broken), again: Boolean(g.expired || g.broken), mode: g.mode || '', email: g.email || '', signIn: Boolean(g.oauthAvailable) },
+      github: { connected: Boolean(hub && !again), again: Boolean(hub && again), login, signIn: github.available() },
     };
   }
 
   // Each app found, and whether it's already here.
   async function search(q, country) {
-    const [got, { sites, extensions: have }] = await Promise.all([find(q, { country }), read()]);
+    const link = repoIn(q);
+    const [got, { sites, extensions: have, products: list }, hub] = await Promise.all([link ? { apps: [], missed: [], host: '' } : find(q, { country }), read(), github.source()]);
     const ids = new Set(have.map((e) => e.id));
     return {
       apps: got.apps.map((a) => ({ ...a, store: STORES[a.store].label, have: ids.has(a.id) })),
       missed: got.missed,
+      repos: hub ? reposFor(q, github.repos()).map((r) => ({ ...r, have: list.some((p) => p.repos?.includes(r.name)) })) : [],
+      link, // a GitHub link that isn't one of your repos finds nothing
       site: got.host ? { host: got.host, have: sites.some((s) => !s.demo && bare(s.host) === bare(got.host)) } : null,
     };
   }
@@ -104,13 +123,13 @@ export function createPhoneSetup({ store, auth, products, extensions, find, cach
     const { sites, products: list, extensions: have } = await read();
     const [kind, id] = [to.slice(0, to.indexOf(':')), to.slice(to.indexOf(':') + 1)];
     const p = kind === 'site' ? list.find((x) => x.siteId === id) : kind === 'product' ? list.find((x) => x.id === id) : null;
-    if (p) return products.save({ ...p, previousId: p.id, ...part, extensionIds: [...new Set([...(p.extensionIds || []), ...(part.extensionIds || [])])] });
+    if (p) return products.save({ ...p, previousId: p.id, ...part, extensionIds: [...new Set([...(p.extensionIds || []), ...(part.extensionIds || [])])], repos: [...new Set([...(p.repos || []), ...(part.repos || [])])] });
     const site = kind === 'site' && sites.find((s) => s.id === id);
     if (site) return products.save({ label: site.label || site.host, siteId: site.id, ...part });
     const listing = kind === 'store' && have.find((e) => e.id === id);
     if (listing) return products.save({ label: nameOf(listing), id: slugify(nameOf(listing)) || id, ...part, extensionIds: [...new Set([id, ...(part.extensionIds || [])])] });
     if (to) throw new ValidationError('That app was removed.');
-    return products.save({ label, id: slugify(label) || part.siteId || part.extensionIds[0], ...part });
+    return products.save({ label, id: slugify(label) || part.siteId || part.extensionIds?.[0] || slugify(part.repos[0]), ...part });
   }
 
   async function addSite({ host: typed, property = '' }, { name = '', to = '' }) {
@@ -132,6 +151,36 @@ export function createPhoneSetup({ store, auth, products, extensions, find, cach
     const label = String(name || added.title || '').trim().slice(0, 80) || added.id;
     if (to || !await mine()) await put(to, label, { extensionIds: [added.id] });
     return { key: (await mine())?.key || '' };
+  }
+
+  const myRepo = async (name) => {
+    if (!await github.source() || !github.repos().some((r) => r.name === name)) throw new ValidationError('Kauzl can’t see that repo yet. Choose it on GitHub first.');
+    return name;
+  };
+  // A project with no website or store page is an app too.
+  async function addRepo(repo, { name = '', to = '' }) {
+    await myRepo(repo);
+    const label = String(name).trim().slice(0, 80) || repo.split('/')[1];
+    return keyOf(await put(to, label, { repos: [repo] }));
+  }
+  const keyOf = (p) => { if (p.siteId) saved(p.siteId); return { key: p.siteId ? `site:${p.siteId}` : `product:${p.id}` }; };
+
+  async function repos() {
+    const [source, list] = await Promise.all([github.source(), products.list()]);
+    const { running = false, lastError = '' } = github.status();
+    if (!source) return { syncing: false, error: '', choose: '', repos: [] };
+    const all = github.repos();
+    return { syncing: running, error: all.length ? '' : lastError, choose: source === 'oauth' ? github.choose() : '', repos: all.map((r) => ({ ...r, used: list.filter((p) => p.repos?.includes(r.name)).map((p) => p.label) })) };
+  }
+
+  async function setRepo({ key = '', repo = '', on } = {}) {
+    if (!appsOf(await read()).some((a) => a.key === key)) throw new ValidationError('That app was removed.');
+    if (on) return keyOf(await put(String(key), '', { repos: [await myRepo(repo)] }));
+    const p = (await products.list()).find((x) => key === `site:${x.siteId}` || key === `product:${x.id}`);
+    if (!p?.repos?.includes(repo)) return { key };
+    const rest = p.repos.filter((r) => r !== repo);
+    if (!p.siteId && !rest.length && !p.extensionIds?.length && !p.domains?.length) throw new ValidationError('This repo is all the app has. Remove the app instead.');
+    return keyOf(await products.save({ ...p, previousId: p.id, repos: rest }));
   }
 
   async function connect({ site: id, property, host: typed }) {
@@ -159,7 +208,10 @@ export function createPhoneSetup({ store, auth, products, extensions, find, cach
     return { ok: true };
   }
 
-  return { setup, search, analytics, connect, remove, add: (body = {}) => (body.site ? addSite(body.site, tidy(body)) : addApp({ link: String(body.app?.link || '') }, tidy(body))) };
+  // Not waited for: a long list takes GitHub a minute, and the page asks again while it runs.
+  const look = async () => { if (await github.source()) github.sync().catch(() => {}); return repos(); };
+
+  return { setup, search, analytics, connect, remove, repos, setRepo, look, add: (body = {}) => (body.site ? addSite(body.site, tidy(body)) : body.repo ? addRepo(String(body.repo), tidy(body)) : addApp({ link: String(body.app?.link || '') }, tidy(body))) };
 }
 
 export function phoneSetupRoutes({ phoneSetup }) {
@@ -169,6 +221,9 @@ export function phoneSetupRoutes({ phoneSetup }) {
     ['GET', /^\/api\/phone\/analytics$/, async ({ query }) => phoneSetup.analytics(query.get('property') || '', query.has('fresh'))],
     ['POST', /^\/api\/phone\/add$/, async ({ body }) => phoneSetup.add(body || {})],
     ['POST', /^\/api\/phone\/analytics$/, async ({ body }) => phoneSetup.connect(body || {})],
+    ['GET', /^\/api\/phone\/repos$/, async () => phoneSetup.repos()],
+    ['POST', /^\/api\/phone\/repos$/, async ({ body }) => phoneSetup.setRepo(body || {})],
+    ['POST', /^\/api\/phone\/repos\/look$/, async () => phoneSetup.look()],
     ['POST', /^\/api\/phone\/remove$/, async ({ body }) => phoneSetup.remove(String(body?.key || ''))],
   ];
 }

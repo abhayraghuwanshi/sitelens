@@ -129,7 +129,7 @@ export function recomputeDeltas(db) {
 
 export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = console }) {
   let running = null;
-  const state = { lastRun: 0, lastError: '', repos: 0, rateRemaining: null, login: '', scopes: '' };
+  const state = { lastRun: 0, lastError: '', again: false, repos: 0, rateRemaining: null, login: '', scopes: '' };
 
   async function gh(path, token, { optional = false } = {}) {
     const res = await fetchImpl(`${API}${path}`, {
@@ -348,6 +348,7 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
       recomputeDeltas(db);
       state.repos = repos.length;
       state.lastRun = Date.now();
+      state.again = false;
       state.lastError = failures.length ? `${failures.length} repos failed, e.g. ${failures[0]}` : '';
       const meta = db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
       meta.run('last_sync', new Date().toISOString());
@@ -382,6 +383,7 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
     status: () => ({ ...state, running: Boolean(running) }),
     // A new token: the last error was about the old one (or none at all).
     reset() {
+      state.again = false;
       state.lastError = '';
     },
     hasDb: () => existsSync(dbPath),
@@ -390,6 +392,7 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
       running ||= syncAll()
         .catch((err) => {
           state.lastError = err.message;
+          state.again = err.kind === 'auth' || err.kind === 'needs-github'; // only connecting again helps
           throw err;
         })
         .finally(() => {

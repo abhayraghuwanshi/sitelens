@@ -5,6 +5,7 @@ import { forget, useData } from './data.js';
 import { Glyph, ICON } from './looks.jsx';
 import { Page, Row, Wait } from './SettingsParts.jsx';
 import { visits } from './setup.js';
+import { useReturn } from './SignIn.jsx';
 import { HOSTED } from './states.jsx';
 
 const LIST = '/phone/analytics';
@@ -13,11 +14,7 @@ const bare = (host) => host.replace(/^www\./, '');
 // `here.site`: connecting a site that's already here, else picking one to add.
 export function Google({ setup, reload, go, back, here }) {
   // Google's sign-in is in the browser: what it changed shows when you come back.
-  useEffect(() => {
-    const seen = () => { if (document.visibilityState === 'visible') reload(); };
-    document.addEventListener('visibilitychange', seen);
-    return () => document.removeEventListener('visibilitychange', seen);
-  }, []);
+  useReturn(reload);
   const google = setup.data?.google;
   return (
     <Page title="Google Analytics" back={back}>

@@ -14,7 +14,7 @@ import { createBigQuery, BigQueryError } from './bigquery.mjs';
 import { createEngines, EngineError } from './engines.mjs';
 import { listAccountSummaries, listDataStreams, GaApiError } from '../shared/sitelens/ga4.js';
 import { listSearchSites } from '../shared/sitelens/gsc.js';
-import { githubOverview, githubRepo, githubStatus, HISTORY_RANGES, historyRange, SourceError } from './github.mjs';
+import { githubOverview, githubRepo, githubRepoList, githubStatus, HISTORY_RANGES, historyRange, SourceError } from './github.mjs';
 import { createExtensionTracker, extensionView, STORES } from './cws.mjs';
 import { listingAnalytics, listingInstallDays, findListingProperty, listProperties } from './cws-ga.mjs';
 import { createAppStore, appStoreRoutes } from './app-store.mjs';
@@ -74,13 +74,14 @@ import { createPhoneTrend, phoneTrendRoutes } from './phone-trend.mjs';
 import { createPhoneNews, phoneNewsRoutes } from './phone-news.mjs';
 import { createPhoneHome, phoneHomeRoutes } from './phone-home.mjs';
 import { createUptime } from './phone-home-uptime.mjs';
+import { createPhoneConnect, phoneConnectRoutes } from './phone-connect.mjs';
 import { createPhoneSetup, phoneSetupRoutes } from './phone-setup.mjs';
 import { createStoreSearch } from './store-search.mjs';
 import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.mjs';
 import { createAnalyst, analystRoutes } from './claude-analyst.mjs';
 import { createCustomMetrics, customMetricRoutes } from './custom-metrics.mjs';
 import { createDatabases, databaseRoutes } from './databases.mjs';
-import { createConnect, githubAccessToken } from './connect.mjs';
+import { CAN_LINK, createConnect, githubAccessToken } from './connect.mjs';
 import { createSiteConfig, siteConfigRoutes, searchGroups } from './site-config.mjs';
 
 // How old a stored Google answer may be and still show while a fresh one loads.
@@ -97,6 +98,8 @@ const MIME = {
   '.json': 'application/json',
   '.woff2': 'font/woff2',
 };
+
+const LINKING = new RegExp(`^/auth/(${CAN_LINK.join('|')})(/callback)?$`);
 
 export function createApp({ store = createStore(), port = 4318, env = process.env, fetchImpl = fetch } = {}) {
   const auth = createAuth({ store, port, env, fetchImpl });
@@ -243,6 +246,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const databases = createDatabases({ store, metrics: customMetrics, env, fetchImpl, hosted });
   const automaticJobs = createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly, plausible, netlify });
   const timelineJobs = createTimelineJobs({ store, github, metrics: customMetrics, automaticJobs, fetchImpl });
+  // Where to add or remove repos on GitHub.
+  const githubReposUrl = () => (connect.available('github') ? `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new` : '');
   const connect = createConnect({ store, env, fetchImpl, baseUrl: env.STUDIO_HOST ? `https://${env.STUDIO_HOST}` : `http://127.0.0.1:${port}` });
   const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
@@ -267,7 +272,16 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     store, auth, products, extensions, cache: sourceCache, find: createStoreSearch({ cache: sourceCache, fetchImpl }),
     saved: (id) => engines.clearSite(id),
     removed: (id) => { engines.clearSite(id); history.forget(id); },
+    github: {
+      source: async () => githubSource((await store.get()).sources),
+      available: () => connect.available('github'),
+      choose: githubReposUrl,
+      status: () => { const s = github.status(); return { ...s, login: s.login || (github.hasDb() ? githubStatus(github.dbPath).login : '') }; },
+      repos: () => (github.hasDb() ? githubRepoList(github.dbPath) : []),
+      sync: () => github.sync(),
+    },
   });
+  const phoneConnect = createPhoneConnect({ store, connect, env, metrics: customMetrics, vercel, netlify, fly, plausible, posthog, bing, appStore, posts });
   const phoneLens = createPhoneLens({ calendar, store, auth, links });
   const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
   const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
@@ -352,6 +366,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...phoneNewsRoutes({ phoneNews }),
     ...phoneHomeRoutes({ phoneHome }),
     ...phoneSetupRoutes({ phoneSetup }),
+    ...phoneConnectRoutes({ phoneConnect }),
     ...storyRoutes({ story, siteOr404 }),
     ...todoRoutes({ todos }),
     ...nextStepRoutes({ story, engines, outcomes, posts, store, siteOr404 }),
@@ -618,8 +633,10 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       bing: connect.available('bing'),
       vercel: connect.available('vercel'),
       github: connect.available('github'),
+      posthog: connect.available('posthog'),
+      netlify: connect.available('netlify'),
       // Where to add or remove repos once GitHub is connected.
-      githubRepos: connect.available('github') ? `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new` : '',
+      githubRepos: githubReposUrl(),
     })],
     ['GET', /^\/api\/google\/bq-export$/, async ({ query }) => {
       const property = String(query.get('property') || '');
@@ -848,7 +865,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }
 
     // "Connect Bing" / "Connect Vercel": out to the provider and back.
-    const linking = url.pathname.match(/^\/auth\/(bing|vercel|github)(\/callback)?$/);
+    const linking = url.pathname.match(LINKING);
     if (linking) {
       const [, name, callback] = linking;
       try {
@@ -858,7 +875,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         if (name === 'github') {
           github.reset();
           github.sync().catch(() => {});
-        } else (name === 'bing' ? bing : vercel).reset();
+        } else ({ bing, vercel, posthog, netlify })[name].reset();
         res.writeHead(302, { Location: `${appUrl}#/settings?i=${name}` }).end();
       } catch (err) {
         console.error(`[connect ${name}]`, err.message);

@@ -129,7 +129,7 @@ export function Did({ data, title, fig, open }) {
   return (
     <section class={title ? 't-did' : ''}>
       {title && <h2><i class="t-o" aria-hidden="true" />What you did lately</h2>}
-      {!did.length ? <p class="t-say">Nothing in these days. Add one from the owl on Home, or connect GitHub on your computer to see releases here.</p> : <p class="t-note">{fig} that day and the next, compared with usual</p>}
+      {!did.length ? <p class="t-say">Nothing in these days. Add one from the owl on Home, or connect GitHub in Settings to see releases here.</p> : <p class="t-note">{fig} that day and the next, compared with usual</p>}
       <ul>{(all ? did : did.slice(0, LESS)).map((e) => <Row key={e.id} name={e.title} sub={dayName(e.date)} v={e.effect} go={() => open(e)} />)}</ul>
       {!all && did.length > LESS && <button type="button" class="t-more" onClick={() => setAll(true)}>Show {did.length - LESS} more<Glyph d={ICON.go} size={18} width={2} /></button>}
     </section>

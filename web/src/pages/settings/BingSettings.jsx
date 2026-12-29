@@ -1,6 +1,6 @@
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Gets, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, SecretField, SignInRow } from './ConnectionKit.jsx';
 
 export function BingSettings() {
   const status = useAsync(() => api.get('/bing/status'), []);
@@ -32,16 +32,9 @@ export function BingSettings() {
 
       <Section title={canConnect ? 'Account' : 'API key'}>
         {canConnect && (
-          <div class="cx-key-saved">
-            <div class="cx-key-text">
-              <b>{s.source === 'oauth' ? 'Connected to Bing' : 'Sign in with Microsoft'}</b>
-              <span class="small muted">{s.source === 'oauth' ? `${s.sites.length} site${s.sites.length === 1 ? '' : 's'} in your Bing account` : 'The quickest way: no key to copy.'}</span>
-            </div>
-            <div class="row gap-6">
-              <a class={`btn${s.source === 'oauth' ? ' ghost' : ' primary'}`} href="/auth/bing">{s.source === 'oauth' ? 'Connect again' : 'Connect Bing'}</a>
-              {s.source === 'oauth' && <button class="btn ghost danger" type="button" onClick={() => saveKey('')}>Disconnect</button>}
-            </div>
-          </div>
+          <SignInRow to="bing" name="Bing" on={s.source === 'oauth'} onDisconnect={() => saveKey('')}
+            title={s.source === 'oauth' ? 'Connected to Bing' : 'Sign in with Microsoft'}
+            sub={s.source === 'oauth' ? `${s.sites.length} site${s.sites.length === 1 ? '' : 's'} in your Bing account` : 'The quickest way: no key to copy.'} />
         )}
         {(!canConnect || s.source === 'settings' || s.source === 'env') && (
           <SecretField label="Bing Webmaster API key" placeholder="Paste the key from API access" source={s.source === 'oauth' ? '' : s.source || ''} envName="BING_WEBMASTER_KEY"

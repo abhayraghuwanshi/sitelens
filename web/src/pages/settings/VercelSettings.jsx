@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { Section, Gets, Facts, SecretField, SignInRow } from './ConnectionKit.jsx';
 
 export function VercelSettings() {
   const status = useAsync(() => api.get('/vercel/status'), []);
@@ -44,16 +44,9 @@ export function VercelSettings() {
 
       <Section title={canConnect ? 'Account' : 'Access token'}>
         {canConnect && (
-          <div class="cx-key-saved">
-            <div class="cx-key-text">
-              <b>{s.tokenSource === 'oauth' ? `Connected${s.login ? ` as ${s.login}` : ''}` : 'Sign in with Vercel'}</b>
-              <span class="small muted">{s.tokenSource === 'oauth' ? 'Refreshes on its own.' : 'The quickest way: no token to copy.'}</span>
-            </div>
-            <div class="row gap-6">
-              <a class={`btn${s.tokenSource === 'oauth' ? ' ghost' : ' primary'}`} href="/auth/vercel">{s.tokenSource === 'oauth' ? 'Connect again' : 'Connect Vercel'}</a>
-              {s.tokenSource === 'oauth' && <button class="btn ghost danger" type="button" onClick={remove}>Disconnect</button>}
-            </div>
-          </div>
+          <SignInRow to="vercel" name="Vercel" on={s.tokenSource === 'oauth'} onDisconnect={remove}
+            title={s.tokenSource === 'oauth' ? `Connected${s.login ? ` as ${s.login}` : ''}` : 'Sign in with Vercel'}
+            sub={s.tokenSource === 'oauth' ? 'Refreshes on its own.' : 'The quickest way: no token to copy.'} />
         )}
         {(!canConnect || s.tokenSource === 'settings' || s.tokenSource === 'env') && (
           <SecretField label="Vercel access token" placeholder="Paste the token" source={s.tokenSource === 'oauth' ? '' : s.tokenSource || ''} envName="VERCEL_TOKEN"
