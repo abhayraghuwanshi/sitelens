@@ -35,7 +35,7 @@ function fly(splash) {
   const to = home?.getBoundingClientRect();
   splash.classList.add('leaving');
   html.classList.add('opening');
-  setTimeout(() => html.classList.remove('opening'), 1100);
+  setTimeout(() => html.classList.remove('opening'), 1450);
   const end = to
     ? `translate(${to.left + to.width / 2 - from.left - from.width / 2}px, ${to.top + to.height / 2 - from.top - from.height / 2}px) scale(${to.width / from.width})`
     : 'scale(.7)';

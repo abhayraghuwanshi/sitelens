@@ -6,7 +6,7 @@ import { LAYERS, layout } from '../web/phone-app/crowd.js';
 const WIDTHS = [260, 320, 362, 400];
 const people = (n, more = {}) => ({ kind: 'people', n, fresh: 0, pose: '', each: 1, ...more });
 const one = (name, more = {}) => ({ kind: 'thing', thing: name, n: 1, fill: 0.5, dark: false, ...more });
-const BODY = 8; // paths in one person, so also in their shadow
+const BODY = { large: 8, small: 6 }; // paths in one person's shadow; a bun or long hair is one more
 const subpaths = (d) => d.match(/M[^M]*/g) || [];
 const count = (d) => subpaths(d).length;
 
@@ -64,8 +64,9 @@ test('exactly as many people as counted, and exactly the new ones in yellow', ()
     for (const fresh of [0, 1, Math.floor(n / 2), n]) {
       for (const width of WIDTHS) {
         const { layers } = layout(people(n, { fresh }), width);
-        assert.equal(count(layers.shadow), n * BODY);
-        assert.equal(count(layers.head), n);
+        const least = n * BODY[n > 12 ? 'small' : 'large'];
+        assert.ok(count(layers.shadow) >= least && count(layers.shadow) <= least + n);
+        assert.equal(count(layers.head), n > 12 ? n : n * 3, 'a face, and two hands when they are large enough to see');
         assert.deepEqual([count(layers.fresh), count(layers.coat)], [Math.min(fresh, n) * 3, (n - Math.min(fresh, n)) * 3]);
       }
     }
@@ -76,6 +77,15 @@ test('the same numbers always give the same picture', () => {
   for (const art of [people(8, { fresh: 6 }), people(60), one('coin', { n: 14 })]) assert.deepEqual(layout(art, 362), layout({ ...art }, 362));
   const shadows = (fresh) => layout(people(8, { fresh }), 362).layers.shadow;
   assert.equal(shadows(0), shadows(6), 'a new coat moves nobody');
+});
+
+test('one at a time, they are the same drawing, and a crowd comes in as one', () => {
+  for (const art of [people(1, { fresh: 1 }), people(6, { fresh: 2, pose: 'star' }), people(12), one('house')]) {
+    const { layers, each, n } = layout(art, 362);
+    assert.equal(each.length, n);
+    for (const k of LAYERS) assert.equal(each.map((e) => e.layers[k]).join(''), layers[k]);
+  }
+  assert.deepEqual(layout(people(13), 362).each, []);
 });
 
 test('nobody is cut off, at any width', () => {
@@ -122,7 +132,7 @@ test('one alone is as wide as it is drawn; more than one fills the width', () =>
   for (const art of [people(1), people(1, { pose: 'up' }), one('house')]) {
     const drawn = layout(art, 362);
     assert.equal(drawn.one, true);
-    assert.ok(drawn.width < 140 && drawn.height <= 125);
+    assert.ok(drawn.width < 160 && drawn.height <= 125, `${drawn.width}`);
     assert.deepEqual(layout(art, 400), drawn);
   }
   assert.equal(layout(people(2), 362).one, false);
@@ -133,7 +143,7 @@ test('what can’t be drawn honestly is not drawn', () => {
   for (const art of [null, undefined, {}, { kind: 'robot', n: 3 }, people(0), people(-4), people(NaN), people('many'), people(5000), people(Infinity), one('spaceship'), one('constructor')]) assert.equal(layout(art, 362), null);
   for (const width of [0, -10, NaN, undefined]) assert.equal(layout(people(3), width), null);
   const odd = layout(people('8', { fresh: 99, pose: 'dance' }), 362);
-  assert.deepEqual([count(odd.layers.head), count(odd.layers.fresh), odd.layers.coat], [8, 24, '']);
-  assert.equal(count(layout(people(3, { fresh: -2 }), 362).layers.head), 3);
+  assert.deepEqual([count(odd.layers.head), count(odd.layers.fresh), odd.layers.coat], [24, 24, '']);
+  assert.equal(count(layout(people(3, { fresh: -2 }), 362).layers.head), 9);
   assert.equal(count(layout(people(240), 260).layers.head), 240);
 });

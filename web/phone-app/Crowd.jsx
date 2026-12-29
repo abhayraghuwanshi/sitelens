@@ -38,18 +38,32 @@ function useMet(ref, key) {
   return seen;
 }
 
+const Parts = ({ layers, not }) => LAYERS.map((k) => k !== not && layers[k] && <path key={k} class={`crowd-${k}`} d={layers[k]} />);
+
+// One after another, each with a shadow that grows from their feet. All shadows lie under everybody.
+// While the app opens they wait for the owl to leave.
+function OneByOne({ each }) {
+  const wait = document.getElementById('splash') ? 420 : 0;
+  const turn = (x, y, i) => ({ transformOrigin: `${x}px ${y}px`, animationDelay: `${wait + i * 70}ms` });
+  return [
+    ...each.map(({ x, y, layers }, i) => <path key={`s${i}`} class="crowd-shadow crowd-falls" style={turn(x, y, i)} d={layers.shadow} />),
+    ...each.map(({ x, y, layers }, i) => <g key={`p${i}`} class="crowd-comes" style={turn(x, y, i)}><Parts layers={layers} not="shadow" /></g>),
+  ];
+}
+
 function Drawing({ art, artKey, alone, label }) {
   const box = useRef(null);
   const width = useWidth(box, alone ? 320 : 0); // somebody alone is as wide as they are drawn
+  const [before] = useState(() => met.has(artKey));
   const seen = useMet(box, artKey);
   // The same element back means Preact has nothing to compare, however often the page draws.
   return useMemo(() => {
-    const { one, layers, ...size } = layout(art, width);
+    const { one, layers, each, ...size } = layout(art, width);
     const name = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' };
     return (
-      <div ref={box} class={`crowd${one ? ' crowd-one' : ''}${seen ? ' crowd-in' : ''}`} {...name}>
+      <div ref={box} class={`crowd${one ? ' crowd-one' : ''}${before ? ' crowd-on' : seen ? ' crowd-on crowd-in' : ''}`} {...name}>
         <svg aria-hidden="true" width={size.width} height={size.height}>
-          {LAYERS.map((k) => layers[k] && <path key={k} class={`crowd-${k}`} d={layers[k]} />)}
+          {each.length ? <OneByOne each={each} /> : <g class="crowd-comes"><Parts layers={layers} /></g>}
         </svg>
       </div>
     );

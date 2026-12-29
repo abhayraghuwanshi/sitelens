@@ -73,7 +73,7 @@ function Line({ line, label, children }) {
         {/* It fades out on the left where there are older days. */}
         <linearGradient id="h-older"><stop offset="0" stop-color="#fff" stop-opacity={line.more ? 0 : 1} /><stop offset=".16" stop-color="#fff" /></linearGradient>
         <mask id="h-seen" maskUnits="userSpaceOnUse" x="-4" y="-6" width={W + 4} height={H + 12}><rect x="-4" y="-6" width={W + 4} height={H + 12} fill="url(#h-older)" stroke="none" /></mask>
-        <path d={line.path} mask="url(#h-seen)" /><circle cx={line.dot[0]} cy={line.dot[1]} r="5" fill="currentColor" stroke="none" />
+        <path d={line.path} pathLength="1" mask="url(#h-seen)" /><circle cx={line.dot[0]} cy={line.dot[1]} r="5" fill="currentColor" stroke="none" />
       </svg>
     </div>
   );

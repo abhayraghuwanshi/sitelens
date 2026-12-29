@@ -2,12 +2,12 @@
 // One figure is one counted person, so exactly `n` are drawn, nobody through anybody else, none cut off.
 import { LONG, POSES, SHORT, THINGS, person, thing } from './figures.js';
 
-export const LAYERS = ['shadow', 'legs', 'coat', 'fresh', 'thing', 'head', 'dark'];
+export const LAYERS = ['shadow', 'legs', 'coat', 'fresh', 'thing', 'shade', 'hair', 'head', 'dark'];
 const ROWS_UP_TO = 12; // more than this is a crowd
 const MOST = 240; // past this nobody can count them, so nothing is drawn rather than fewer
 const ONE = { size: 32, height: 118 }; // somebody alone, no larger or taller than this
 // Room for somebody in a row, in sizes. Their shadow falls behind the next one's feet.
-const ROOM = { '': 1.5, up: 1.75, both: 2.15, star: 1.85 };
+const ROOM = { '': 1.75, up: 1.95, both: 2.25, star: 2.2 };
 const LEAN = 1 / 3; // how far every second row steps in, in places
 
 // Even numbers from a seed (mulberry32).
@@ -97,20 +97,26 @@ function paint(figures, fresh) {
   return layers;
 }
 
+// Each by themself, so they can come in one after another. Not for a crowd: that comes in as one.
+const apiece = (figures, spots, fresh) => (figures.length > ROWS_UP_TO ? [] : figures.map((one, i) => ({ x: spots[i].x, y: spots[i].y, layers: paint([one], i < fresh ? 1 : 0) })));
+
 // One alone is only as wide as it is drawn: the card decides where it goes.
 function alone(draw, art, width) {
   const [left, up, right, down] = reach(draw, [0]);
   const s = Math.min(ONE.size, ONE.height / (up + down), width / (left + right));
-  return { one: true, n: 1, width: Math.ceil((left + right) * s), height: Math.ceil((up + down) * s), layers: paint([draw({ x: left * s, y: up * s, s })], art.fresh) };
+  const spot = { x: left * s, y: up * s };
+  const figures = [draw({ ...spot, s })];
+  return { one: true, n: 1, width: Math.ceil((left + right) * s), height: Math.ceil((up + down) * s), layers: paint(figures, art.fresh), each: apiece(figures, [spot], art.fresh) };
 }
 
-// { one, n, width, height, layers: { shadow, legs, coat, fresh, … } }, or null for nothing.
+// { one, n, width, height, layers: { shadow, legs, coat, fresh, … }, each }, or null for nothing.
+// `each` is the same drawing one figure at a time, with where its feet are; empty for a crowd.
 export function layout(given, width) {
   const art = read(given);
   if (!art || !(width > 0)) return null;
-  const draw = (at) => (art.thing ? thing({ ...at, ...art }) : person({ ...at, pose: art.pose, cast: art.n > ROWS_UP_TO ? SHORT : LONG }));
+  const draw = (at) => (art.thing ? thing({ ...at, ...art }) : person({ ...at, pose: art.pose, cast: art.n > ROWS_UP_TO ? SHORT : LONG, small: art.n > ROWS_UP_TO }));
   if (art.n === 1) return alone(draw, art, width);
-  const far = reach(draw, art.thing ? [0] : [-1, 0, 1]);
+  const far = reach(draw, art.thing ? [0] : [-1, -.75, -.5, -.25, 0, .25, .5, .75, 1]);
   const how = plan(art, width, far);
   const { s } = how;
   const spots = places(how, width, far);
@@ -118,5 +124,5 @@ export function layout(given, width) {
   const roll = dice(art.n * 7 + POSES.indexOf(art.pose));
   if (!art.thing) loosen(spots, s, ROOM[art.pose], far, width, height, roll);
   const figures = spots.map((at) => draw({ ...at, s, sway: roll() * 2 - 1 }));
-  return { one: false, n: figures.length, width, height, layers: paint(figures, art.fresh) };
+  return { one: false, n: figures.length, width, height, layers: paint(figures, art.fresh), each: apiece(figures, spots, art.fresh) };
 }

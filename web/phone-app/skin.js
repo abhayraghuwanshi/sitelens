@@ -1,6 +1,7 @@
 // Light or dark: the phone's own setting, until you choose the other one in the owl's panel. The page
 // wears it as <html data-look> (public/phone-look.js puts it on before the first drawing).
 import { useEffect, useState } from 'preact/hooks';
+import { still } from './motion.jsx';
 
 const KEY = 'kauzl-phone-look';
 const PAGE = { light: '#e4e7ea', dark: '#0e1016' };
@@ -24,7 +25,8 @@ function wear() {
 export function choose(want) {
   mine = chosen(want, phones());
   try { if (mine) localStorage.setItem(KEY, mine); else localStorage.removeItem(KEY); } catch { /* until the app closes, then */ }
-  wear();
+  // One look fades into the other, on phones that can.
+  if (document.startViewTransition && !still()) document.startViewTransition(wear); else wear();
 }
 
 export function useSkin() {

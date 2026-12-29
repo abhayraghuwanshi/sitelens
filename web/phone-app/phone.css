@@ -7,7 +7,7 @@
   --glass: rgba(255, 255, 255, .86); --glass-soft: #5f636e; --glass-on: rgba(22, 24, 29, .07); --glass-line: rgba(22, 24, 29, .12);
   --good: #12753a; --bad: #b3261e; --late: #fff3e0; --owl: #16181d; --owl-eye: #fff; --owl-look: #16181d;
   /* The people on the cards (crowd.css). Yellow means new, and nothing else is yellow. */
-  --crowd-shadow: #dde2ea; --crowd-legs: #4a5370; --crowd-coat: #14161f; --crowd-head: #8f99ae; --crowd-new: #ffcf33; --crowd-thing: #aab4c5;
+  --crowd-shadow: #d3d9e3; --crowd-legs: #59648a; --crowd-coat: #2b3150; --crowd-head: #c9cfdc; --crowd-hair: #14161f; --crowd-new: #ffcf33; --crowd-thing: #aab4c5;
 }
 :root[data-look=dark] {
   color-scheme: dark;
@@ -15,7 +15,7 @@
   --chip: #2a2e3b; --pick: #535a6e; --back: #2a2e3b; --off: #6b7183; --note: #fff; --on-note: #14161f; --note-soft: #5a6070; --focus: #8ab4ff;
   --glass: rgba(46, 50, 63, .88); --glass-soft: #b4b9c7; --glass-on: rgba(255, 255, 255, .14); --glass-line: rgba(255, 255, 255, .18);
   --good: #7fd6a0; --bad: #ff9d94; --late: #3a3222; --owl: #fff; --owl-eye: #2a2e3a; --owl-look: #fff;
-  --crowd-shadow: #0e1016; --crowd-legs: #59648a; --crowd-coat: #98a3c7; --crowd-head: #e9ecf5; --crowd-thing: #7681a5;
+  --crowd-shadow: #0a0c12; --crowd-legs: #59648a; --crowd-coat: #98a3c7; --crowd-head: #eef0f7; --crowd-hair: #3a425e; --crowd-thing: #7681a5;
 }
 /* What opens over the page is a step lighter than its cards. */
 [data-look=dark] :is(.panel, .card) { --sheet: #2a2e3a; --fill: #3a3f4f; }
@@ -218,6 +218,12 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .opening .hero, .opening .h-one, .opening .h-top { animation-delay: .15s; }
 .opening .sheet, .opening .h-day { animation: open-sheet .7s .12s var(--glide) backwards; }
 .opening .bar { animation: open-bar .6s .15s var(--glide) backwards; }
+.opening .h-line path { stroke-dasharray: 1; animation: draw .8s .4s cubic-bezier(.45, 0, .2, 1) backwards; }
+.opening .h-line circle { transform-box: fill-box; transform-origin: center; animation: pop .3s 1.1s var(--glide) backwards; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@keyframes pop { from { transform: scale(0); } }
+/* Light and dark fade into each other. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .35s; }
 @keyframes open-up { from { translate: 0 18px; opacity: 0; } }
 @keyframes open-sheet { from { translate: 0 55vh; } }
 @keyframes open-bar { from { translate: 0 110px; } }
