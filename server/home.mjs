@@ -3,7 +3,7 @@
 // there) and at /home for everyone. HTML and CSS with no inline script; the
 // owl's eye-tracking comes from the free tools' site.js when those are served
 // (same origin), and the page works without it. Styled like the free tools
-// (tools/assets/site.css): ink, the owl, slate calendar and teal actions.
+// (tools/assets/site.css): ink, the owl, dark feed and teal actions.
 
 // Same drawing and class names as tools/assets/lib/owl.js, so the tools'
 // site.js can move its eyes. Kept here because the server image ships without tools/.
@@ -20,103 +20,86 @@ export const FONTS = 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesq
 
 import { MODULES } from '../tools/course.mjs';
 import { HOME_LOGOS } from './home-logos.mjs';
-import { BRAND_MARKS, BRAND_NAMES } from '../shared/brand-marks.js';
+import { BRAND_MARKS } from '../shared/brand-marks.js';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { FEED_CSS, HOME_JS, SAMPLE_FEED } from './home-feed.mjs';
+export { HOME_JS };
+const FEED_VERSION = createHash('sha256').update(HOME_JS).digest('hex').slice(0, 12);
 
+const TITLE = 'Kauzl · One feed for all your products';
+const DESCRIPTION = 'Connect your tools to Kauzl. Follow releases, hosting alerts, traffic changes and mentions in one feed on your phone or the web.';
 
-// Questions people ask before signing up. Plain text answers (also FAQPage
-// data): under 320 characters, each starting with its subject (tools/seo-rules.mjs).
+// Shared by the visible FAQ and its structured data.
 const FAQ = [
-  ['What is Kauzl?', 'Kauzl is an analytics calendar for your website. It reads Google Analytics 4, Search Console and Bing, shows each day’s visits and searches next to your releases, posts and campaigns, and says what changed, why, and what to do next.'],
-  ['Does Kauzl replace Google Analytics?', 'No. Kauzl reads the analytics you already have and adds the why: which release, post or campaign moved the numbers. Keep GA4 or Vercel Web Analytics counting visits.'],
-  ['Do I need to add a tracking script?', 'No. Kauzl adds no script to your site. It connects to the tools you already use, read-only, so there is nothing to install and nothing new for visitors to block.'],
-  ['What access does Kauzl need?', 'Kauzl asks Google for read-only access to the Analytics property and Search Console site you pick. GitHub, Reddit, the Chrome Web Store and the other sources are optional, and you add only the ones you use.'],
-  ['Does Kauzl work without Google Analytics?', 'Yes, from Search Console alone. The calendar then shows search clicks instead of visits. Add GA4, Plausible, PostHog, Cloudflare or Vercel Web Analytics later to see every source.'],
-  ['Can I ask Claude or Cursor about my traffic?', 'Yes. Kauzl is an MCP server, so Claude Code, Claude Desktop, Cursor and other MCP agents can read your numbers, explain a dip and work through your to-dos.'],
-  ['How do I get access?', 'Use Kauzl in your browser or download the desktop app for Apple silicon Macs.'],
+  ['What is Kauzl?', 'Kauzl is a news feed for your product. Connect the accounts you use to build, run and promote it. Kauzl pulls in new updates and groups them by product and day.'],
+  ['Can I follow more than one product?', 'Yes. Home brings together updates from all your products. Open a product to read just its feed, or filter by source to catch up on hosting, social posts or analytics.'],
+  ['Do I need Google Analytics?', 'No. Start with the tools you use. For traffic, Kauzl can read Google Analytics, Plausible, PostHog, Cloudflare or Vercel Web Analytics. You can also follow search clicks with Search Console.'],
+  ['Do I need to add a tracking script?', 'No. Kauzl reads from your connected accounts. You choose which projects, sites and repositories belong to each product.'],
+  ['Can I tell which visits came from a post?', 'Kauzl shows how visits changed after you posted. Check referral traffic to see where people came from, or share a tagged link to track visits from a specific post.'],
+  ['Can I track numbers from my own database?', 'Yes. Save a read-only SQL query as a custom metric, then run it on demand or daily. You can track sign-ups, trial starts or another number your product records.'],
+  ['Where can I read my feed?', 'Kauzl has a web app and an iPhone app. Sign in with the same account to see your products on both. You can also open the phone view in your mobile browser.'],
 ];
 
 // What Kauzl is, for search engines and AI assistants (tools/seo-rules.mjs checks it).
 const LD = JSON.stringify([
   { '@context': 'https://schema.org', '@type': 'Organization', name: 'Kauzl', url: 'https://kauzl.com/', logo: 'https://kauzl.com/tools/assets/og.png' },
   { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Kauzl', url: 'https://kauzl.com/' },
-  { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Kauzl', applicationCategory: 'BusinessApplication', operatingSystem: 'Web',
-    url: 'https://kauzl.com/', description: 'The analytics calendar for your website: Kauzl reads Google Analytics 4, Search Console and Bing, shows each day next to your releases, posts and campaigns, and says what changed and why.' },
+  { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Kauzl', applicationCategory: 'BusinessApplication', operatingSystem: 'Web, iOS',
+    url: 'https://kauzl.com/', description: DESCRIPTION },
   { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
 ]).replace(/</g, '\\u003c');
 
-
-// "Why a calendar": the same Thursday, first spread across tools, then on one day.
-const WHY_TABS = [
-  ['Google Analytics', 'Visits jumped on Thursday'],
-  ['Reddit', 'Your post went up Thursday morning'],
-  ['GitHub', 'v2.3 released Tuesday'],
-  ['Vercel', '3 deploys this week'],
-  ['Search Console', 'Clicks about the same'],
-  ['Your inbox', 'Alert: sign-ups spiked'],
+// Sources people can connect to a product.
+const CONNECTIONS = [
+  [
+    ['Analytics &amp; search', [['analytics', 'Google Analytics 4'], ['search', 'Search Console'], ['plausible', 'Plausible'], ['posthog', 'PostHog'], ['cloudflare', 'Cloudflare Web Analytics'], ['bing', 'Bing Webmaster Tools']]],
+    ['GitHub', [['github', 'GitHub']]],
+  ],
+  [
+    ['Hosting', [['vercel', 'Vercel'], ['netlify', 'Netlify'], ['fly', 'Fly.io'], ['firebase', 'Firebase App Hosting']]],
+    ['Databases', [['postgres', 'PostgreSQL'], ['mysql', 'MySQL'], ['cloudflare', 'Cloudflare D1']]],
+  ],
+  [
+    ['Store listings', [['extensions', 'Chrome Web Store'], ['appstore', 'App Store']]],
+    ['Apps', [['appstore', 'App Store Connect']]],
+    ['Mentions', [['reddit', 'Reddit'], ['hn', 'Hacker News'], ['producthunt', 'Product Hunt']]],
+  ],
 ];
-const WHY_DAY = [
-  ['post', 'Posted on r/SideProject, 9:12', 'sent 54', 'g'],
-  ['bell', 'Sign-ups spiked', '11, usually 6', 'g'],
-  ['search', 'Search clicks', 'as usual', 'm'],
-  ['ship', 'v2.3 shipped Tuesday', 'no change since', 'm'],
-];
-// One week of the calendar, drawn like the app: [weekday, date, visits, marks].
-const WHY_WEEK = [['Mon', 10, 34, []], ['Tue', 11, 38, ['ship']], ['Wed', 12, 41, []], ['Thu', 13, 88, ['post', 'bell']], ['Fri', 14, 63, []], ['Sat', 15, 30, []], ['Sun', 16, 28, []]];
-const svgI = (d) => `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const WHY_ICON = {
-  post: svgI('<path d="M4 5h16v11H9l-5 4z"/>'),
-  bell: svgI('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'),
-  ship: svgI('<path d="M12 19V5M6 11l6-6 6 6"/>'),
-  search: svgI('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/>'),
-};
 
-// The last answer: the same questions, asked from any AI agent through the MCP server.
-const AGENT = {
-  q: 'Or just ask your agent.',
-  a: 'Kauzl is an MCP server, so it works in Claude Code, Claude Desktop, Cursor and other agents that speak MCP. It reads the numbers, explains the dip and works through your to-dos.',
-  visual: `<pre class="v-term" aria-label="Example conversation with an AI agent using Kauzl"><span class="you">you ›</span> why did sign-ups dip last week?
-<span class="tool">● kauzl.daily_metrics</span>(site: "acme", range: "28d")
-<span class="tool">● kauzl.day_story</span>(date: "2026-11-04")
-<span class="ai">agent ›</span> Sign-ups fell 22% on Nov 4, the day the
-        checkout deploy shipped. Mobile Safari
-        conversions went to zero. I added a
-        to-do to roll it back.</pre>`,
-};
+function mark(key) {
+  const logo = HOME_LOGOS[key] || `<svg viewBox="0 0 24 24">${BRAND_MARKS[key]}</svg>`;
+  return `<span class="lg" aria-hidden="true">${logo}</span>`;
+}
 
-// "Plugs into what you ship with": every source Kauzl reads. Only real
-// connectors (server/*.mjs); your own numbers get their own card below.
-const HUB_IN = [
-  ['Traffic', [['analytics', 'Google Analytics 4'], ['plausible', 'Plausible'], ['posthog', 'PostHog'], ['cloudflare', 'Cloudflare Web Analytics'], ['vercel', 'Vercel Web Analytics'], ['firebase', 'Firebase Hosting'], ['bigquery', 'BigQuery']]],
-  ['Search', [['search', 'Search Console'], ['bing', 'Bing Webmaster Tools'], ['pagespeed', 'PageSpeed & CrUX']]],
-  ['What you ship', [['github', 'GitHub'], ['vercel', 'Vercel deploys'], ['netlify', 'Netlify'], ['fly', 'Fly.io'], ['extensions', 'Chrome Web Store'], ['appstore', 'App Store']]],
-  ['Where people talk', [['reddit', 'Reddit, with Reddit cycles'], ['hn', 'Hacker News'], ['producthunt', 'Product Hunt'], ['bluesky', 'Bluesky'], ['mastodon', 'Mastodon'], ['devto', 'Dev.to']]],
-];
-// The services' logos (shared/brand-marks.js, from BrandIcon.jsx), used only to name the service.
-const MARK = BRAND_MARKS;
-// The strip under the product: the best-known of them, one mark each.
-const mark = (key) => (MARK[key] ? `<span class="lg" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18">${MARK[key]}</svg></span>` : '');
-
-
-// "Works with what you have": what a tracker shows, and what Kauzl adds to it.
-// Sample numbers.
 const FREE_TOOLS = [
-  ['did-it-work', 'Did it work?', 'Paste daily numbers from before and after a change. Find out if the jump is real.'],
-  ['utm-builder', 'UTM Builder', 'Tag campaign links for GA4, in bulk, with naming checks.'],
-  ['ai-robots-txt-generator', 'AI robots.txt', 'Block AI training crawlers but stay visible in AI search.'],
+  ['did-it-work', 'Did it work?'],
+  ['utm-builder', 'UTM Builder'],
+  ['ai-robots-txt-generator', 'AI robots.txt'],
 ];
+
+// The app imports this same stylesheet through Vite. Serve its font subsets
+// directly so the public page can use them before a visitor opens the app.
+const fontSheet = import.meta.resolve('@fontsource-variable/sn-pro');
+export const HOME_FONTS = new Map();
+const fontFaces = readFileSync(new URL(fontSheet), 'utf8').replace(/\.\/files\/([\w-]+\.woff2)/g, (relative, name) => {
+  const path = '/fonts/' + name;
+  HOME_FONTS.set(path, readFileSync(new URL(relative, fontSheet)));
+  return path;
+});
 
 const CSS = `
-/* Keep the masthead and the embedded dark Timeline on the app's warm neutrals. */
+${fontFaces}
+/* Keep the masthead and the sample feed on the app's warm neutrals. */
 :root { color-scheme: light; --ink: #121211; --ink-2: #1a1a19; --ink-line: #2d2d2a; --ink-text: #c3c2b7; --paper: #f0efec;
-  --slate: #7187a7; --amber: #efbd72; --accent: #2fa596; --accent-hi: #7fd1c4; --before: #aaa99f;
+  --amber: #efbd72; --accent: #2fa596; --accent-hi: #7fd1c4; --before: #aaa99f;
   --bg: #f6f6f4; --surface: #fcfcfb; --sunk: #f0efec; --text: #0b0b0b; --text-2: #52514e; --muted: #62615d; --line: #e3e2dd; --link: var(--text); --accent-text: #0f766e;
-  --good: #1F7A3D; --good-soft: #E4F4E9; --accent-soft: #DCEFEB; --label: var(--muted); --label-ink: var(--before);
-  --head: "Bricolage Grotesque", "Host Grotesk", system-ui, sans-serif; --font: "Host Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; }
-@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg: var(--ink); --surface: var(--ink-2); --sunk: #232321; --text: var(--paper); --text-2: var(--ink-text); --muted: #aaa99f; --line: var(--ink-line); --accent-text: var(--accent-hi); --accent-soft: #13302c; --good: #5FD08A; --good-soft: #13291C; } }
+  --font: "SN Pro Variable", "SN Pro", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg: var(--ink); --surface: var(--ink-2); --sunk: #232321; --text: var(--paper); --text-2: var(--ink-text); --muted: #aaa99f; --line: var(--ink-line); --accent-text: var(--accent-hi); } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
 a { color: var(--link); }
-h1, h2 { font-family: var(--head); letter-spacing: -0.02em; line-height: 1.1; }
+h1, h2 { font-family: var(--font); letter-spacing: -0.02em; line-height: 1.1; }
 h3 { font-family: var(--font); font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
 .wrap { max-width: 1120px; margin: 0 auto; padding-inline: 24px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -128,8 +111,8 @@ svg.owl .eyes { transform-box: fill-box; transform-origin: center; animation: bl
 @media (prefers-reduced-motion: reduce) { svg.owl .eyes { animation: none; } }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px; border-radius: 8px; font: 600 15px var(--font); text-decoration: none; border: 1px solid transparent; white-space: nowrap; transition: background .16s, border-color .16s, transform .16s; }
-.btn.accent { background: var(--accent); color: #06201c; }
-.btn.accent:hover { background: #49b9a9; }
+.btn.accent { background: var(--accent-hi); color: #06201c; }
+.btn.accent:hover { background: #9de4d9; }
 .btn.ghost { border-color: #484843; color: var(--paper); }
 .btn.ghost:hover { border-color: var(--ink-text); background: var(--ink-2); }
 .btn.small { min-height: 44px; padding: 8px 16px; font-size: 14px; }
@@ -142,123 +125,54 @@ svg.owl .eyes { transform-box: fill-box; transform-origin: center; animation: bl
 .top { background: var(--ink); color: var(--paper); position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--ink-line); }
 .top .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
-.word { font: 800 26px/1 var(--head); letter-spacing: -0.045em; }
+.word { font: 700 26px/1 var(--font); letter-spacing: -0.045em; }
 nav.links { display: flex; gap: 22px; margin-left: auto; font-size: 15px; }
 nav.links a { color: var(--ink-text); text-decoration: none; }
 nav.links a:hover { color: #fff; }
 
-/* One headline, one introduction, then the live calendar. */
-.hero { background: var(--ink); color: var(--paper); }
-.hero-in { display: grid; grid-template-columns: 1.4fr 1fr; gap: 5%; align-items: center; padding-block: clamp(48px, 5vw, 76px); }
-.hero h1 { margin: 0; font-size: clamp(47px, 5.9vw, 76px); font-weight: 700; font-variation-settings: "opsz" 28; line-height: 1.03; letter-spacing: -.03em; }
-.lead { font-size: clamp(17px, 1.5vw, 19px); line-height: 1.5; color: var(--ink-text); margin: 0 0 22px; text-wrap: pretty; }
+.hero, .showcase { background: var(--ink); color: var(--paper); }
+.hero { padding-block: clamp(38px, 4vw, 60px) 36px; text-align: center; }
+.hero h1 { margin: 0; font-size: clamp(46px, 6.8vw, 86px); font-weight: 700; line-height: 1.05; letter-spacing: -.032em; text-wrap: balance; }
+.hero h1 span { color: var(--accent-hi); }
+.lead { max-width: 34em; font-size: clamp(17px, 1.6vw, 20px); line-height: 1.45; color: var(--ink-text); margin: 20px auto 26px; text-wrap: balance; }
 .ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
-.hero .ctas { justify-content: flex-start; align-items: center; gap: 22px; }
-.demo-link, .tour-link { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-weight: 500; color: var(--paper); text-decoration: none; white-space: nowrap; }
-.demo-link:hover, .tour-link:hover { color: var(--accent-hi); }
-@media (prefers-reduced-motion: no-preference) {
-  .hero-in { animation: fade-up .35s ease-out; }
-}
-
-.tag { flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; padding: 2px 8px; border-radius: 6px; background: var(--ink); color: var(--accent); }
+.hero .ctas { align-items: center; gap: 24px; }
+.demo-link { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-weight: 500; color: var(--paper); text-decoration: none; }
+.demo-link:hover { color: var(--accent-hi); }
 
 /* sections */
 section { padding: 128px 0 0; }
 .kicker { margin: 0 0 12px; font: 600 13px var(--font); color: var(--muted); letter-spacing: .055em; text-transform: uppercase; }
-h2.title { font-size: clamp(28px, 3.2vw, 38px); font-weight: 800; letter-spacing: -0.03em; margin: 0 0 14px; }
+h2.title { font-size: clamp(28px, 3.2vw, 38px); font-weight: 700; letter-spacing: -0.03em; margin: 0 0 14px; }
 p.sub { color: var(--muted); margin: 0 0 40px; max-width: 36em; font-size: 17px; line-height: 1.6; }
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 24px; box-shadow: 0 1px 2px rgb(18 21 34 / .04); }
-.card h3 { margin: 16px 0 6px; font-size: 17px; }
-.card p { margin: 0; color: var(--muted); font-size: 15px; }
-/* What's inside: one panel. The questions are radio tabs (no script), the
-   unpicked ones a hollow "before" eye, the picked one the filled "after" eye;
-   the answers share one grid cell, so switching never moves the page. */
-.why { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.15fr); gap: 20px; align-items: center; margin: 32px 0 0; padding: 32px; border-radius: 24px; background: var(--ink); color: #F6F7F9; border: 1px solid var(--ink-line); position: relative; overflow: hidden; }
-.why figure { margin: 0; display: grid; gap: 16px; position: relative; }
-.why figcaption { display: grid; gap: 2px; font: 700 20px/1.2 var(--head); letter-spacing: -0.02em; }
-.why figcaption span { font: 600 12px var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-text); }
-.why-a figcaption span { color: var(--amber); }
-.why-cap { margin: 0; font-size: 14px; color: var(--ink-text); }
-/* Before: six tool tabs, scattered and grey. */
-.why-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.why-tab { background: var(--ink-2); border: 1px solid var(--ink-line); border-radius: 10px; padding: 0 0 10px; color: var(--before); font-size: 13px; line-height: 1.35; }
-.why-tab:nth-child(odd) { transform: rotate(-1.2deg); } .why-tab:nth-child(even) { transform: rotate(1deg) translateY(6px); }
-.why-tt { display: flex; align-items: center; gap: 4px; padding: 7px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--ink-line); font-weight: 600; font-size: 12px; color: var(--ink-text); }
-.why-tt i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-line); } .why-tt i:last-of-type { margin-right: 6px; }
-.why-tab p { margin: 0; padding: 0 10px; }
-.why-arrow { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--ink-2); color: var(--paper); border: 1px solid #484843; }
-/* After: the same slate scale as the homepage demo. */
-.why-app { background: #1a1a19; border: 1px solid #2d2d2a; border-radius: 14px; padding: 14px; display: grid; gap: 12px; color: #f0efec; box-shadow: 0 24px 50px rgb(0 0 0 / .35); }
-.why-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
-.why-cd { position: relative; display: grid; align-content: space-between; min-height: 74px; padding: 6px 7px; border-radius: 8px; border: 1px solid #2d2d2a; background: color-mix(in srgb, var(--slate) calc(var(--h) * .55), #1f2120); font-size: 11px; }
-.why-cd .wd { color: #dddeda; font-size: 10px; }
-.why-cd .dn { display: flex; align-items: center; gap: 3px; color: #c3c2b7; font-weight: 600; } .why-cd .dn svg { width: 10px; height: 10px; } .why-cd .dn svg:first-of-type { margin-left: auto; }
-.why-cd b { font-size: 14px; font-variant-numeric: tabular-nums; }
-.why-cd.on { outline: 2px solid var(--amber); outline-offset: 1px; background: #51402a; }
-.why-pick { display: grid; gap: 8px; padding: 12px 4px 2px; border-top: 1px solid #2d2d2a; font-size: 13px; }
-.why-ph { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; color: #8f8e86; margin-bottom: 2px; }
-.why-ph > b { font-size: 14px; color: #f0efec; } .why-ph span b { font-size: 18px; color: #f0efec; }
-.why-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
-.why-row svg { color: #8f8e86; }
-.why-row .g { color: #5fd08a; } .why-row .m { color: #8f8e86; }
-@media (max-width: 900px) { .why { grid-template-columns: minmax(0, 1fr); padding: 22px; } .why-arrow { justify-self: center; transform: rotate(90deg); } }
-@media (max-width: 480px) { .why-cd { min-height: 60px; padding: 5px; } .why-cd .dn svg { display: none; } .why-cd b { font-size: 12px; } }
-.b-vis { background: var(--sunk); border-radius: 14px; padding: 16px; font-size: 13px; min-width: 0; }
-/* Keep the sample instructions visible when following the demo link. */
-section.showcase { padding-top: 0; }
 section[id] { scroll-margin-top: 76px; }
-.tour-stage { background: var(--ink); padding-bottom: 40px; }
-.tour-frame { border: 1px solid #3d3d39; border-radius: 14px; overflow: hidden; background: var(--ink); }
-.tour-guide { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 56px; padding: 0 32px; background: var(--ink-2); color: var(--ink-text); font-size: 14px; border-bottom: 1px solid var(--ink-line); }
-.tour-guide p { margin: 0; }
-.tour-guide b { display: inline-block; font-weight: 600; color: var(--paper); border-right: 1px solid #484843; padding-right: 16px; margin-right: 16px; }
-.tour-link { flex: none; }
-.tour-guide strong { color: var(--amber); font-weight: 600; white-space: nowrap; }
-.reads { margin-top: 64px; display: grid; justify-items: center; gap: 18px; }
-.reads p { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.reads ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, 56px); gap: 14px; }
-.reads li { display: grid; place-items: center; aspect-ratio: 1; background: #fff; border: 1px solid #e5e5e2; border-radius: 12px; }
-.reads svg { display: block; width: 30px; height: 30px; }
-@media (max-width: 890px) { .reads ul { grid-template-columns: repeat(6, 56px); } }
-@media (max-width: 480px) { .reads ul { grid-template-columns: repeat(4, 54px); } }
-.tour-frame iframe { display: block; width: 100%; height: 780px; border: 0; }
-@media (max-width: 900px) {
-  .tour-guide { padding: 10px 18px; gap: 12px; }
-  .tour-guide b { display: block; margin: 0; padding: 0; border: 0; }
-}
-@media (max-width: 760px) {
-  .hero-in { grid-template-columns: 1fr; gap: 20px; padding-block: 40px; }
-  .hero h1 { font-size: clamp(37px, 11.5vw, 62px); }
-  .lead { max-width: 31em; margin-bottom: 18px; }
-  .tour-frame iframe { height: 720px; }
-  .tour-guide { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 2px 16px 14px; }
-  .tour-guide p { display: contents; }
-  .tour-guide span { grid-area: 2 / 1 / 3 / -1; }
-  .tour-link { grid-area: 1 / 2; }
-}
-.qa-claude { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px 56px; align-items: center; margin-top: 40px; background: var(--ink); color: #F6F7F9; border: 1px solid var(--ink-line); border-radius: 24px; padding: 36px; }
-.qa-claude h3 { margin: 0 0 10px; font-family: var(--head); font-size: clamp(26px, 3vw, 34px); font-weight: 800; letter-spacing: -0.035em; color: #F6F7F9; }
-.qa-claude h3 em { font-style: normal; color: #afc5e5; }
-.qa-claude p { margin: 0; color: var(--ink-text); }
-.qa-claude .b-vis { background: #0B0C0F; border: 1px solid var(--ink-line); }
-.v-term { margin: 0; font: 13px/1.7 ui-monospace, "SF Mono", Menlo, monospace; color: #D8DBE5; white-space: pre; overflow-x: auto; }
-.v-term .you { color: var(--amber); font-weight: 700; } .v-term .tool { color: #8FB3FF; } .v-term .ai { color: var(--paper); font-weight: 700; }
+.showcase { padding: 0 0 64px; }
+.lg { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px; background: #fff; color: #121211; }
+.lg svg { width: 18px; height: 18px; }
+${FEED_CSS}
 
-/* Plugs into: four plain columns of sources, then your own numbers. */
-.srcs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; border-top: 1px solid var(--line); padding-top: 24px; }
+/* Integrations and the example questions. */
+.srcs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px; border-top: 1px solid var(--line); padding-top: 24px; }
+.srcs ul + h3 { margin-top: 24px; }
 .srcs h3 { margin: 0 0 12px; font-size: 15px; color: var(--muted); font-weight: 500; }
 .srcs ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 15.5px; font-weight: 500; color: var(--text); }
 .srcs li { display: flex; align-items: center; gap: 10px; }
-.srcs .lg { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--surface); border: 1px solid var(--line); color: var(--text); box-shadow: 0 1px 2px rgb(18 21 34 / .05); }
-.own { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 24px 48px; align-items: center; margin-top: 40px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 28px 32px; }
-.own h3 { margin: 0 0 8px; font-size: 20px; }
-.own p { margin: 0; color: var(--muted); font-size: 15.5px; }
-.own ul { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: 15px; color: var(--text-2); }
-.own li::before { content: "✓"; color: var(--good); font-weight: 700; margin-right: 8px; }
-.own li.soon::before { content: "○"; color: var(--muted); }
-.soon-tag { font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--sunk); padding: 1px 8px; border-radius: 99px; margin-left: 6px; }
-.own .v-term { background: #0B0C0F; border: 1px solid var(--ink-line); border-radius: 14px; padding: 16px 18px; font-size: 12.5px; }
+.srcs .lg { border: 1px solid var(--line); }
+.follow-up { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; }
+.follow-up > div { display: flex; flex-direction: column; }
+.follow-up h3 { margin: 0; font-size: 21px; }
+.follow-up p { margin: 8px 0 24px; color: var(--text-2); }
+.query { display: grid; align-content: center; gap: 16px; margin-top: auto; padding: 24px; min-height: 200px; background: var(--ink); border-radius: 16px; }
+.query p { margin: 0; display: flex; gap: 10px; align-items: center; color: var(--ink-text); line-height: 1.45; }
+.query > span { display: flex; align-items: center; gap: 10px; color: var(--paper); font-weight: 600; }
+.query b { font: 700 24px/1 var(--font); font-variant-numeric: tabular-nums; }
+.query p:first-of-type b { color: var(--accent-hi); }
+.query p::after { content: ""; width: 18%; height: 10px; border-radius: 3px; background: #57746f; order: -1; }
+.query p:first-of-type::after { width: 46.5%; background: var(--accent-hi); }
+.referrals p::after { width: 27%; }
+.attribution { color: var(--muted); font-size: 15px; margin: 24px 0 0; }
+.attribution strong { color: var(--text); }
+.attribution a { color: var(--accent-text); }
 
 /* How it works: headline left, three numbered steps right on one rail; no cards. */
 .how { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 32px 72px; align-items: start; }
@@ -267,16 +181,12 @@ section[id] { scroll-margin-top: 76px; }
 .steps li:not(:last-child)::after { content: ""; position: absolute; left: 21px; top: 44px; bottom: 0; width: 2px; background: var(--line); }
 .steps li { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 20px; padding-bottom: 32px; }
 .steps li:last-child { padding-bottom: 0; }
-.steps li::before { counter-increment: s; content: counter(s); position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line); color: var(--text); font: 800 18px var(--head); }
+.steps li::before { counter-increment: s; content: counter(s); position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line); color: var(--text); font: 700 18px var(--font); }
 .steps li:last-child::before { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .steps h3 { margin: 9px 0 4px; font-size: 19px; }
 .steps p { margin: 0; color: var(--muted); font-size: 15.5px; max-width: 32em; }
-/* How it works sits on its own full-width band, a step lighter than the page,
-   so it never reads as the same block as the FAQ below. */
+/* Follow-up questions on the sample feed. */
 section.soft { margin-top: 128px; padding: 96px 0; background: var(--surface); border-block: 1px solid var(--line); }
-section.soft .st-vis { background: var(--bg); box-shadow: none; }
-section.soft .steps li::before { background: var(--bg); }
-section.soft .steps li:last-child::before { background: var(--ink); }
 /* FAQ: one centred column; each question opens in place (no script). */
 .faq-wrap { max-width: 760px; }
 .faq-head { text-align: center; margin-bottom: 32px; }
@@ -292,29 +202,10 @@ section.soft .steps li:last-child::before { background: var(--ink); }
 .faq details p { margin: -6px 0 0; padding: 0 44px 20px 0; color: var(--muted); font-size: 15.5px; max-width: 40em; }
 .faq-more { margin: 20px 0 0; color: var(--muted); font-size: 15px; } .faq-more a { color: var(--link); font-weight: 600; }
 
-/* Each step shows the screen you'll see: a small, plain picture, sample values. */
-.st-vis { margin-top: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font-size: 13.5px; box-shadow: 0 1px 2px rgb(18 21 34 / .04); }
-.st-row { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; }
-.st-row + .st-row { border-top: 1px solid var(--line); }
-.st-row .k { color: var(--muted); }
-.st-row .v { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-ok { color: var(--good); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.st-add { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.st-story { display: flex; gap: 10px; align-items: flex-start; }
-.st-story .who { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--ink); flex: none; }
-.st-story p { margin: 0; color: var(--text-2); font-size: 14px; max-width: none; }
-.st-story b { color: var(--text); }
-
-/* why an owl */
-
-
-
-
 .final { position: relative; overflow: hidden; display: grid; justify-items: center; text-align: center; background: var(--ink); color: #F6F7F9; border-radius: 28px; padding: 56px 44px; }
 .final > * { position: relative; z-index: 1; }
-.final > * { position: relative; }
-.final h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 800; letter-spacing: -0.035em; margin: 16px 0 10px; }
-.final svg.owl + .ctas, .final .ctas + p { margin-top: 20px; }
+.final h2 { font-size: clamp(30px, 4vw, 44px); font-weight: 700; letter-spacing: -0.035em; margin: 16px 0 10px; }
+.final h2 + .ctas { margin-top: 20px; }
 .final p { color: var(--ink-text); margin: 0 auto 24px; max-width: 30em; }
 .final .fine { margin: 14px auto 0; font-size: 14px; } .final .fine a { color: #F6F7F9; } .final .ctas { justify-content: center; } .final svg.owl { margin: 0 auto; }
 
@@ -325,20 +216,8 @@ footer .wrap { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, 
 .foot-col h2 { margin: 0 0 12px; font: 600 14px var(--font); letter-spacing: 0; color: var(--text); }
 .foot-col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
 .foot-col a { color: var(--muted); text-decoration: none; } .foot-col a:hover { color: var(--text); }
-/* Motion helpers. */
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@keyframes draw { from { stroke-dashoffset: 1; } }
-@keyframes fade-up { from { opacity: 0; transform: translateY(8px); } }
-@keyframes pop { 0% { opacity: 0; transform: scale(.6); } 70% { transform: scale(1.08); } }
-@keyframes grow-y { from { transform: scaleY(0); } }
-@keyframes grow-x { from { transform: scaleX(0); } }
-@keyframes dim { from { color: #F6F7F9; } }
-@keyframes flow { to { background-position: 22px 0; } }
-@keyframes nudge { 0%, 100% { transform: none; } 10% { transform: translateY(-3px); } 20% { transform: none; } }
-@keyframes drop { 0% { transform: translateY(-40px); opacity: 0; } 60% { transform: translateY(3px); opacity: 1; } }
 @media (prefers-color-scheme: dark) {
-  .final, .tag { border: 1px solid var(--ink-line); }
-  .st-story .who { border: 1px solid var(--line); }
+  .final, .query { border: 1px solid var(--ink-line); }
   .steps li:last-child::before { border-color: #3A3C45; }
   /* Ink owls would vanish on dark cards: draw them light. */
   .foot-brand svg.owl path:first-child { fill: #F6F7F9; }
@@ -346,43 +225,51 @@ footer .wrap { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, 
 }
 
 @media (max-width: 900px) {
-  .grid, .how { grid-template-columns: minmax(0, 1fr); }
-  footer .wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); } .foot-brand { grid-column: 1 / -1; }
-  .st-row { grid-template-columns: minmax(0, 1fr) auto; } .st-row .k { grid-column: 1 / -1; font-size: 12px; }
-  .qa-claude { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .srcs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .own { grid-template-columns: minmax(0, 1fr); padding: 22px; } .qa-claude { padding: 24px; }
+  .how, .follow-up { grid-template-columns: minmax(0, 1fr); }
+  footer .wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  .foot-brand { grid-column: 1 / -1; }
   nav.links a:not(.keep) { display: none; }
   .top .wrap { gap: 16px; }
 }
-@media (max-width: 360px) { nav.links .keep { display: none; } .hero .ctas { gap: 16px; } }
-@media (max-width: 480px) { .wrap { padding-inline: 16px; } .final { padding: 28px; } section { padding-top: 72px; } .qa-list { margin-inline: -16px; padding-inline: 16px; } }
+@media (max-width: 720px) {
+  .srcs { grid-template-columns: 1fr; }
+  .srcs ul { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+}
+@media (max-width: 540px) {
+  .wrap { padding-inline: 16px; }
+  .final { padding: 28px 16px; }
+  section { padding-top: 72px; }
+  section.soft { margin-top: 72px; padding-block: 56px; }
+  .query { padding: 16px; font-size: 14px; }
+  .query p:first-of-type::after { width: 32%; }
+  .query p::after { width: 12.4%; }
+  .srcs ul { font-size: 14px; }
+  .srcs li { gap: 6px; }
+
+  .steps li { column-gap: 12px; }
+}
+@media (max-width: 380px) {
+  nav.links .keep { display: none; }
+  .hero .ctas { gap: 12px; font-size: 14px; }
+
+}
 `;
 
-// tools: the free tools are served at /tools/ (TOOLS_ORIGIN is set), so link
-// them and borrow their site.js for the owl's moving eyes.
-// The home page's one script (/home.js): fit the Timeline frame to the Timeline,
-// so it never scrolls inside the frame. Only its own frame, on this origin, is listened to.
-export const HOME_JS = `const frame = document.querySelector('.showcase iframe');
-if (frame) addEventListener('message', (e) => {
-  if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
-  const h = Number(e.data && e.data.kauzlTimelineHeight);
-  if (h > 300 && h < 4000) frame.style.height = h + 'px';
-});
-`;
-
+// When tools are hosted here, link to them and use their script for the owl’s eyes.
 export function homePage({ signedIn = false, tools = false, ga = '', v = '' } = {}) {
   const q = v ? `?v=${encodeURIComponent(v)}` : '';
   // No sign-in needed: /start opens Kauzl in this browser.
   const enter = signedIn ? '/' : '/start';
+  const phone = signedIn ? '/phone' : '/start?view=phone';
   const toolsLink = (html) => (tools ? html : '');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kauzl · The analytics calendar for your website</title>
-<meta name="description" content="Kauzl is an analytics calendar for your site: each day’s traffic, search and AI answers next to what you shipped, posted and launched, and what moved and why.">
+<title>${TITLE}</title>
+<meta name="description" content="${DESCRIPTION}">
 <link rel="canonical" href="https://kauzl.com/">
-<meta property="og:title" content="Kauzl · The analytics calendar for your website"><meta property="og:description" content="Each day’s traffic, search and AI answers on a calendar, next to what you shipped, posted and launched. Kauzl says what moved and why."><meta property="og:type" content="website">
+<meta property="og:title" content="${TITLE}"><meta property="og:description" content="${DESCRIPTION}"><meta property="og:type" content="website">
 <meta property="og:url" content="https://kauzl.com/"><meta property="og:site_name" content="Kauzl">
-<meta property="og:image" content="https://kauzl.com/tools/assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Kauzl, the analytics calendar: an owl over a month of website traffic, one day picked and explained.">
+<meta property="og:image" content="https://kauzl.com/tools/assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="The Kauzl owl above a month of website traffic with one day highlighted.">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">${LD}</script>
 <meta name="theme-color" content="#121211">
@@ -390,105 +277,74 @@ export function homePage({ signedIn = false, tools = false, ga = '', v = '' } = 
 <meta name="google-site-verification" content="qnLsBOH7W_9FmBJnJ5bKtOJWl1kb0Xk0DHUlPoOr2cs">
 <meta name="msvalidate.01" content="C64479D40ED0CEA5FE903AFE5EBF9C42">
 <link rel="icon" type="image/svg+xml" href="${FAVICON}">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="${FONTS}">
+<link rel="preload" href="/fonts/sn-pro-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style></head>
 <body data-page="home:">
 <header class="top"><div class="wrap">
   <a class="brand" href="/home" aria-label="Kauzl home">${owl(30, { variant: 'paper' })}<span class="word">kauzl</span></a>
-  <nav class="links" aria-label="Sections"><a href="#features">Features</a><a href="#how">How it works</a>${toolsLink('<a class="keep" href="/tools/">Free tools</a><a href="/guides/">Blog</a>')}</nav>
+  <nav class="links" aria-label="Sections"><a href="#inside">Feed demo</a><a href="#how">How it works</a><a href="#connects">Connections</a>${toolsLink('<a class="keep" href="/tools/">Free tools</a><a href="/guides/">Blog</a>')}</nav>
   <a class="btn ghost small" href="${enter}">Open Kauzl</a>
 </div></header>
 
 <main>
-  <div class="hero"><div class="wrap hero-in">
-    <h1>Know why your<br>traffic changed.</h1>
-    <div>
-      <p class="lead">Kauzl puts traffic and sign-ups on the same calendar as your releases and campaigns. No tracking script needed.</p>
-      <div class="ctas">
-        <a class="btn accent" href="${enter}">Open Kauzl</a>
-        <a class="demo-link" href="#inside">Try the demo<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v12m-5-5 5 5 5-5"/></svg></a>
-      </div>
+  <div class="hero"><div class="wrap">
+    <h1>Your products, <span>one feed.</span></h1>
+    <p class="lead">Connect GitHub, your hosting provider, social accounts and analytics. See what shipped, what broke and how your numbers changed.</p>
+    <div class="ctas">
+      <a class="btn accent" href="${enter}">${signedIn ? 'Open my feed' : 'Build my feed'}</a>
+      <a class="demo-link" href="#inside">Try the demo<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v12m-5-5 5 5 5-5"/></svg></a>
     </div>
   </div></div>
 
-  <section id="inside" class="showcase">
-    <div class="tour-stage"><div class="wrap">
-      <div class="tour-frame">
-        <div class="tour-guide">
-          <p><b>Sample site</b><span>The sign-up button moved on Nov 10. Select <strong>Nov 11</strong> to see what happened.</span></p>
-          <a class="tour-link" href="/tour/">Full tour <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
-        </div>
-        <iframe src="/tour/?embed=1&amp;only=timeline&amp;theme=dark" title="Kauzl’s Trends, with sample data"></iframe>
-      </div>
-    </div></div>
-    <div class="wrap">
-    <div class="reads">
-      <p>Reads what you already use</p>
-      <ul>${Object.entries(HOME_LOGOS).map(([key, svg]) => `<li title="${BRAND_NAMES[key]}"><span role="img" aria-label="${BRAND_NAMES[key]}">${svg}</span></li>`).join('')}</ul>
-    </div>
+  <section id="inside" class="showcase" aria-label="Interactive feed demo"><div class="wrap">
+    ${SAMPLE_FEED}
   </div></section>
 
-  <section id="features"><div class="wrap">
-    <p class="kicker">Why a calendar</p><h2 class="title">Everything that happened, in one place</h2>
-    <p class="sub">Your visits are in Google Analytics, releases in GitHub, deploys in Vercel, posts on Reddit, alerts in your inbox. When a number moves, the reason is in another tab, under a date you match up yourself. Kauzl puts it all on one calendar, so the why sits on the same day as the number.</p>
-    <div class="why">
-      <figure class="why-b"><figcaption><span>Today</span>Six tabs, six dates</figcaption>
-        <div class="why-tabs">${WHY_TABS.map(([tool, says]) => `<div class="why-tab"><span class="why-tt"><i></i><i></i><i></i>${tool}</span><p>${says}</p></div>`).join('')}</div>
-        <p class="why-cap">You line the dates up in your head.</p></figure>
-      <div class="why-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
-      <figure class="why-a"><figcaption><span>In Kauzl</span>One calendar, one day</figcaption>
-        <div class="why-app">
-          <div class="why-week">${WHY_WEEK.map(([d, n, v, marks]) => `<div class="why-cd${d === 'Thu' ? ' on' : ''}" style="--h:${Math.round(Math.min(1, v / 90) * 100)}%"><span class="wd">${d}</span><span class="dn">${n}${marks.map((m) => WHY_ICON[m]).join('')}</span><b>${v}</b></div>`).join('')}</div>
-          <div class="why-pick"><div class="why-ph"><b>Thu 13 Nov</b><span><b>88</b> visits · usually 40</span></div>
-            ${WHY_DAY.map(([icon, what, note, tone]) => `<div class="why-row">${WHY_ICON[icon]}<span>${what}</span><span class="${tone}">${note}</span></div>`).join('')}
-          </div>
+  <section id="how"><div class="wrap how">
+    <div><p class="kicker">How it works</p><h2 class="title">Build a feed for each product.</h2>
+      <p class="sub">Kauzl checks your connected accounts for updates. Catch up on the web or in the iPhone app.</p>
+    </div>
+    <ol class="steps">
+      <li><div><h3>Connect your accounts</h3><p>Open Account → Connections to link your services. In Sites &amp; products, choose the repository, hosting project and analytics property for each product.</p></div></li>
+      <li><div><h3>Catch up on what changed</h3><p>Home shows updates across your products. Select Hosting to check deploys and server warnings, or Social to read posts and mentions.</p></div></li>
+      <li><div><h3>See what followed a post</h3><p>Share a launch on Reddit. Kauzl compares visits on launch day and the day after with what you usually get.</p></div></li>
+    </ol>
+  </div></section>
+
+  <section id="features" class="soft"><div class="wrap">
+    <p class="kicker">Inside the Orbit Notes example</p>
+    <h2 class="title">Did the traffic turn into sign-ups?</h2>
+    <p class="sub">Orbit Notes usually gets 160 visits a day. On launch day it got 420. Here’s how you could investigate that spike.</p>
+    <div class="follow-up">
+      <div><h3>Find the source of the spike</h3>
+        <p>Open the traffic update and scroll through the launch day numbers. Reddit sent 268 of the 420 visits, mostly to the new templates page.</p>
+        <div class="query referrals">
+          <span>${mark('analytics')} Launch day visits</span>
+          <p><b>268</b> from Reddit</p>
+          <p><b>152</b> from other sources</p>
         </div>
-        <p class="why-cap">The reason sits on the same day as the number.</p></figure>
+      </div>
+      <div><h3>Check your own database</h3>
+        <p>Save a read-only SQL query that counts sign-ups by campaign. Run it on demand or schedule it daily to track results in Trends.</p>
+        <div class="query">
+          <span>${mark('postgres')} Daily sign-ups</span>
+          <p><b>31</b> on launch day</p>
+          <p><b>12</b> on a typical day</p>
+        </div>
+      </div>
     </div>
-    <div class="qa-claude">
-      <div><h3>${AGENT.q.replace('your agent', '<em>your agent</em>')}</h3><p>${AGENT.a}</p></div>
-      <div class="b-vis">${AGENT.visual}</div>
-    </div>
+    <p class="attribution"><strong>19 of those 31 sign-ups came through the Reddit post.</strong> Orbit Notes shared a ${tools ? '<a href="/tools/utm-builder/">tagged link</a>' : 'tagged link'} and saved the campaign with each new account.</p>
   </div></section>
 
   <section id="connects"><div class="wrap">
-    <p class="kicker">Plugs into what you ship with</p><h2 class="title">Everything you use, one verdict</h2>
-    <p class="sub">Connect what you already use, read-only. Kauzl lines it all up on one timeline, so a dip has a reason next to it.</p>
+    <p class="kicker">Connections</p><h2 class="title">Connect the accounts behind each product.</h2>
+    <p class="sub">Add a database for custom metrics, or use Reddit cycles to follow your posts. Here are some of the sources in Account → Connections.</p>
     <div class="srcs">
-      ${HUB_IN.map(([group, items]) => `<div><h3>${group}</h3><ul>${items.map(([key, name]) => `<li>${mark(key)}${name}</li>`).join('')}</ul></div>`).join('\n      ')}
+      ${CONNECTIONS.map(column => `<div>${column.map(([group, items]) => `
+        <h3>${group}</h3>
+        <ul>${items.map(([key, name]) => `<li>${mark(key)}${name}</li>`).join('')}</ul>`).join('')}
+      </div>`).join('')}
     </div>
-    <div class="own">
-      <div><h3>And the numbers only your app knows</h3>
-        <p>Sign-ups, revenue, daily active users, trial starts. Bring them in as custom metrics and they sit on the same timeline as your traffic.</p>
-        <ul><li>Read from Cloudflare D1 with a SELECT query</li><li class="soon">Send from your own code, cron or Zapier<span class="soon-tag">Soon</span></li></ul></div>
-      <pre class="v-term" aria-label="Example: sending a daily number to Kauzl"><span class="you"># once a day, from anywhere</span>
-curl -X POST https://kauzl.com/m/&lt;metric-key&gt; \\
-  -d '{"day": "2026-11-19", "value": 41}'
-
-<span class="ai">✓</span> Sign-ups · 41 · on the timeline</pre>
-    </div>
-  </div></section>
-
-  <section id="how" class="soft"><div class="wrap how">
-    <div><p class="kicker">How it works</p><h2 class="title">Set up in a few minutes</h2>
-    <p class="sub">No new tracking script. Connect what you already use, read-only, and your calendar fills in within minutes.</p></div>
-    <ol class="steps">
-      <li><div><h3>Connect Google</h3><p>Add a read-only Google key, then pick your Analytics property and Search Console site.</p>
-        <div class="st-vis" aria-hidden="true">
-          <div class="st-row"><span class="k">Google Analytics 4</span><span class="v">acme.com · web</span><span class="st-ok">✓ Read-only</span></div>
-          <div class="st-row"><span class="k">Search Console</span><span class="v">sc-domain:acme.com</span><span class="st-ok">✓ Read-only</span></div>
-        </div></div></li>
-      <li><div><h3>Add what you ship</h3><p>Link the GitHub repo, store listing and accounts you post from, so releases and posts land in Trends.</p>
-        <div class="st-vis" aria-hidden="true">
-          <div class="st-row"><span class="k">GitHub</span><span class="v">acme/web</span><span class="st-ok">✓ Releases</span></div>
-          <div class="st-row"><span class="k">Reddit</span><span class="v">u/acme_team</span><span class="st-ok">✓ Posts</span></div>
-          <div class="st-row"><span class="k">Chrome Web Store</span><span class="v">Acme for Chrome</span><span class="st-add">+ Add</span></div>
-        </div></div></li>
-      <li><div><h3>Open the calendar</h3><p>Pick a day to see what moved and why, next to what you shipped. Alerts and to-dos wait in the Inbox.</p>
-        <div class="st-vis" aria-hidden="true"><div class="st-story"><span class="who">${owl(20, { variant: 'paper' })}</span>
-          <p><b>Sign-ups up 18% since the pricing change</b>, more than a normal week moves. The Reddit post on Thursday added 54 visits.</p></div></div></div></li>
-    </ol>
   </div></section>
 
   <section id="faq"><div class="wrap faq-wrap">
@@ -496,29 +352,30 @@ curl -X POST https://kauzl.com/m/&lt;metric-key&gt; \\
     <div><div class="faq">
       ${FAQ.map(([q, a], i) => `<details${i ? '' : ' open'}><summary>${q}</summary><p>${a}</p></details>`).join('\n      ')}
     </div>
-    <p class="faq-more">Rather see it? <a href="#inside">Try the demo</a>.</p></div>
+    <p class="faq-more"><a href="/tour/">Explore the full product tour →</a></p></div>
   </div></section>
 
   <section id="early-access"><div class="wrap">
     <div class="final">
       <div>${owl(56, { variant: 'paper' })}
+        <h2>Build your product’s feed.</h2>
         <div class="ctas">
-          <a class="btn accent" href="https://get.kazekit.com/kauzl">Download Kauzl for Mac</a>
-          <a class="btn ghost" href="${enter}">Open Kauzl</a>
+          <a class="btn accent" href="${enter}">Open web app</a>
+          <a class="btn ghost" href="${phone}">Open phone view</a>
         </div>
-        <p class="fine">Apple silicon · macOS 13.5 or later${signedIn ? '' : ' · <a href="/login">Sign in</a>'}</p>
+        <p class="fine">${signedIn ? 'Sign in' : '<a href="/login">Sign in</a>'} with the same account on the web and in the iPhone app to see the same feed.</p>
       </div>
     </div>
   </div></section>
 </main>
 
 <footer><div class="wrap">
-  <div class="foot-brand">${owl(40)}<div><p class="word">kauzl</p><p>The owl that watches your site, day by day.</p><p class="foot-why"><b>Why an owl</b> · <em>Kauz</em> is German for a small owl, and Kauzl sounds like “causal”. Its left eye is before you shipped, the right one after.</p></div></div>
-  <nav class="foot-col" aria-label="Kauzl"><h2>Kauzl</h2><ul><li><a href="#inside">Try the demo</a></li><li><a href="#features">Features</a></li><li><a href="#how">How it works</a></li><li><a href="#faq">FAQ</a></li><li><a href="${enter}">Open Kauzl</a></li><li><a href="/privacy">Privacy policy</a></li><li><a href="/terms">Terms of service</a></li></ul></nav>
+  <div class="foot-brand">${owl(40)}<div><p class="word">kauzl</p><p>A news feed for your product.</p><p class="foot-why"><b>Why an owl</b> · <em>Kauz</em> is German for a small owl, and Kauzl sounds like “causal”. Its left eye is before you shipped, the right one after.</p></div></div>
+  <nav class="foot-col" aria-label="Kauzl"><h2>Kauzl</h2><ul><li><a href="#inside">Try the demo</a></li><li><a href="#features">Traffic and sign-ups</a></li><li><a href="#how">How it works</a></li><li><a href="#faq">FAQ</a></li><li><a href="${enter}">Open Kauzl</a></li><li><a href="/privacy">Privacy policy</a></li><li><a href="/terms">Terms of service</a></li></ul></nav>
 ${tools ? `  <nav class="foot-col" aria-label="Free tools"><h2>Free tools</h2><ul>${FREE_TOOLS.map(([slug, name]) => `<li><a href="/tools/${slug}/">${name}</a></li>`).join('')}<li><a href="/tools/">All tools →</a></li></ul></nav>
   <nav class="foot-col" aria-label="Blog"><h2>Blog</h2><ul>${MODULES.flatMap(m => m.lessons).slice(0, 4).map(post => `<li><a href="/guides/${post.slug}/">${post.name}</a></li>`).join('')}<li><a href="/guides/">All articles →</a></li></ul></nav>
 ` : ''}</div></footer>
-<script src="/home.js${q}" defer></script>
+<script src="/home.js?v=${FEED_VERSION}" defer></script>
 ${tools ? `<script type="module" src="/tools/assets/site.js${q}"></script>` : ''}
 ${tools && /^(GTM|G)-[A-Z0-9]+$/.test(ga) ? `<script defer src="/tools/assets/ga.js${q}" data-ga="${ga}"></script>` : ''}
 </body></html>`;

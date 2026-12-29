@@ -170,16 +170,16 @@ function sectionize(html) {
 }
 
 function ctaCompact() {
-  return `<aside class="cta-mini" id="early-access"><div><b>See your traffic on a calendar</b><p>Compare visits and sign-ups with the day you shipped a change.</p></div><a class="btn amber" href="${APP}/start">Open Kauzl</a></aside>`;
+  return `<aside class="cta-mini" id="early-access"><div><b>Follow your product</b><p>Get releases, alerts and traffic changes in one feed on the web or in the iPhone app.</p></div><a class="btn amber" href="${APP}/start">Open Kauzl</a></aside>`;
 }
 
 function cta(c = {}) {
-  return `<aside class="mac-download" id="early-access" aria-label="Kauzl for Mac">
+  return `<aside class="app-cta" id="early-access" aria-label="Kauzl on the web and iPhone">
 ${owl(54, { variant: 'paper' })}
 <div><h2>${c.title || 'See what changed after your launch.'}</h2>
-<p>${c.text || 'Compare traffic and sign-ups with your releases and campaigns on one calendar.'}</p></div>
-<div class="mac-action"><a class="btn amber" href="https://get.kazekit.com/kauzl">Download Kauzl for Mac ↓</a>
-<small>Apple silicon · macOS 13.5 or later</small></div>
+<p>${c.text || 'Follow releases, campaigns and changes in traffic and sign-ups in one feed.'}</p></div>
+<div class="app-action"><a class="btn amber" href="${APP}/start">Open web app</a>
+<a href="${APP}/start?view=phone">Open phone view</a></div>
 </aside>`;
 }
 

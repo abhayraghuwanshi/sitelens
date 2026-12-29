@@ -493,16 +493,16 @@ body[data-page="index:tools"] {
 #ai-search { --tone: var(--gold); }
 #publishing { --tone: var(--coral); }
 .col .row .ic { color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); }
-.mac-download { display: flex; align-items: center; gap: 24px; padding: 28px 32px; margin: 56px auto 0; border: 1px solid #353532; background: #1a1a19; color: #f0efec; border-radius: 14px; }
-.mac-download h2 { margin: 0 0 6px; font: 700 24px/1.2 var(--head); }
-.mac-download p { color: #c3c2b7; margin: 0; max-width: 54ch; }
-.mac-action { margin-left: auto; flex: none; text-align: center; }
-.mac-action small { display: block; margin-top: 6px; color: #c3c2b7; }
+.app-cta { display: flex; align-items: center; gap: 24px; padding: 28px 32px; margin: 56px auto 0; border: 1px solid #353532; background: #1a1a19; color: #f0efec; border-radius: 14px; }
+.app-cta h2 { margin: 0 0 6px; font: 700 24px/1.2 var(--head); }
+.app-cta p { color: #c3c2b7; margin: 0; max-width: 54ch; }
+.app-action { margin-left: auto; flex: none; text-align: center; }
+.app-action a + a { display: block; margin-top: 10px; color: #f0efec; font-size: 14px; }
 @media (max-width: 900px) {
   .features { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cols { grid-template-columns: 1fr; }
-  .mac-download { flex-direction: column; text-align: center; gap: 14px; padding: 24px; }
-  .mac-action { margin: 0; }
+  .app-cta { flex-direction: column; text-align: center; gap: 14px; padding: 24px; }
+  .app-action { margin: 0; }
 }
 @media (max-width: 680px) {
   .directory-head .wrap { grid-template-columns: 1fr; padding-block: 22px 14px; gap: 10px; }

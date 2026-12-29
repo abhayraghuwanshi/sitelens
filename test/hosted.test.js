@@ -178,7 +178,9 @@ test('invited users sign in with a secure cookie', async () => {
   assert.equal((await signIn('bob@example.com')).done.headers.location, '/');
   // Signed in, / is the app and the home page's button goes straight in.
   assert.doesNotMatch((await call('/', { cookie })).body, /Did what you shipped/);
-  assert.match((await call('/home', { cookie })).body, /href="\/">Open Kauzl/);
+  const home = await call('/home', { cookie });
+  assert.match(home.body, /href="\/">Open Kauzl/);
+  assert.match(home.body, /href="\/phone">Open phone view/);
 });
 
 test('sign-in asks Google for openid email only; the Google card’s sign-in connects the data, extras only when asked', async () => {
@@ -523,7 +525,12 @@ test('robots.txt keeps crawlers out of the app and points at the tools sitemap',
 
 test('home and sign-in pages may load the brand fonts; both link the free tools', async () => {
   const home = await call('/');
-  assert.match(home.headers['content-security-policy'], /font-src https:\/\/fonts\.gstatic\.com/);
+  assert.match(home.headers['content-security-policy'], /font-src 'self'/);
+  assert.match(home.body, /font-family: 'SN Pro Variable'/);
+  assert.doesNotMatch(home.body, /fonts\.googleapis\.com|Bricolage Grotesque|Host Grotesk/);
+  const font = await call('/fonts/sn-pro-latin-wght-normal.woff2');
+  assert.equal(font.headers['content-type'], 'font/woff2');
+  assert.equal(font.body.slice(0, 4), 'wOF2');
   assert.doesNotMatch(home.headers['content-security-policy'], /script-src[^;]*unsafe-inline/);
   assert.match(home.body, /href="\/tools\/did-it-work\/"/);
   // Stamped with the tools build's version, so a tools deploy gets past CDN caches.
@@ -558,8 +565,7 @@ test('the tour is public: the design with sample data, frameable only by the hom
   assert.match(js.body, /tour start/);
   assert.doesNotMatch(js.body, /onchange=/);
   assert.equal((await call('/tour?to=search')).headers.location, '/tour/?to=search');
-  // The home page frames it.
-  assert.match((await call('/')).body, /<iframe src="\/tour\/\?embed=1&amp;only=timeline&amp;theme=dark"/);
+  assert.match((await call('/')).body, /href="\/tour\/">Explore the full product tour/);
 });
 
 test('the old live demo is gone: /demo goes to the tour, and its old cookie opens nothing', async () => {
@@ -600,14 +606,33 @@ function postForm(path, fields, { cookie, origin = ORIGIN, ip, visitor } = {}) {
 }
 const waitlisted = () => gateway.db.prepare('SELECT email, source FROM waitlist ORDER BY email').all().map((r) => ({ ...r }));
 
-test('home offers the Mac download and the waitlist API rejects bad emails, bots and other sites', async () => {
+test('home offers the web and phone apps and the waitlist API rejects bad emails, bots and other sites', async () => {
   const home = await call('/');
-  assert.ok(home.body.includes('href="https://get.kazekit.com/kauzl">Download Kauzl for Mac'));
+  assert.ok(home.body.includes('href="/start">Open web app'));
+  assert.ok(home.body.includes('href="/start?view=phone">Open phone view'));
+  assert.doesNotMatch(home.body, /for Mac|Apple silicon|macOS|get\.kazekit\.com\/kauzl/i);
   assert.match(home.body, /href="\/start">Open Kauzl/);
-  assert.match(home.body, /Apple silicon/);
+  assert.match(home.body, /iPhone app/);
   assert.doesNotMatch(home.body, /Request invite|Request an account invitation/);
   assert.match(home.body, /href="#inside">Try the demo/);
-  assert.match(home.body, /Sample site.*Select <strong>Nov 11<\/strong>/);
+  assert.match(home.body, /Sample feed/);
+  assert.match(home.body, /Your products <small>last 28 days/);
+  assert.match(home.body, /Memory rose from 52% to 91% in the last hour/);
+  assert.match(home.body, /aria-label="Next Orbit Notes metrics"/);
+  assert.match(home.body, /aria-label="Launch day metrics"/);
+  assert.match(home.body, /Search clicks<small>186 more than before/);
+  for (const metric of ['Visits today', 'Search clicks', 'Memory used', 'Visits', 'App Store downloads']) {
+    assert.ok(home.body.includes(`data-chart="${metric}"`));
+  }
+  assert.match(home.body, /class="headline">I built a way to turn meeting notes into tasks/);
+  assert.doesNotMatch(home.body, /Ask AI|Sample answer/);
+  assert.match(home.body, /What did you do today/);
+  assert.match(home.body, /@googleanalytics/);
+  assert.match(home.body, /420 visits that day, usually 160/);
+  for (const source of ['web', 'app', 'github', 'hosting', 'social']) {
+    assert.ok(home.body.includes(`value="${source}" aria-pressed="false"`));
+    assert.ok(home.body.includes(`data-source="${source}"`));
+  }
   assert.match(home.body, /id="early-access"/);
 
   const ok = await postForm('/waitlist', { email: ' New.Person@Example.com ', from: 'home' }, { ip: '203.0.113.1' });
@@ -802,6 +827,16 @@ async function startBrowser() {
   assert.match(set, /^__Host-kauzl-browser=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; Secure; SameSite=Lax; Max-Age=\d+/);
   return set.split(';')[0];
 }
+
+test('the phone view opens for a new browser and reuses an existing browser session', async () => {
+  const first = await call('/start?view=phone', { headers: { 'fly-client-ip': '198.51.100.220' } });
+  assert.equal(first.headers.location, '/phone');
+  const cookie = first.headers['set-cookie'][0].split(';')[0];
+  const again = await call('/start?view=phone', { cookie });
+  assert.equal(again.headers.location, '/phone');
+  assert.equal(again.headers['set-cookie'], undefined);
+  assert.equal((await call('/start?view=other', { cookie })).headers.location, '/');
+});
 
 test('no sign-in: /start opens Kauzl in this browser, with its own sealed folder', async () => {
   const one = await startBrowser();

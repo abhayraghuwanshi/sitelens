@@ -50,7 +50,7 @@ import { createStore } from './store.mjs';
 import { scopesFor, EXTRA_SCOPES } from './auth.mjs';
 import { Agent } from 'undici';
 import { guardOutgoingFetch } from './net-guard.mjs';
-import { homePage, HOME_JS } from './home.mjs';
+import { homePage, HOME_FONTS, HOME_JS } from './home.mjs';
 import { privacyPage, termsPage } from './legal.mjs';
 import { loginPage, waitlistPage, adminPage, waitlistCsv, signedInPage } from './pages.mjs';
 import { siteRequest, viewerUrl, cleanEmail } from './sharing.mjs';
@@ -109,7 +109,7 @@ const PUBLIC_CSP = [
   // Google Tag Manager / Analytics on the public pages only (tools/assets/ga.js).
   "script-src 'self' https://www.googletagmanager.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src https://fonts.gstatic.com",
+  "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com",
   "frame-ancestors 'none'",
@@ -677,7 +677,10 @@ export function createGateway({
     }
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
 
-    // The home page's script: sizes the Timeline frame to the Timeline (server/home.mjs).
+    if (HOME_FONTS.has(url.pathname)) {
+      return res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=86400' }).end(HOME_FONTS.get(url.pathname));
+    }
+    // The home page's script: filters the sample feed by source (server/home.mjs).
     if (url.pathname === '/home.js') {
       return res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).end(HOME_JS);
     }
@@ -703,11 +706,12 @@ export function createGateway({
     // Use Kauzl in this browser, no sign-in.
     if (url.pathname === '/start') {
       if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405, { Allow: 'GET, HEAD' }).end();
-      if (sessionUser(req) || browserUser(req)) return res.writeHead(302, { Location: '/' }).end();
+      const destination = url.searchParams.get('view') === 'phone' ? '/phone' : '/';
+      if (sessionUser(req) || browserUser(req)) return res.writeHead(302, { Location: destination }).end();
       if (limited(req)) return redirectLogin(res, 'Too many tries. Wait a few minutes.');
       const secret = randomBytes(32).toString('base64url');
       res.setHeader('Set-Cookie', `${BROWSER_COOKIE}=${secret}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${BROWSER_DAYS * 86_400}`);
-      return res.writeHead(302, { Location: '/' }).end();
+      return res.writeHead(302, { Location: destination }).end();
     }
     if (url.pathname === '/login') {
       if (sessionUser(req)) return res.writeHead(302, { Location: '/' }).end();
