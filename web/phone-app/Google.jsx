@@ -45,7 +45,7 @@ function Connect({ google, reload }) {
       {signIn && <a class="main set-save" href={signIn} target="_blank" rel="noopener">Continue with Google</a>}
       {signIn && HOSTED && <p class="note">This opens your browser. Choose {me.data.email}, then come back here.</p>}
       <h2>{signIn ? 'Google won’t let you in?' : 'Connect with a key file'}</h2>
-      <p class="note">{signIn ? 'Google still limits who can sign in this way. A key file works for everyone.' : 'A key file lets Kauzl read your numbers without your password.'} You make one in Google Cloud. <a href="/#/docs?d=google" target="_blank" rel="noopener">See how, step by step</a></p>
+      <p class="note">{signIn ? 'Google may warn you that it hasn’t reviewed Kauzl yet. A key file works without that.' : 'A key file lets Kauzl read your numbers without your password.'} You make one in Google Cloud. <a href="/#/docs?d=google" target="_blank" rel="noopener">See how, step by step</a></p>
       <label class={busy ? 'wide set-file busy' : 'wide set-file'}>{busy ? 'Checking' : 'Choose key file'}<input type="file" accept="application/json,.json" onChange={useKey} disabled={busy} /></label>
       {error && <p class="note bad" role="alert">{error}</p>}
     </>

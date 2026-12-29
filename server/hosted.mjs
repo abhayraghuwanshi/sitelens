@@ -47,7 +47,7 @@ import { createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { createApp, selfFetch } from './index.mjs';
 import { createMcp } from './mcp.mjs';
 import { createStore } from './store.mjs';
-import { scopesFor, EXTRA_SCOPES } from './auth.mjs';
+import { scopesFor, EXTRA_SCOPES, keepKey } from './auth.mjs';
 import { Agent } from 'undici';
 import { guardOutgoingFetch } from './net-guard.mjs';
 import { CAN_LINK, clientDocument } from './connect.mjs';
@@ -609,6 +609,7 @@ export function createGateway({
     const refreshToken = token.refresh_token || (previous?.mode === 'oauth' ? previous.refreshToken : '');
     if (!refreshToken) return consented;
     await app.store.update((s) => {
+      keepKey(s);
       s.auth = {
         mode: 'oauth',
         accessToken: token.access_token,

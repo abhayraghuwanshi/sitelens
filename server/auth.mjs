@@ -78,6 +78,11 @@ export class AuthError extends Error {
   }
 }
 
+// Signing in over a service account key sets the key aside; signing out brings it back.
+export const keepKey = (s) => {
+  if (s.auth?.mode === 'service') s.savedKey = s.auth;
+};
+
 export function createAuth({ store, port, env = process.env, fetchImpl = fetch }) {
   const clientId = env.GOOGLE_CLIENT_ID || '';
   const clientSecret = env.GOOGLE_CLIENT_SECRET || '';
@@ -158,7 +163,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
     oauthAvailable: Boolean(clientId && clientSecret),
 
     async status() {
-      const { auth, installsAuth } = await store.get();
+      const { auth, installsAuth, savedKey } = await store.get();
       const installs = installsAuth ? { installs: { email: installsAuth.email || '', ...(installsAuth.broken ? { broken: true } : {}) } } : {};
       if (!auth) return { connected: false, oauthAvailable: this.oauthAvailable, ...installs };
       return {
@@ -171,6 +176,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
         // Google refused the saved sign-in: it needs signing in again.
         ...(auth.broken ? { broken: auth.broken.message } : {}),
         oauthAvailable: this.oauthAvailable,
+        ...(savedKey ? { savedKey: savedKey.email } : {}),
         ...installs,
       };
     },
@@ -225,6 +231,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
       if (!accessToken) throw new AuthError('Paste an access token (it starts with ya29.).');
       const info = await tokenInfo(accessToken);
       await store.update((s) => {
+        keepKey(s);
         s.auth = { mode: 'token', accessToken, ...info };
       });
       return info;
@@ -236,6 +243,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
       const fresh = await mintService(sa);
       await store.update((s) => {
         s.auth = { mode: 'service', email: sa.clientEmail, scopes: SERVICE_SCOPES, serviceAccount: sa, ...fresh };
+        s.savedKey = null;
       });
       return { email: sa.clientEmail, scopes: SERVICE_SCOPES };
     },
@@ -287,6 +295,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
       }
       const previous = (await store.get()).auth;
       await store.update((s) => {
+        keepKey(s);
         s.auth = {
           mode: 'oauth',
           accessToken: payload.access_token,
@@ -300,7 +309,8 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
 
     async signOut() {
       await store.update((s) => {
-        s.auth = null;
+        s.auth = s.savedKey || null;
+        s.savedKey = null;
       });
     },
   };

@@ -122,3 +122,24 @@ test('a second sign-in reads extension installs, and the service account keeps t
   await assert.rejects(auth.finish({ code: 'c', state: begin().get('state') }), /tick the Google Analytics box/);
   assert.equal(state.installsAuth, null);
 });
+
+test('signing in with Google keeps the key it replaces, and signing out brings it back', async () => {
+  const state = {};
+  const fetchImpl = async (url, init) => (String(url).includes('tokeninfo') ? Response.json({ email: 'me@x.com', scope: 'openid', expires_in: 3600 })
+    : Response.json({ access_token: new URLSearchParams(String(init.body)).get('grant_type') === 'authorization_code' ? 'mine' : 'sa', refresh_token: 'r', expires_in: 3600 }));
+  const auth = createAuth({ store: memoryStore(state), port: 1, env, fetchImpl });
+  const signIn = async () => auth.finish({ code: 'c', state: new URL(auth.startUrl()).searchParams.get('state') });
+  const { email } = await auth.useServiceAccount(keyFile);
+  await signIn();
+  await signIn(); // twice: the key stays kept
+  const status = await auth.status();
+  assert.equal(status.email, 'me@x.com');
+  assert.equal(status.savedKey, email);
+  assert.ok(!JSON.stringify(status).includes('PRIVATE KEY'));
+  await auth.signOut();
+  assert.deepEqual([state.auth.mode, state.auth.email, state.savedKey], ['service', email, null]);
+  state.auth.expiresAt = 0;
+  assert.equal(await auth.token(), 'sa', 'the key still works');
+  await auth.signOut();
+  assert.equal(state.auth, null, 'removing the key itself removes it');
+});

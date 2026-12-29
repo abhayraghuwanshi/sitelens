@@ -22,7 +22,7 @@ The hosted version is invite-only and serves `https://kauzl.com`. The gateway, `
    - Authorized redirect URIs:
      - `https://kauzl.com/login/callback` (signing in to Studio)
      - `https://kauzl.com/auth/callback` (connecting GA4 and Search Console inside the app)
-   - On the OAuth consent screen, keep **Publishing status: Testing** and add every invited email as a **test user** (up to 100). In Testing mode the sensitive scopes need no Google verification. Refresh tokens expire after 7 days in Testing mode, so users reconnect Google weekly until the app is verified.
+   - On the OAuth consent screen, set **Publishing status: In production**. Signing in to Studio needs no review. Connecting Google Analytics uses a sensitive scope (`analytics.readonly`): until Google verifies it, people see an "unverified app" warning and at most 100 accounts can ever connect. A service account key works without either.
    - Enable the Google Analytics Admin, Google Analytics Data, Search Console, BigQuery and Cloud Logging APIs on the project.
 
 2. **Fly app and volume.**
@@ -86,7 +86,7 @@ The Studio app itself is never tracked.
 
 ## Day to day
 
-- **Invite someone.** Add them as a test user in Google Cloud, then run `fly secrets set ALLOWED_EMAILS="…,new@example.com"`. Setting a secret restarts the app, which takes a few seconds.
+- **Invite someone.** Run `fly secrets set ALLOWED_EMAILS="…,new@example.com"`. Setting a secret restarts the app, which takes a few seconds.
 - **Remove someone.** Take their email out of `ALLOWED_EMAILS`. Their data stays in `/data/users/<id>/` until you delete it.
 - **Logs:** `fly logs`.
 - **Backups.** Fly snapshots the volume daily and keeps 14 days (`fly volumes snapshots list`). Snapshots are useless without `MASTER_KEY`.

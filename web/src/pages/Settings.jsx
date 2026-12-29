@@ -551,7 +551,8 @@ function GitHubSettings({ state, sources, onChange }) {
 }
 
 // Hosted (kauzl.com): a service account key first, since signing in there only says who
-// you are; "Sign in with Google instead" stays for accounts on the Google app's test list.
+// you are; "Sign in with Google instead" is the other way in, with Google's
+// "hasn't verified this app" warning until its review of Kauzl is done.
 // Signed in with Google: BigQuery and Cloud logs are asked for only when allowed here.
 function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
   const [token, setToken] = useState('');
@@ -632,6 +633,7 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
             <button class="btn ghost danger" type="button" onClick={async () => { await api.post('/auth/signout'); onChange(); }}>{auth.mode === 'service' ? 'Remove key' : 'Sign out'}</button>
           </div>
         )}
+        {auth.savedKey && <p class="note m-0">Your key for <code>{auth.savedKey}</code> is kept. Sign out and Kauzl uses it again.</p>}
         {browser ? (
           <div class="stack">
             <b>Try the calendar with your Google data</b>
@@ -659,7 +661,7 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
               <details class="advanced">
                 <summary>Or sign in with Google instead</summary>
                 <div class="stack">
-                  <p class="note m-0">Only for Google accounts on the test-user list of Kauzl’s Google app; the key above works for everyone. Asks for Analytics and Search Console; allow BigQuery and Cloud logs afterwards, if you use them.</p>
+                  <p class="note m-0">Asks to read your Analytics and Search Console. Google may warn you first, because it hasn’t reviewed Kauzl yet. You can allow BigQuery and Cloud logs afterwards, if you use them.</p>
                   <a class="btn self-start" href={googleHref()}>{auth.mode === 'oauth' ? 'Sign in with Google again' : 'Sign in with Google'}</a>
                 </div>
               </details>
