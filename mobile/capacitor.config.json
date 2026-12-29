@@ -2,8 +2,8 @@
   "appId": "com.kazekit.kauzl",
   "appName": "Kauzl",
   "webDir": "www",
-  "backgroundColor": "#c6ddfb",
+  "backgroundColor": "#e4e7ea",
   "server": { "allowNavigation": ["kauzl.com"], "errorPath": "index.html" },
   "ios": { "contentInset": "never", "scrollEnabled": true },
-  "plugins": { "SystemBars": { "style": "LIGHT" } }
+  "plugins": { "SystemBars": { "style": "DEFAULT" } }
 }
