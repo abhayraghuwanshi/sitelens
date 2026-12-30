@@ -32,6 +32,7 @@ function Post({ card: c, of, go, ask, later }) {
       {c.text && <p>{c.text}</p>}
       {(c.quote || alone) && <div class="h-said">{c.quote && <blockquote>“{c.quote}”</blockquote>}{alone && <Crowd art={c.art} />}</div>}
       {c.art && !alone && <Crowd art={c.art} />}
+      {c.under?.length > 0 && <ul class="h-under">{c.under.map((r) => <li key={r.id}><Row r={r} to={goes(r.open, of)} go={go} bare /></li>)}</ul>}
       {(act || c.ask || c.later) && (
         <div class="h-btns">
           {act && <Tap to={act} go={go} class={c.need ? 'h-btn h-solid' : 'h-btn'}>{c.act.label}</Tap>}
@@ -65,12 +66,12 @@ export function List({ title, rows, of, go }) {
   return <><h2 class="h-small">{title}</h2><ul class="h-rows">{rows.map((r) => <li key={r.id}><Row r={r} to={goes(r.open, of)} go={go} mark={mark && r.need} /></li>)}</ul></>;
 }
 
-function Row({ r, to, go, mark }) {
+function Row({ r, to, go, mark, bare }) {
   const inside = (
     <>
       <span class="grow"><span class="h-name">{r.title}{mark && <i class="h-dot" role="img" aria-label="Needs you" />}</span>{r.sub && <small>{r.sub}</small>}</span>
       {r.value && <b>{r.value}</b>}
-      {to && <Go />}
+      {to && !bare && <Go />}
     </>
   );
   return to ? <Tap to={to} go={go} class="h-row">{inside}</Tap> : <div class="h-row">{inside}</div>;

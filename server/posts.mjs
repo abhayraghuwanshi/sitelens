@@ -33,10 +33,16 @@ import { sourceFamily } from './journey.mjs';
 import { createCache } from './cache.mjs';
 import { UTM_SOURCES } from '../shared/utm.js';
 import { BRAND_MARKS } from '../shared/brand-marks.js';
+import { plain, talkReader } from './post-talk.mjs';
 
 const DAY = 86_400_000;
 const USER_AGENT = 'node:kauzl:0.2 (local analytics dashboard)';
 const WINDOW_DAYS = 3;
+// How long after a look a post is looked at again, by its age: the first days are the busy ones.
+const LOOK = [[3 * DAY, 15 * 60_000], [10 * DAY, 2 * 3_600_000], [30 * DAY, 6 * 3_600_000]];
+const LOOKS = 10; // posts looked at in one go
+const FRESH = 5 * 60_000; // opened within this long of the last look: not asked again
+const lookEvery = (age) => LOOK.find(([most]) => age < most)?.[1] || Infinity;
 
 export const PLATFORMS = {
   reddit: { label: 'Reddit', family: 'Reddit', fetch: true, handle: 'u/username' },
@@ -62,6 +68,16 @@ CREATE TABLE IF NOT EXISTS posts (
   hidden INTEGER DEFAULT 0, updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS posts_created ON posts (created_at);
+CREATE TABLE IF NOT EXISTS post_comments (
+  post_id TEXT NOT NULL, id TEXT NOT NULL, by TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, id)
+);
+-- A row each time a number is another one: what a post gained lately is the difference.
+CREATE TABLE IF NOT EXISTS post_counts (
+  post_id TEXT NOT NULL, at INTEGER NOT NULL, points INTEGER, comments INTEGER, came INTEGER,
+  PRIMARY KEY (post_id, at)
+);
+CREATE TABLE IF NOT EXISTS post_checks (post_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 `;
 
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -330,8 +346,6 @@ export function xPostedAt(number, now = Date.now()) {
   return at >= Date.UTC(2019, 0, 1) && at <= now ? at : 0;
 }
 
-const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ', mdash: '—', ndash: '–', hellip: '…' };
-const plain = (s) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, n, hex, name) => (name ? NAMED[name.toLowerCase()] ?? all : String.fromCodePoint(n ? Number(n) : parseInt(hex, 16))));
 // A title ends between words, not inside one.
 const titleOf = (text) => {
   const line = text.split('\n').map((l) => l.trim()).find(Boolean) || '';
@@ -489,6 +503,100 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     }
   }
 
+  /* --- what people said under your posts --- */
+
+  const reading = new Map();
+  // Asks the place about one post. Best effort, and one at a time per post.
+  function look(r) {
+    if (!reading.has(r.id)) reading.set(r.id, lookNow(r).catch((err) => log.error('[posts]', err.message)).finally(() => reading.delete(r.id)));
+    return reading.get(r.id);
+  }
+  async function lookNow(r) {
+    const read = talkReader(r);
+    let got = null;
+    try {
+      got = read && await read((url, init) => request(url, init), { redditToken: async () => mentions.redditToken() });
+    } catch { /* it's asked again later */ }
+    if (!db) return; // stopped meanwhile
+    db.prepare('INSERT OR REPLACE INTO post_checks (post_id, at) VALUES (?, ?)').run(r.id, now());
+    if (got) {
+      const named = r.title && r.title !== titleFrom(r.permalink);
+      db.prepare("UPDATE posts SET title = ?, text = COALESCE(NULLIF(text, ''), ?), handle = COALESCE(NULLIF(handle, ''), ?), points = ?, comments = ?, created_at = ? WHERE id = ?")
+        .run(named ? r.title : got.title || titleOf(got.text) || r.title, got.text.slice(0, 1000), got.by, got.points, got.comments, r.manual && got.at <= now() ? got.at : r.created_at, r.id);
+      const keep = db.prepare('INSERT OR REPLACE INTO post_comments (post_id, id, by, text, at) VALUES (?, ?, ?, ?, ?)');
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM post_comments WHERE post_id = ?').run(r.id);
+        for (const c of got.said) keep.run(r.id, c.id, c.by, c.text, c.at);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+    await count(r.id);
+  }
+
+  // Keeps today's numbers of a post when they're other ones than last time.
+  async function count(id) {
+    const r = open().prepare('SELECT * FROM posts WHERE id = ?').get(id);
+    if (!r) return;
+    const { came } = await whose(r);
+    if (!db) return;
+    const last = db.prepare('SELECT * FROM post_counts WHERE post_id = ? ORDER BY at DESC LIMIT 1').get(id);
+    if (last && ['points', 'comments'].every((k) => last[k] === r[k]) && last.came === came) return;
+    db.prepare('INSERT OR REPLACE INTO post_counts (post_id, at, points, comments, came) VALUES (?, ?, ?, ?, ?)').run(id, now(), r.points, r.comments, came);
+  }
+
+  // The posts whose turn it is, a few at a time, one after the other.
+  async function lookAround() {
+    const rows = open().prepare(`SELECT p.*, COALESCE(c.at, 0) AS looked FROM posts p LEFT JOIN post_checks c ON c.post_id = p.id
+      WHERE p.hidden = 0 AND p.created_at >= ? ORDER BY looked`).all(now() - LOOK.at(-1)[0]);
+    for (const r of rows.filter((x) => now() - x.looked >= lookEvery(now() - x.created_at)).slice(0, LOOKS)) await look(r);
+  }
+
+  // Whose post it is, and who came from there in its first days.
+  async function whose(r) {
+    const products = (await store.get()).products || [];
+    const sites = await store.sites();
+    const product = products.find((p) => p.id === matchProduct({ title: r.title, text: r.text, link: r.link, product: r.product }, products, sites));
+    const siteId = product ? product.siteId : r.product?.startsWith('site:') ? r.product.slice(5) : '';
+    const site = sites.find((x) => x.id === siteId);
+    const family = familyOf(r);
+    let came = null;
+    if (site && !site.demo && family) {
+      try { came = storedVisits(site.id, family, Array.from({ length: WINDOW_DAYS }, (_, i) => isoDay(r.created_at + i * DAY))); } catch (err) { log.error('[posts]', err.message); }
+    }
+    return { product, site, came };
+  }
+
+  const placeOf = (r) => ({ place: r.platform === 'other' ? hostOf(r.permalink) : PLATFORMS[r.platform]?.label || r.platform, logo: BRAND_MARKS[r.platform === 'ph' ? 'producthunt' : r.platform] ? (r.platform === 'ph' ? 'producthunt' : r.platform) : '' });
+  const same = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+  async function saidUnder(r) {
+    const mine = [r.handle, ...(await accounts()).filter((a) => a.platform === r.platform).map((a) => a.handle)];
+    return open().prepare('SELECT id, by, text, at FROM post_comments WHERE post_id = ? ORDER BY at DESC').all(r.id).map((c) => ({ ...c, you: mine.some((m) => same(m, c.by)) }));
+  }
+
+  // Your posts something happened to since then: who said what under them, and what they gained. The newest first.
+  async function news(since) {
+    const rows = open().prepare(`SELECT * FROM posts WHERE hidden = 0 AND created_at >= ? AND (
+        id IN (SELECT post_id FROM post_comments WHERE at >= ?) OR id IN (SELECT post_id FROM post_counts WHERE at >= ?))`).all(now() - 60 * DAY, since, since);
+    const out = [];
+    for (const r of rows) {
+      const said = (await saidUnder(r)).filter((c) => !c.you && c.at >= since);
+      const counts = open().prepare('SELECT * FROM post_counts WHERE post_id = ? ORDER BY at').all(r.id);
+      const last = counts.at(-1);
+      const before = counts.findLast((c) => c.at < since) || counts[0];
+      const more = (key, none) => (last && last[key] !== null && (before[key] ?? none) !== null ? Math.max(0, last[key] - (before[key] ?? none)) : 0);
+      // Likes it had when it was added aren't new. Visits weren't known yet, so they are.
+      const got = { likes: more('points', null), came: more('came', 0), comments: said.length || more('comments', null) };
+      if (!got.likes && !got.came && !got.comments) continue;
+      const { product, site } = await whose(r);
+      out.push({ id: r.id, platform: r.platform, ...placeOf(r), title: r.title || '', text: r.text || '', product: product?.id || '', site: site?.id || '', said, ...got, at: Math.max(said[0]?.at || 0, got.likes || got.came || !said.length ? last?.at || 0 : 0) });
+    }
+    return out.sort((a, b) => b.at - a.at);
+  }
+
   const fetchers = {
     async reddit(handle) {
       const token = await mentions.redditToken().catch(() => '');
@@ -536,6 +644,10 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     },
   };
 
+  function drop(id) {
+    for (const [table, key] of [['posts', 'id'], ['post_comments', 'post_id'], ['post_counts', 'post_id'], ['post_checks', 'post_id']]) open().prepare(`DELETE FROM ${table} WHERE ${key} = ?`).run(id);
+  }
+
   function save(items) {
     const t = now();
     const upsert = open().prepare(`INSERT INTO posts (id, platform, handle, title, text, permalink, link, community, points, comments, created_at, manual, updated_at)
@@ -552,7 +664,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
       if (!exists && !copy) added += 1;
       upsert.run(p.id, p.platform, p.handle, p.title, p.text, p.permalink, p.link, p.community, p.points, p.comments, p.createdAt, t);
       if (copy) {
-        open().prepare('DELETE FROM posts WHERE id = ?').run(copy.id);
+        drop(copy.id);
         if (copy.product) open().prepare('UPDATE posts SET product = COALESCE(product, ?) WHERE id = ?').run(copy.product, p.id);
         manual.delete(postKey(p.permalink));
       }
@@ -641,6 +753,8 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     open().prepare(`INSERT OR REPLACE INTO posts (id, platform, handle, title, text, permalink, link, community, points, comments, created_at, product, manual, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, 1, ?)`)
       .run(id, platform, words?.handle || '', title, words?.text || '', permalink, String(input.link || '').trim(), num(input.points), num(input.comments), at, product || null, now());
+    // Its words, likes and comments, when the place gives them soon enough. Otherwise a little later.
+    await soon(look(open().prepare('SELECT * FROM posts WHERE id = ?').get(id)));
     cache.clear();
     return { id, platform };
   }
@@ -653,7 +767,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
 
   function hide(id) {
     const row = open().prepare('SELECT manual FROM posts WHERE id = ?').get(id);
-    if (row?.manual) open().prepare('DELETE FROM posts WHERE id = ?').run(id);
+    if (row?.manual) drop(id);
     else open().prepare('UPDATE posts SET hidden = 1 WHERE id = ?').run(id);
     cache.clear();
     return { ok: true };
@@ -876,26 +990,22 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     }
   }
 
-  // One post to read, on the phone: its words, its numbers, and who came from there in its first days.
+  const soon = (work) => Promise.race([work, new Promise((done) => { setTimeout(done, 4_000).unref?.(); })]);
+
+  // One post to read, on the phone: its words, its numbers, what people said, and who came from there in its first days.
   async function glance(id) {
-    const r = open().prepare('SELECT * FROM posts WHERE id = ?').get(id);
+    const get = () => open().prepare('SELECT * FROM posts WHERE id = ?').get(id);
+    let r = get();
     if (!r) throw new ValidationError('That post isn’t in Kauzl any more.');
-    const products = (await store.get()).products || [];
-    const sites = await store.sites();
-    const product = products.find((p) => p.id === matchProduct({ title: r.title, text: r.text, link: r.link, product: r.product }, products, sites));
-    const siteId = product ? product.siteId : r.product?.startsWith('site:') ? r.product.slice(5) : '';
-    const site = sites.find((s) => s.id === siteId);
-    const family = familyOf(r);
-    const days = Array.from({ length: WINDOW_DAYS }, (_, i) => isoDay(r.created_at + i * DAY));
-    let came = null;
-    if (site && !site.demo && family) {
-      try { came = storedVisits(site.id, family, days); } catch (err) { log.error('[posts]', err.message); }
+    const reads = Boolean(talkReader(r));
+    if (reads && now() - (open().prepare('SELECT at FROM post_checks WHERE post_id = ?').get(id)?.at || 0) > FRESH) {
+      await soon(look(r));
+      r = get() || r;
     }
-    const logo = r.platform === 'ph' ? 'producthunt' : r.platform;
+    const { product, site, came } = await whose(r);
     return {
-      id: r.id, platform: r.platform, place: r.platform === 'other' ? hostOf(r.permalink) : PLATFORMS[r.platform]?.label || r.platform,
-      logo: BRAND_MARKS[logo] ? logo : '', handle: r.handle || '', title: r.title || '', text: r.text || '', date: days[0],
-      points: r.points, comments: r.comments, url: r.permalink || '', product: product?.label || site?.label || '', came,
+      id: r.id, platform: r.platform, ...placeOf(r), handle: r.handle || '', title: r.title || '', text: r.text || '', date: isoDay(r.created_at),
+      points: r.points, comments: r.comments, url: r.permalink || '', product: product?.label || site?.label || '', came, reads, said: await saidUnder(r),
     };
   }
 
@@ -937,6 +1047,8 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     recent,
     detail,
     glance,
+    news,
+    lookAround,
     annotations,
     saveAccounts,
     accountState,
@@ -949,6 +1061,9 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
       const safe = () => sync().catch((err) => log.error('[posts]', err.message));
       timers.push(setTimeout(safe, 60_000));
       timers.push(setInterval(safe, 6 * 60 * 60_000));
+      const around = () => lookAround().catch((err) => log.error('[posts]', err.message));
+      timers.push(setTimeout(around, 90_000));
+      timers.push(setInterval(around, 15 * 60_000));
       for (const timer of timers) timer.unref?.();
     },
     stop() {

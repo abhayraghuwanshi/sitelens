@@ -123,10 +123,10 @@ test('Home tells about an app the week it is added, on its own Home, and when th
   const titles = (got) => got.cards.filter((c) => c.type === 'post').map((c) => c.title);
   const fresh = await (await world()).home();
   assert.deepEqual([fresh.top, fresh.errors], [null, []]);
-  assert.deepEqual([titles(fresh).length, titles(fresh)[0]], [4, '110 people use Desk']);
-  assert.match(titles(fresh)[1], /^Pocket first came out on /);
-  assert.deepEqual(fresh.cards[0].open, { number: { site: 's1', metric: 'store:users' } });
-  assert.deepEqual(fresh.cards[1].open.thing.rows.map((r) => r.title), ['Version 1.1', 'Version 1.0']);
+  assert.deepEqual([titles(fresh).length, ...titles(fresh).slice(0, 2)], [4, 'Somebody gave you a star', '110 people use Desk']);
+  assert.match(titles(fresh)[2], /^Pocket first came out on /);
+  assert.deepEqual(fresh.cards[1].open, { number: { site: 's1', metric: 'store:users' } });
+  assert.deepEqual(fresh.cards[2].open.thing.rows.map((r) => r.title), ['Version 1.1', 'Version 1.0']);
   const own = await (await world({ added: 90 })).home({ of: 'product:p2' });
   assert.deepEqual(titles(own).map((t) => t.replace(/ on .*/, '')), ['Pocket first came out', 'Version 1.1 came out', '3 people gave Pocket 5 out of 5']);
   assert.equal(own.cards[1].quote, 'Dark mode');

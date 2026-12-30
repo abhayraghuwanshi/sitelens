@@ -8,9 +8,9 @@
 // source is caught by itself: one that fails is named in `errors` and leaves out only its own part.
 import { addDays } from './calendar.mjs';
 import { FEED_DAYS } from './feed.mjs';
-import { githubLastWords, githubRepoSeries } from './github.mjs';
+import { githubLastWords, githubPulls, githubReleaseDownloads, githubRepoSeries, githubStarDays } from './github.mjs';
 import { showsOnHome } from './home-repos.mjs';
-import { downNeeds, failedNeeds, limitNeeds, needCards, oldQuestions, questionNeeds, waitingPeople } from './phone-home-needs.mjs';
+import { downNeeds, failedNeeds, isBot, limitNeeds, needCards, oldQuestions, questionNeeds, waitingPeople } from './phone-home-needs.mjs';
 import { readNewcomers } from './phone-home-numbers.mjs';
 import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo } from './phone-home-news.mjs';
 import { domainCard, storeCards } from './phone-home-store.mjs';
@@ -37,7 +37,7 @@ export function productList({ sites, products, shown }) {
 }
 
 // Pure: everything read → the answer.
-export function buildHome({ of = '', today, all, feed, sites = [], uptime = new Map(), talk = {}, stars = [], ownerOf = () => null, usage = null, apps = [], errors = [] }) {
+export function buildHome({ of = '', today, all, feed, sites = [], uptime = new Map(), talk = {}, git = {}, posts = [], ownerOf = () => null, usage = null, apps = [], errors = [] }) {
   const own = Boolean(of);
   const ctx = { today, own, login: talk.login || '', site: of.startsWith('site:') ? of.slice(5) : of.startsWith('product:') ? of : 'all' };
   const waiting = waitingPeople(talk, { ownerOf, today });
@@ -50,7 +50,7 @@ export function buildHome({ of = '', today, all, feed, sites = [], uptime = new 
   let bits = bitsOf(feed.items).filter((b) => !(b.kind === 'issue' && asked.has(`${b.entries[0].repo}#${b.entries[0].number}`)) && !gone.has(b.item));
   const without = (used) => { bits = bits.filter((b) => !used.has(b.id)); };
 
-  const news = happened({ bits, day: lastCounted(sites), stars, back: backCards(sites, uptime, ctx), ctx });
+  const news = happened({ bits, day: lastCounted(sites), git, posts, back: backCards(sites, uptime, ctx), ctx });
   without(news.used);
   const cards = [...needCards(needs), ...news.cards];
   const known = storeCards(apps, { today, own, empty: !cards.length, starred: news.cards.some((c) => c.id === 'stars'), room: Math.max(0, CARDS - news.cards.length) });
@@ -87,7 +87,7 @@ function quiet({ top, empty, errors, name, today }) {
   return post({ id: 'quiet', name: name || 'Your products', when: dayName(today, today), title: say[0], text: say[1] });
 }
 
-export function createPhoneHome({ feed, calendar, store, products = null, metrics = null, history = null, uptime = null, githubDbPath = () => null, registeredOn = null, now = () => new Date() }) {
+export function createPhoneHome({ feed, calendar, store, products = null, metrics = null, history = null, uptime = null, githubDbPath = () => null, registeredOn = null, posts = null, now = () => new Date() }) {
   async function home({ site = 'all', of = site === 'all' ? '' : `site:${site}` } = {}) {
     const errors = [];
     const attempt = async (name, fn, none) => {
@@ -119,7 +119,17 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
       const key = isRepo ? (of.slice(5) === repo ? of : '') : p ? (allSites.some((s) => s.id === p.siteId) ? `site:${p.siteId}` : `product:${p.id}`) : !of && shown.includes(repo) ? `repo:${repo}` : '';
       return key ? all.find((x) => x.key === key) || { key, label: repo.split('/').pop(), site: '', host: '' } : null;
     };
-    const stars = (repos || []).map((r) => ({ repo: r.name, name: ownerOf(r.name)?.label, n: r.starsGained })).filter((s) => s.name);
+    // The week on GitHub, on what is yours: who gave a star, who raised a pull request, and the downloads.
+    const mineOf = (rows) => rows.map((x) => ({ ...x, name: ownerOf(x.repo)?.label })).filter((x) => x.name);
+    const starred = await attempt('GitHub', () => path && githubStarDays(path, null, week).people.filter((p) => p.at >= week[0]), []);
+    const git = await attempt('GitHub', () => path && {
+      // Just connected, the days before aren't counted yet, but who gave a star says when.
+      stars: mineOf((repos || []).map((r) => ({ repo: r.name, n: Math.max(r.starsGained, starred.filter((p) => p.repo === r.name).length) }))),
+      starred: mineOf(starred),
+      pulls: mineOf(githubPulls(path, week[0], today)).filter((p) => p.author && !isBot(p.author) && p.author.toLowerCase() !== (talk.login || '').toLowerCase()),
+      downloads: mineOf((repos || []).map((r) => ({ repo: r.name, n: r.downloads, all: r.downloadsTotal }))),
+      releases: githubReleaseDownloads(path, (repos || []).filter((r) => r.downloads > 0).map((r) => r.name)),
+    }, {});
 
     const heard = new Map((await attempt('Visits', () => history?.status().sites, [])).map((r) => [r.site, r]));
     const mine = all.filter((p) => p.site && (!of || p.key === of));
@@ -134,6 +144,10 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
     }));
     const up = await attempt('Uptime', () => uptime?.(allSites.filter((s) => mine.some((p) => p.site === s.id))), new Map());
 
+    // Posts something happened to since yesterday, each for the product it's about.
+    const productOf = (p) => all.find((x) => (p.site && x.key === `site:${p.site}`) || (p.product && x.key === `product:${p.product}`)) || null;
+    const talked = (await attempt('Posts', () => posts?.news(new Date(`${last}T00:00:00`).getTime()), [])).map((p) => ({ ...p, of: productOf(p) })).filter((p) => !of || p.of?.key === of);
+
     const counted = await newcomers;
     errors.push(...counted.errors);
     const part = isRepo ? { ...got, items: ofRepo(got.items, of), warnings: (got.warnings || []).filter((w) => w.product.key === of) } : { ...got, items: [...counted.items, ...got.items].sort((a, b) => b.date.localeCompare(a.date)) };
@@ -144,7 +158,7 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
       const names = p.key.startsWith('repo:') ? [p.key.slice(5)] : parts.flatMap((x) => x.repos || []);
       return { product: p, listings: [...new Set(parts.flatMap((x) => x.extensionIds || []))].map((id) => tracked.get(id)).filter(Boolean), repos: (repos || []).filter((r) => names.includes(r.name)) };
     });
-    const answer = buildHome({ of, today, all, feed: part, sites, uptime: up, talk, stars, ownerOf, usage: saved.fly?.usage, apps, errors: [...(got.errors || []), ...errors] });
+    const answer = buildHome({ of, today, all, feed: part, sites, uptime: up, talk, git, posts: talked, ownerOf, usage: saved.fly?.usage, apps, errors: [...(got.errors || []), ...errors] });
     const at = answer.cards.findIndex((c) => c.id === 'quiet');
     // Nothing at all to say about a website: at least since when it has its name.
     if (at >= 0 && registeredOn && !answer.errors.length) {

@@ -271,7 +271,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   }
   const feed = createFeed({ pictures: vitals.pictures, warnings: () => alerts.warnings(), links, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
-  const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), registeredOn: journey.registeredOn, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), registeredOn: journey.registeredOn, posts, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneSetup = createPhoneSetup({
     store, auth, products, extensions, cache: sourceCache, find: createStoreSearch({ cache: sourceCache, fetchImpl }),
     saved: (id) => engines.clearSite(id),

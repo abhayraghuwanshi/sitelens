@@ -351,6 +351,13 @@ export function githubIssues(path, from, to) {
 
 // Open issues with who spoke last on each: { login, issues: [{ repo, number, title, author, comments, by, at, text }] }.
 // `by` is '' when that isn't known: a comment nobody has read yet, or a database from before they were.
+// What was downloaded of each release, all time: the newest releases first.
+export function githubReleaseDownloads(path, names) {
+  const wanted = new Set(names);
+  return withDb(path, (db) => db.prepare(`SELECT r.name AS repo, l.tag_name AS tag, SUM(a.download_count) AS n FROM releases l
+    JOIN repos r ON r.id = l.repo_id JOIN release_assets a ON a.repo_id = l.repo_id AND a.release_id = l.id
+    WHERE l.draft = 0 GROUP BY l.repo_id, l.id HAVING n > 0 ORDER BY l.published_at DESC`).all().filter((x) => wanted.has(x.repo)));
+}
 export function githubLastWords(path) {
   return withDb(path, (db) => ({
     login: readMeta(db).login || '',

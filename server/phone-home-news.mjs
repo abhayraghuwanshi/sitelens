@@ -4,18 +4,21 @@ import { brandOf, isFrom } from '../shared/sitelens/news.js';
 import { BRAND_NAMES } from '../shared/brand-marks.js';
 import { tidyDeploy } from '../shared/sitelens/deploy.js';
 import { addDays } from './calendar.mjs';
+import { gitCard, postNews } from './phone-home-activity.mjs';
 import { newsRow } from './phone-news.mjs';
 import { resultWords } from './phone-home-results.mjs';
 import { big, crowd, dayName, eachText, firstWords, fullDay, inWords, lasting, line, listed, num, openHome, openItem, openNumber, openPost, openStars, openThing, openUrl, plainTie, post, sentences, some, times, usually } from './phone-home-words.mjs';
 
 const CARDS = 4;
 const PER_PRODUCT = 2;
+const POSTS = 2; // posts with something new under them
 const ROWS = 4;
 const EARLIER = 14;
 const RECENT = 2; // days back a card may be about
 const MINUTE = 3; // days back a small row may be about
 
 const isStar = (b) => b.kind === 'result' && b.entries[0].source === 'github' && /\bstars?\b/i.test(b.entries[0].label);
+const isDownload = (b) => b.kind === 'result' && b.entries[0].source === 'github' && /\bdownloads?\b/i.test(b.entries[0].label);
 const goalOf = (b) => (b.kind === 'result' ? `${b.product.key}:${b.entries[0].label}` : b.id);
 const live = (e) => !/^Failed /.test(e.text || '');
 
@@ -113,21 +116,6 @@ function changeCard(b, ctx) {
   return { rank: 5, card: post({ id: b.id, product: b.product, when: dayName(b.date, ctx.today), title, text: sentences(`${e.up ? 'More' : 'Fewer'} than usual, which is ${usually(e.usual)}.`, plainTie(b.around)), open }) };
 }
 
-// stars: [{ repo, name, n }] over the last 7 days. Stars on two repos may be one person, so then they're only stars.
-// `site`: whose stars they are, for the graph they open.
-export function starsCard(stars, { own, site = 'all' }) {
-  const got = stars.filter((s) => s.n > 0).sort((a, b) => b.n - a.n);
-  if (!got.length) return null;
-  const n = got.reduce((a, s) => a + s.n, 0);
-  const one = got.length === 1;
-  const art = crowd(n, { pose: 'star' });
-  const each = one ? eachText(art) : art.each > 1 ? `Each figure stands for about ${num(art.each)} stars.` : '';
-  return post({
-    id: 'stars', name: 'GitHub', logo: 'github', when: 'last 7 days', title: one ? `${n === 1 ? 'Somebody' : `${num(n)} people`} gave you a star` : `You got ${num(n)} new stars`,
-    text: sentences(own ? 'On GitHub.' : `On GitHub, for ${listed([...new Set(got.map((s) => s.name))])}.`, each), art, open: openNumber(site, 'stars'),
-  });
-}
-
 export function backCards(sites, uptime, { own }) {
   return sites.filter((s) => uptime.get(s.site)?.back).map((s) => {
     const { back } = uptime.get(s.site);
@@ -139,22 +127,26 @@ const MAKE = { result: resultCard, link: linkCard, change: changeCard, talk: tal
 
 // → { cards, used, goals (whose day is on a card) }: at most 4, and at most 2 about one product unless this is that product's Home.
 // `day`: the last whole day that was counted, which results are told from.
-export function happened({ bits, day, stars = [], back = [], ctx }) {
+export function happened({ bits, day, git = {}, posts = [], back = [], ctx }) {
   const { today, own } = ctx;
   const yesterday = addDays(today, -1);
-  const starred = starsCard(stars, ctx);
-  const starBits = starred ? bits.filter((b) => isStar(b) && b.date > addDays(today, -7)) : [];
+  const onGit = gitCard(git, ctx);
+  const gitBits = onGit ? bits.filter((b) => b.date > addDays(today, -7) && ((isStar(b) && onGit.id === 'stars') || (isDownload(b) && onGit.downloads) || (b.kind === 'pull' && b.entries.every((e) => onGit.pulls.has(`${e.repo}#${e.number}`))))) : [];
+  // A post with something new under it is that same post, on top again.
+  const again = posts.slice(0, POSTS).map((p) => ({ rank: p.comments ? -2 : -1, date: '9999', n: p.at, key: p.of?.key || '', used: bits.filter((b) => b.kind === 'talk' && b.entries.every((e) => postOf(e) === p.id)).map((b) => b.id), card: postNews(p, ctx) }));
+  const alreadyTold = new Set(again.flatMap((x) => x.used));
   const from = [day || yesterday, addDays(today, -RECENT)].sort().at(-1);
   // Each goal's newest day only; the bits come newest first.
   const goals = new Set();
-  const results = bits.filter((b) => b.kind === 'result' && !isStar(b) && b.date >= from && b.date <= yesterday && !goals.has(goalOf(b)) && goals.add(goalOf(b)));
+  const results = bits.filter((b) => b.kind === 'result' && !isStar(b) && !(onGit?.downloads && isDownload(b)) && b.date >= from && b.date <= yesterday && !goals.has(goalOf(b)) && goals.add(goalOf(b)));
   // A result far from its usual is told once, as the result.
   const same = (b) => results.filter((r) => r.date === b.date && r.product.key === b.product.key && r.entries[0].label === b.entries[0].what);
   const twice = new Set(bits.filter((b) => b.kind === 'change' && same(b).length).map((b) => b.id));
-  const others = bits.filter((b) => ['link', 'change', 'talk'].includes(b.kind) && !twice.has(b.id) && b.date >= addDays(today, -RECENT) && (b.kind !== 'talk' || b.entries.some((e) => e.type === 'mention' || e.type === 'post')));
+  const others = bits.filter((b) => ['link', 'change', 'talk'].includes(b.kind) && !twice.has(b.id) && !alreadyTold.has(b.id) && b.date >= addDays(today, -RECENT) && (b.kind !== 'talk' || b.entries.some((e) => e.type === 'mention' || e.type === 'post')));
   const found = [
+    ...again,
     ...[...results, ...others].map((b) => ({ ...MAKE[b.kind](b, ctx), date: b.date, key: b.product.key, n: b.entries[0].value || 0, used: [b.id] })),
-    ...(starred ? [{ rank: 2, date: today, key: '', used: starBits.map((b) => b.id), card: starred }] : []), ...back,
+    ...(onGit ? [{ rank: onGit.id === 'stars' ? 2 : 3, date: today, key: '', used: gitBits.map((b) => b.id), card: onGit.card }] : []), ...back,
   ].sort((a, b) => a.rank - b.rank || b.date.localeCompare(a.date) || (b.n || 0) - (a.n || 0));
   const picked = [];
   for (const x of found) {

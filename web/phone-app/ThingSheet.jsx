@@ -29,6 +29,7 @@ export function ThingSheet({ is, open, close }) {
   );
 }
 
+const CLOSED = new Set(['x', 'instagram', 'linkedin', 'tiktok']);
 const LIKES = { reddit: ['upvote', 'upvotes'], ph: ['upvote', 'upvotes'], hn: ['point', 'points'], lobsters: ['point', 'points'] };
 const Fact = ({ n, one, many }) => n !== null && <p><b>{say(n)}</b><small>{n === 1 ? one : many}</small></p>;
 
@@ -51,6 +52,10 @@ function aPost(p) {
             <Fact n={p.comments} one="comment" many="comments" />
           </div>
         )}
+        {p.said?.length > 0 && <h3>What people said</h3>}
+        {p.said?.map((c) => <div class="said" key={c.id}><p><b>{c.you ? 'You' : c.by}</b> <span>{on(c.at)}</span></p><p class="text">{plainWords(c.text)}</p></div>)}
+        {CLOSED.has(p.platform) && <p class="none">{p.place} doesn’t show other apps a post’s likes and comments. Visits from it are counted.</p>}
+        {p.reads && p.points === null && <p class="none">Its likes and comments couldn’t be read yet.</p>}
         {p.came === 0 && <p class="none">Nobody has come {p.product ? `to ${p.product} ` : ''}from it yet.</p>}
         {p.came === null && <p class="none">No visits from it are counted yet.</p>}
       </>

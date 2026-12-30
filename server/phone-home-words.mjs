@@ -63,7 +63,7 @@ export const thing = (name, extra = {}) => ({ kind: 'thing', thing: name, n: 1, 
 export function post({ product = {}, name = product.label || '', ...rest }) {
   return {
     type: 'post', id: '', need: false, key: product.key || '', product: name, site: product.site || '', host: (product.site && product.host) || '', demo: Boolean(product.demo),
-    logo: '', when: '', title: '', text: '', quote: '', size: 'small', art: null, open: null, act: null, ask: null, later: false, ...rest,
+    logo: '', when: '', title: '', text: '', quote: '', under: [], size: 'small', art: null, open: null, act: null, ask: null, later: false, ...rest,
   };
 }
 export const line = (row) => ({ id: '', title: '', sub: '', value: '', need: false, open: null, ...row });
