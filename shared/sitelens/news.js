@@ -1,4 +1,5 @@
 // What the feed says and draws the same way on the web and the phone (server/feed.mjs).
+import { claudeFigures, labelsOf } from './claude-post.js';
 import { moneyText } from './money.js';
 
 // Where news comes from: every feed is these five, together, and each is a filter on it.
@@ -61,7 +62,8 @@ export function whatText(kind, entries) {
   if (kind === 'issue') return entries.length === 1 ? 'Issue raised' : `${entries.length} issues raised`;
   if (kind === 'pull') return entries.length === 1 ? 'Pull request' : `${entries.length} pull requests`;
   if (kind === 'talk') return entries.some((e) => e.type === 'post') ? 'You posted' : entries.length === 1 ? 'Mentioned' : `${entries.length} mentions`;
-  if (kind === 'said') return entries.every((e) => e.type === 'claude') ? 'Claude noted' : 'You noted';
+  if (kind === 'claude') return labelsOf(entries[0]).map((l) => l.text).join(', ');
+  if (kind === 'said') return 'You noted';
   return entries.some((e) => e.alert) ? 'Alert' : entries.every((e) => e.type === 'ad') ? 'Ad started' : entries.every((e) => e.type === 'bill') ? 'Bill' : 'Note';
 }
 
@@ -75,6 +77,7 @@ const usualMoney = (e) => (e.usual ? `Usually ${amount(e, e.usual)} a day` : 'No
 // Several UTM links are a list, as each opens its own numbers.
 export function figuresOf(kind, entries) {
   const [e, ...rest] = entries;
+  if (kind === 'claude') return claudeFigures(e.figures);
   if (kind === 'result') return entries.map((x) => ({ value: amount(x), label: x.label, note: known(x.usual) ? (x.currency ? usualMoney(x) : usualDay(x.usual)) : known(x.was) ? `Was ${amount(x, x.was)} before` : '', days: x.days, usual: x.usual,
     ...(x.currency ? { currency: x.currency } : {}) }));
   if (kind === 'change') {
@@ -105,6 +108,7 @@ const IDEAS = {
   issue: ['Does this affect my numbers?', 'What should I do first?'],
   pull: ['Does this affect my numbers?', 'What should I watch after it ships?'],
   note: ['What should I do about this?', 'Is this serious?'],
+  claude: ['Is this good for me?', 'What should I do about it?', 'What would change this?'],
   said: ['Did this change anything?', 'What should I do next?'],
 };
 export const ideasOf = (kind) => IDEAS[kind] || IDEAS.said;
@@ -121,7 +125,7 @@ export function lookOf(kind, entries) {
   if (kind === 'ship') return ['release', 'extension'].find((t) => entries.some((e) => e.type === t)) || 'deploy';
   if (kind === 'talk') return entries.some((e) => e.type === 'post') ? 'post' : 'mention';
   if (kind === 'note') return entries.some((e) => e.alert) ? 'alert' : entries.every((e) => e.type === 'ad') ? 'ad' : entries.every((e) => e.type === 'bill') ? 'money' : 'note';
-  if (kind === 'said') return 'note';
+  if (kind === 'said' || kind === 'claude') return 'note';
   return kind; // link, issue, pull
 }
 

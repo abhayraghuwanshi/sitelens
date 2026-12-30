@@ -1,4 +1,5 @@
 import { Glyph, ICON } from './looks.jsx';
+import { Labels, PostParts } from '../src/components/PostParts.jsx';
 import { useData } from './data.js';
 import { goes, handleOf, leaveFor, plainWords, wordsOf } from './home.js';
 import { Rows } from './motion.jsx';
@@ -86,10 +87,11 @@ function anItem({ repo, number, title, by }, x) {
   };
 }
 
-const aThing = ({ title, sub, text, rows = [], url, place }) => ({
+const aThing = ({ title, sub, text, rows = [], url, place, post }) => ({
   title, sub, url, place,
   body: (
     <>
+      {post && <div class="by-claude"><Labels post={post} /><PostParts post={post} art={post.art} say={post.say} day={lastOn(post.about)} date={post.about} /></div>}
       {text && <p class="text">{text}</p>}
       {rows.length > 0 && <Rows items={rows} id={(r) => `${r.title} ${r.sub || ''}`} row={(r) => <span class="grow">{r.title}{r.sub && <small>{r.sub}</small>}</span>} />}
     </>

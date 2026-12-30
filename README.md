@@ -119,7 +119,7 @@ Inside this repo you don't need to add anything: `.mcp.json` registers it as `si
 | `events` | Releases, deploys, posts, mentions, notes and alerts in a range |
 | `custom_metrics` | A site's custom metrics: daily values, top dimensions, and totals vs the previous period |
 | `schema` / `query` | Tables of, and one read-only `SELECT` against, any local database: `calendar`, `github`, `posts`, `mentions`, `bing`, `vitals`, `firebase`, `ai-search` |
-| `add_comment` / `list_comments` / `delete_comment` | Leave a dated comment written by Claude, list Claude's comments, or delete one of them. Notes you wrote can't be deleted |
+| `add_comment` / `edit_comment` / `list_comments` / `delete_comment` | Write a post by Claude, change one, list them, or delete one. Notes you wrote can't be changed or deleted |
 
 The analytics tools call the running Studio, so start it first (`npm start` or the desktop app). `schema` and `query` read `.data/*.db` directly, through read-only connections, and work without it. `studio.json`, which holds tokens and settings, is never exposed. Set `STUDIO_URL` if Studio runs on another port, and `STUDIO_DATA_DIR` for the desktop app's data folder.
 
@@ -130,6 +130,15 @@ Claude can read a site's numbers and leave its analysis in the app as a **commen
 
 - **From Claude Code or Claude Desktop** (no API cost beyond your plan): ask something like "look at last month for cool-desk.com and leave a comment on the biggest change". The MCP server's `add_comment` tool saves it.
 - **In the app:** **Analyze with Claude** on Overview (for the selected range) or **Analyze this day** in the Calendar, with an optional question. Studio runs Claude Opus 5.5 over the same read tools the MCP server has, then saves one comment on the day the main finding is about. It uses the Anthropic API key from Settings → Claude (or `ANTHROPIC_API_KEY`). A run usually takes 20–60 seconds and costs roughly $0.10–0.40.
+
+Each one is a post in the Home feed too, on top on the day Claude wrote or last changed it. Besides a title and light Markdown (headings, lists, tables, bold, links) it can have:
+
+| Part | What it draws |
+| --- | --- |
+| `labels` | Up to 4 short labels: "Good news", "Heads up" and "Problem" are coloured; others are "Idea", "Question", "Summary", "Users", "Search", "Money" or a word of Claude's own |
+| `figures` | Up to 4 big numbers, each with what it was before and, when the days are given, a graph |
+| `people` | A crowd, one figure per person, with some of them in yellow |
+| `list` | Up to 12 names with a value each, such as searches or pages |
 
 Comments are stored with your notes in `.data/studio.json`. Delete one with the × on its card or chart chip.
 

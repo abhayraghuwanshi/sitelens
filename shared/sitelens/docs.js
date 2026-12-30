@@ -588,8 +588,9 @@ export const DOCS = [
       { title: 'Create an access token in Kauzl', body: 'Account → Claude & agents. Make one per computer, so you can cancel one without the others.' },
       { title: 'Run the command it gives you', body: 'In a terminal for Claude Code, or in Claude Desktop’s config file.' },
       { title: 'Ask a question', body: 'Try “Why did traffic drop last Tuesday?”' },
+      { title: 'Have it post what it finds', body: 'Say “post that in Kauzl”. It comes first in your feed, with labels like Good news or Problem, big numbers, graphs and people.' },
     ],
-    notes: [{ title: 'What can it change?', text: 'It can add notes, and update a site’s goals file in Kauzl. It can’t touch your accounts elsewhere.' }],
+    notes: [{ title: 'What can it change?', text: 'It can write posts in your feed, change or delete its own, and update a site’s goals file in Kauzl. It can’t touch your accounts elsewhere.' }],
   },
   {
     key: 'mentions', slug: 'reddit-and-product-hunt', group: 'Everything else', brand: 'reddit', title: 'Reddit and Product Hunt',

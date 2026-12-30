@@ -7,6 +7,7 @@
 
 import { addDays, weekdayBaseline } from './calendar.mjs';
 import { cleanTitle, dayLabel, isMoney, isSame, placeOf, reasons, tidyEvents, UNIT, withHint } from './phone.mjs';
+import { claudeThing } from './claude-post.mjs';
 import { isRunning } from './phone-public.mjs';
 import { ValidationError } from './store.mjs';
 
@@ -18,7 +19,7 @@ const MOST = 80;
 const YEAR = 365; // a number anybody can see is told with what came out over the last year
 const SAY = { ...UNIT, search: ['Google click', 'Google clicks'] };
 // What opens inside the app: a post by its id, anything else with what is known about it.
-const insideOf = (e) => (e.id.startsWith('post:') ? { post: e.id.slice(5) } : { thing: { title: cleanTitle(e.label), text: e.notes || e.body || '', url: e.url || '', place: e.place || (/github\.com/.test(e.url || '') ? 'GitHub' : '') } });
+const insideOf = (e) => (e.id.startsWith('post:') ? { post: e.id.slice(5) } : e.post ? { thing: claudeThing({ ...e.post, text: e.label, about: e.date }) } : { thing: { title: cleanTitle(e.label), text: e.notes || e.body || '', url: e.url || '', place: e.place || (/github\.com/.test(e.url || '') ? 'GitHub' : '') } });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // date → what's usual for its weekday, or null while the number is too new to say.
@@ -62,7 +63,7 @@ export function createPhoneTrend({ phone, calendar, now = () => new Date() }) {
     const last = days.findLast((d) => d.v !== null && (running || d.date < t))?.date;
     if (!last) return { ...base, days: [], did: [], soFar: null };
     const from = addDays(last, -(span - 1));
-    const found = (await calendar.events({ site, from: running ? addDays(t, -YEAR) : from, to: t })).events;
+    const found = (await calendar.events({ site, from: running ? addDays(t, -YEAR) : from, to: t, whole: true })).events;
     const events = tidyEvents(running ? found.filter((e) => e.kind !== 'deploy') : found).sort((a, b) => b.date.localeCompare(a.date));
     // It only ever adds up, so no day of it is unusual.
     const usual = running ? () => null : usualOf(days.filter((d) => d.date <= last));

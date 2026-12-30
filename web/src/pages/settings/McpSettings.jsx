@@ -44,13 +44,13 @@ export function McpSettings({ hosted = false }) {
   return <div class="cx-page">{hosted ? <HostedMcp /> : <LocalMcp />}<McpTools /></div>;
 }
 
-const AGENT_TAGLINE = 'Ask Claude about your traffic, search and launches. It reads your Kauzl numbers over MCP, and can leave comments and save a site’s .sitelens.yml. Nothing else, and only your own data.';
+const AGENT_TAGLINE = 'Ask Claude about your traffic, search and launches. It reads your Kauzl numbers over MCP, and can post in your feed and save a site’s .sitelens.yml. Nothing else, and only your own data.';
 
 // The tools, grouped the way people think about them; a tool not named here lands in Other.
 const GROUPS = [
   ['Sites and traffic', ['list_sites', 'daily_metrics', 'custom_metrics', 'breakdown', 'day_story', 'events']],
   ['Search', ['search_rankings', 'search_demand', 'index_status', 'page_review', 'get_article']],
-  ['Comments', ['add_comment', 'list_comments', 'delete_comment']],
+  ['Posts in your feed', ['add_comment', 'edit_comment', 'list_comments', 'delete_comment']],
   ['Config file (.sitelens.yml)', ['site_config', 'draft_site_config', 'check_site_config', 'save_site_config']],
   ['Raw data', ['schema', 'query']],
 ];

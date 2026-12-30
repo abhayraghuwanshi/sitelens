@@ -77,7 +77,7 @@ test('annotations: notes round-trip, custom sources merge, a failing source is s
     annotations.registerSource('vercel', async () => [{ id: 'dep-1', date: '2026-10-04', label: 'Deploy', kind: 'deploy', source: 'vercel', scope: 'site:x' }]);
     annotations.registerSource('broken', async () => { throw new Error('boom'); });
 
-    const [get, post, del] = annotationRoutes({ annotations });
+    const [get, post, , del] = annotationRoutes({ annotations });
     const note = await post[2]({ body: { date: '2026-10-03', label: '  Posted on Reddit ', scope: 'site:x' } });
     assert.equal(note.label, 'Posted on Reddit');
     await post[2]({ body: { date: '2026-10-06', label: 'Global note' } });

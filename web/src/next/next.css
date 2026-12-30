@@ -2906,6 +2906,29 @@ table.data.site-table th:first-child { width: 42%; }
 a.nx-fe-pull { color: inherit; text-decoration: none; }
 a.nx-fe-pull:hover .nx-fe-line { text-decoration: underline; }
 .nx-fe-all { justify-self: start; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+/* A post Claude wrote (components/PostParts.jsx): labels, people, numbers, a list, then the words. */
+.nx-pill.idea { background: var(--accent-soft); color: var(--accent-ink); }
+.cp-labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
+.cp-people { display: grid; gap: 8px; margin: 8px 0 4px; min-width: 0; }
+.cp-text { display: grid; gap: 8px; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.cp-text :is(p, ul, ol, h4), .cp-list :is(ul, h4) { margin: 0; }
+.cp-text p { white-space: pre-line; }
+.cp-text :is(ul, ol) { display: grid; gap: 4px; padding-left: 18px; }
+:is(.cp-text, .cp-list) h4 { font-size: var(--text-md); font-weight: 650; }
+.cp-text * + h4 { margin-top: 6px; }
+.cp-text code { padding: 1px 5px; border-radius: var(--radius-sm); background: var(--surface-2); font-family: var(--mono); font-size: var(--text-sm); }
+.cp-list { display: grid; gap: 8px; margin: 4px 0; padding: 12px 16px; border-radius: var(--radius-lg); background: var(--surface-2); }
+.cp-list ul { display: grid; gap: 10px; padding: 0; list-style: none; }
+.cp-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.cp-list li > span { display: grid; gap: 1px; min-width: 0; }
+.cp-list small { color: var(--text-2); font-size: var(--text-sm); }
+.cp-list b, .cp-table td { font-variant-numeric: tabular-nums; }
+.cp-list b { flex: none; }
+.cp-table { overflow-x: auto; }
+.cp-table table { width: 100%; border-collapse: collapse; font-size: var(--text-md); }
+.cp-table :is(th, td) { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.cp-table th { color: var(--text-2); font-weight: 600; }
+.nx-ask-post.k-claude { gap: 8px; }
 /* One issue or pull request in the side panel */
 .gi { padding-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; overflow-wrap: anywhere; }
 .gi-head { display: grid; gap: 8px; }

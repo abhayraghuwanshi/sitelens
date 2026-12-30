@@ -1,10 +1,12 @@
 // What happened, for the phone's Home: the feed's items (feed.mjs) told about people, as cards, as the
 // small rows under "If you have a minute", and as the plain rows of earlier days.
+import { claudeFigures, inUnit, labelsOf, leadOf, plainBlocks, wasText } from '../shared/sitelens/claude-post.js';
 import { coins } from '../shared/sitelens/money.js';
 import { brandOf, isFrom } from '../shared/sitelens/news.js';
 import { BRAND_NAMES } from '../shared/brand-marks.js';
 import { tidyDeploy } from '../shared/sitelens/deploy.js';
 import { addDays } from './calendar.mjs';
+import { claudeThing } from './claude-post.mjs';
 import { gitCard, postNews } from './phone-home-activity.mjs';
 import { newsRow } from './phone-news.mjs';
 import { resultWords } from './phone-home-results.mjs';
@@ -14,6 +16,8 @@ const CARDS = 4;
 const PER_PRODUCT = 2;
 const POSTS = 2; // posts with something new under them
 const ROWS = 4;
+const BY_CLAUDE = 2; // of Claude's posts, from today and yesterday; one when your own post has news
+const NUMBERS = 4; // rows of numbers in one of them
 const EARLIER = 14;
 const RECENT = 2; // days back a card may be about
 const MINUTE = 3; // days back a small row may be about
@@ -63,6 +67,7 @@ function told(b, { own, login = '' }) {
     const mine = e.type === 'post';
     return { title: `${mine ? 'You posted' : 'Somebody mentioned you'}${place ? ` on ${place}` : ''}${n > 1 ? `, and ${inWords(n - 1)} more` : ''}`, more: `“${firstWords(cleanTalk(b))}”`, open: (mine && openPost(postOf(e))) || openThing({ title: firstWords(cleanTalk(b), 160), sub: [place, fullDay(b.date)].filter(Boolean).join(', '), url: onWeb(base.url), place }) };
   }
+  if (b.kind === 'claude') return { title: e.text, more: 'By Claude', open: openThing(claudeThing({ ...e, art: b.art, say: b.say }, own ? '' : label)) };
   return { title: base.title, more: base.more, open: openUrl(e.url) };
 }
 
@@ -118,6 +123,22 @@ function changeCard(b, ctx) {
   return { rank: 5, card: post({ id: b.id, product: b.product, when: dayName(b.date, ctx.today), title, text: sentences(`${e.up ? 'More' : 'Fewer'} than usual, which is ${usually(e.usual)}.`, plainTie(b.around)), open }) };
 }
 
+// What Claude wrote: its labels, its numbers as rows and how the text starts. All of it opens here.
+function claudeCard(b, ctx) {
+  const [e] = b.entries;
+  const { title, open } = told(b, ctx);
+  const numbers = [
+    ...claudeFigures(e.figures).map((f) => ({ title: f.label, value: f.value, sub: f.note })),
+    ...(e.list?.rows || []).map((r) => ({ title: r.name, value: inUnit(r.value, e.list.unit), sub: wasText({ ...r, unit: e.list.unit }) })),
+  ].slice(0, NUMBERS);
+  const [first] = leadOf(e.body).blocks;
+  return { rank: -1, card: post({
+    id: b.id, name: 'Claude', logo: 'claude', site: b.product.site || '', when: [ctx.own ? '' : b.product.label, dayName(b.date, ctx.today)].filter(Boolean).join(', '), labels: labelsOf(e).map((l) => l.text), title, open, art: b.art || null,
+    text: b.say || (first ? firstWords(plainBlocks([first]), 200) : ''), under: numbers.map((r, i) => line({ id: `${b.id}:${i}`, ...r })),
+    ask: { label: 'What should I do?', about: `${b.product.label}, a post by Claude: ${e.text}. ${firstWords(plainBlocks(leadOf(e.body).blocks), 160)}` },
+  }) };
+}
+
 export function backCards(sites, uptime, { own }) {
   return sites.filter((s) => uptime.get(s.site)?.back).map((s) => {
     const { back } = uptime.get(s.site);
@@ -145,8 +166,10 @@ export function happened({ bits, day, git = {}, posts = [], back = [], ctx }) {
   const same = (b) => results.filter((r) => r.date === b.date && r.product.key === b.product.key && r.entries[0].label === b.entries[0].what);
   const twice = new Set(bits.filter((b) => b.kind === 'change' && same(b).length).map((b) => b.id));
   const others = bits.filter((b) => ['link', 'change', 'talk'].includes(b.kind) && !twice.has(b.id) && !alreadyTold.has(b.id) && b.date >= addDays(today, -RECENT) && (b.kind !== 'talk' || b.entries.some((e) => e.type === 'mention' || e.type === 'post')));
+  const byClaude = bits.filter((b) => b.kind === 'claude' && b.date >= yesterday).slice(0, BY_CLAUDE - Math.min(1, again.length));
   const found = [
     ...again,
+    ...byClaude.map((b) => ({ ...claudeCard(b, ctx), date: b.date, key: '', n: b.at, used: [b.id] })),
     ...[...results, ...others].map((b) => ({ ...MAKE[b.kind](b, ctx), date: b.date, key: b.product.key, n: b.entries[0].value || 0, used: [b.id] })),
     ...(onGit ? [{ rank: onGit.id === 'stars' ? 2 : 3, date: today, key: '', used: gitBits.map((b) => b.id), card: onGit.card }] : []), ...back,
   ].sort((a, b) => a.rank - b.rank || b.date.localeCompare(a.date) || (b.n || 0) - (a.n || 0));
@@ -154,7 +177,7 @@ export function happened({ bits, day, git = {}, posts = [], back = [], ctx }) {
   for (const x of found) {
     if (picked.length === CARDS) break;
     // Results leave room for one other thing.
-    if (x.rank < 2 && picked.filter((p) => p.rank < 2).length === CARDS - 1) continue;
+    if (x.rank >= 0 && x.rank < 2 && picked.filter((p) => p.rank >= 0 && p.rank < 2).length === CARDS - 1) continue;
     if (own || !x.key || picked.filter((p) => p.key === x.key).length < PER_PRODUCT) picked.push(x);
   }
   const used = new Set([...picked.flatMap((x) => x.used), ...twice]);
@@ -163,7 +186,7 @@ export function happened({ bits, day, git = {}, posts = [], back = [], ctx }) {
 
 /* --- the rows --- */
 
-const SMALL = [['result', 2], ['link', 1], ['ship', 1], ['talk', 1], ['issue', 1], ['pull', 1], ['change', 1]];
+const SMALL = [['claude', 1], ['result', 2], ['link', 1], ['ship', 1], ['talk', 1], ['issue', 1], ['pull', 1], ['change', 1]];
 
 // → { rows, used }. `first`: rows from elsewhere that go on top (old questions, searches). A goal is
 // here once, and not at all when a card has just told its latest day (`goals`).

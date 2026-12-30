@@ -851,13 +851,14 @@ export function createCalendar({ store, history, annotations, extensions = null,
     };
   }
 
-  async function rangeEvents({ from = '', to = '', site = 'all' } = {}) {
+  // `whole`: Claude's posts with everything in them, not only how they start.
+  async function rangeEvents({ from = '', to = '', site = 'all', whole = false } = {}) {
     const r = span(from, to);
     const sc = await scope(site);
     const [events, alerts, customTypes] = await Promise.all([eventsFor(sc, r.from, r.to), alertsFor(sc, r.from, r.to), annotations.customTypes?.(sc.scopes) || []]);
     return {
       from: r.from, to: r.to, site: sc.key,
-      events: events.map(({ id, date, at, label, kind, source, url, scope: sc2, page, author, body, eventType, value, first, version, notes, place }) => ({ id, date, label, kind, source, url, scope: sc2, ...(place ? { place } : {}), ...(first ? { first } : {}), ...(version ? { version } : {}), ...(notes ? { notes } : {}), ...(kind === 'deploy' && at ? { at } : {}), ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, 400) : undefined } : {}) })),
+      events: events.map(({ id, date, at, label, kind, source, url, scope: sc2, page, author, body, eventType, value, first, version, notes, place, ...more }) => ({ id, date, label, kind, source, url, scope: sc2, ...(place ? { place } : {}), ...(first ? { first } : {}), ...(version ? { version } : {}), ...(notes ? { notes } : {}), ...(kind === 'deploy' && at ? { at } : {}), ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, whole ? undefined : 400) : undefined, ...(whole && kind === 'claude' ? { post: { ...more, body: body || '' } } : {}) } : {}) })),
       customTypes,
       alerts: alerts.map((a) => ({ ...timelineAlert(a), date: a.day, key: a.key, subject: a.subject, siteId: a.siteId || '', read: Boolean(a.read) })),
     };

@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { plainText } from '@shared/claude-post.js';
 import { formatDate } from '@shared/format.js';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
@@ -58,7 +59,7 @@ export function AnnotationBar({ annotations, scope, scopeLabel = 'this chart', o
     <div class="stack gap-6 mt-8">
       <div class="row gap-6">
         {annotations.map((a) => (
-          <span class="chip gap-6" key={a.id} title={a.kind === 'claude' ? `${a.date} · Claude\n\n${a.body || ''}` : `${a.date} · ${a.source}`}>
+          <span class="chip gap-6" key={a.id} title={a.kind === 'claude' ? `${a.date} · Claude\n\n${plainText(a.body)}` : `${a.date} · ${a.source}`}>
             <i aria-hidden="true" style={{ width: '7px', height: '7px', borderRadius: '50%', background: kindColor(a.kind), display: 'inline-block' }} />
             <span class="muted">{formatDate(a.date.replaceAll('-', ''))}</span>
             {a.url ? <a href={a.url} target="_blank" rel="noreferrer">{a.label}</a> : a.label}

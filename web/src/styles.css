@@ -569,12 +569,7 @@ button.pp-num[aria-pressed="true"] { background: var(--accent-soft); }
 .claude-comment header b { font-weight: 600; text-wrap: balance; }
 .claude-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--claude); color: var(--surface); margin-top: 1px; }
 .claude-meta { font-size: var(--text-xs); color: var(--text-3); padding-left: 26px; }
-.claude-body { padding-left: 26px; font-size: var(--text-md); line-height: 1.55; color: var(--text-2); }
-.claude-body p, .claude-body ul, .claude-body ol { margin: 6px 0 0; }
-.claude-body p { white-space: pre-line; overflow-wrap: anywhere; }
-.claude-body li { margin-top: 3px; overflow-wrap: anywhere; }
-.claude-body .claude-h { font-weight: 600; color: var(--text); }
-.claude-body ul, .claude-body ol { padding-left: 18px; }
+.claude-body { display: grid; gap: 8px; padding-left: 26px; font-size: var(--text-md); line-height: 1.55; color: var(--text-2); }
 .back-link { display: inline-block; margin-bottom: 12px; font-size: var(--text-md); }
 .integration-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .integration {

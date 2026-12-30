@@ -6,6 +6,7 @@ import { BrandIcon as BrandTile, brandName, brandNames, hasBrand } from '../comp
 import { Crowd } from '../components/crowd/Crowd.jsx';
 import { usePersistent } from '../hooks.js';
 import { NumberCard } from '../components/PostCards.jsx';
+import { Labels, PostParts } from '../components/PostParts.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
@@ -48,13 +49,14 @@ function oneEach(apps) {
 
 // The days' posts in one list: in a day each product's are together, in the order the products first
 // come up. Only the first of a product's posts in a row says whose they are (`more` on the rest), so
-// a name isn't repeated down the page.
+// a name isn't repeated down the page. What Claude wrote that day comes first, each post on its own.
 function inRows(days, apps, items, weekly) {
   const on = (date) => (x) => x.date === date;
   const posts = days.flatMap((date) => {
     const by = new Map();
-    for (const post of [...oneEach(apps.filter(on(date))).map((app) => ({ date, app, of: app.product.key })), ...items.filter(on(date)).map((item) => ({ date, item, of: item.product.key }))]) by.set(post.of, [...(by.get(post.of) || []), post]);
-    return [...by.values(), ...(weekly?.date === date ? [[{ date, money: weekly, of: 'money' }]] : [])].flat();
+    const byClaude = items.filter((x) => x.date === date && x.kind === 'claude');
+    for (const post of [...oneEach(apps.filter(on(date))).map((app) => ({ date, app, of: app.product.key })), ...items.filter((x) => x.date === date && x.kind !== 'claude').map((item) => ({ date, item, of: item.product.key }))]) by.set(post.of, [...(by.get(post.of) || []), post]);
+    return [...byClaude.map((item) => [{ date, item, of: item.id }]), ...by.values(), ...(weekly?.date === date ? [[{ date, money: weekly, of: 'money' }]] : [])].flat();
   });
   return posts.map((post, i) => ({ ...post, more: posts[i - 1]?.of === post.of, last: posts[i + 1]?.of !== post.of }));
 }
@@ -97,21 +99,26 @@ export function Feed({ feed, own = false, children }) {
   const weekly = money?.weekly && shows(money) ? money : null;
   const picked = filter === 'all' ? items : items.map((x) => only(x, filter)).filter(Boolean);
   const apps = known.filter(shows);
-  const days = [...new Set([...picked, ...apps, ...(weekly ? [weekly] : [])].map((x) => x.date))].sort().reverse();
+  // The newest of what Claude wrote stands above the week's cards; the rest is first in its own day.
+  const whenOf = (date) => { const [name, on] = dayName(date, feed.data.today); return [Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]; };
+  const onTop = picked.filter((x) => x.kind === 'claude' && Date.parse(feed.data.today) - Date.parse(x.date) <= 864e5).slice(0, 2);
+  const byDay = picked.filter((x) => !onTop.includes(x));
+  const days = [...new Set([...byDay, ...apps, ...(weekly ? [weekly] : [])].map((x) => x.date))].sort().reverse();
   return (
     <section class="nx-stream" aria-label="What’s new">
       {places.length > 1 && <Places places={places} picked={filter} onPick={pick} />}
       {children}
       {nearlyFull.map((w) => <Warning key={w.id} w={w} own={own} />)}
+      {onTop.map((x) => <Written key={x.id} item={x} own={own} when={whenOf(x.date)} />)}
       {fresh.map((x) => (x === money ? <Money key={x.id} x={x} /> : <News key={x.id} x={x} own={own} />))}
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
         : !items.length && !known.length && !news.length && !money ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here. <a href={`#/${feed.data.product?.site ? `site/${feed.data.product.site}/` : ''}jobs`}>Choose what comes in →</a></p>
-        : !days.length ? !nearlyFull.length && !fresh.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
-        : inRows(days.slice(0, shown), apps, picked, weekly).map(({ date, app, item, money: x, more, last }) => {
+        : !days.length ? !nearlyFull.length && !fresh.length && !onTop.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
+        : inRows(days.slice(0, shown), apps, byDay, weekly).map(({ date, app, item, money: x, more, last }) => {
           if (x) return <Money key={x.id} x={x} />;
           if (app) return <AppPost key={app.id} a={app} own={own} more={more} last={last} />;
-          const [name, on] = dayName(date, feed.data.today);
-          return <Entry key={item.id} item={item} own={own} more={more} last={last} when={[Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]} />;
+          const when = whenOf(date);
+          return item.kind === 'claude' ? <Written key={item.id} item={item} own={own} when={when} /> : <Entry key={item.id} item={item} own={own} more={more} last={last} when={when} />;
         })}
       {days.length > shown && <Earlier key={shown} auto={own || !oneColumn()} onMore={() => setShown(shown + DAYS_AT_ONCE)} />}
       {feed.data?.errors?.length > 0 && <p class="nx-stream-say">Some of this couldn’t be read just now: {feed.data.errors.join('; ')}</p>}
@@ -141,11 +148,11 @@ function Places({ places, picked, onPick }) {
 }
 
 // A post's first line: whose news it is, then where it came from. In one product's own feed its name would only
-// repeat, so the place stands there. What you or Claude wrote says so in its tag.
+// repeat, so the place stands there. What you wrote says so in its tag.
 function whoIs(product, entries, own) {
   const [first = 'Kauzl', ...rest] = placesOf(entries, brandNames);
   if (own) return [first, rest.join(', ')];
-  return [product.label, entries.every((e) => (e.via || []).every((h) => h === 'you' || h === 'claude')) ? '' : [first, ...rest].join(', ')];
+  return [product.label, entries.every((e) => (e.via || []).every((h) => h === 'you')) ? '' : [first, ...rest].join(', ')];
 }
 
 const big = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -285,6 +292,27 @@ function Entry({ item, own, more, last, when: [name, on] }) {
         {tie && <span class="nx-fe-tie"><Icon name="link" size={13} />{tie}</span>}
       </div>
       {url && <Out url={url} />}
+    </article>
+  );
+}
+
+// A post Claude wrote: its labels, what it found said large, its numbers drawn, and how the text starts.
+// Pressing it opens all of it, and a chat about it.
+function Written({ item, own, when: [name, on] }) {
+  const { product, entries: [post], art, say } = item;
+  const [day, short] = dayName(post.about, item.date);
+  const href = pushPanel({ kind: 'ask', key: item.id });
+  const about = post.about === item.date ? '' : `about ${short}`;
+  return (
+    <article class="nx-fe k-claude">
+      <a class="nx-fe-open" href={href} onClick={() => remember(item)} aria-label={`Claude, ${product.label}: ${post.text}`} />
+      <From brand="claude" look="note" />
+      <div class="nx-fe-main">
+        <span class="nx-fe-top"><b>Claude</b> {!own && `${product.label} · `}<span title={on}>{[`${name}${post.edited ? ', edited' : ''}`, about].filter(Boolean).join(' · ')}</span></span>
+        <Labels post={post} />
+        <h3 class="nx-fe-title">{post.text}</h3>
+        <PostParts post={post} art={art} say={say} day={about ? short : day} date={post.about} short more={<a class="nx-fe-all" href={href} onClick={() => remember(item)}>Read all of it</a>} />
+      </div>
     </article>
   );
 }

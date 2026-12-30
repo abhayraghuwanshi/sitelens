@@ -137,6 +137,47 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .thing-now .said { padding: 12px 0; }
 .thing-now .said + .said { border-top: 1px solid var(--hair); }
 .thing-now .said b { font-weight: 600; }
+/* A post Claude wrote (../src/components/PostParts.jsx), on Home and in the same sheet. */
+.cp-labels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.cp-labels + h2 { margin-top: 8px; }
+.nx-pill { padding: 3px 11px; border-radius: 12px; background: var(--fill); color: var(--softer); font-size: 14px; line-height: 18px; font-weight: 600; }
+.nx-pill.up { background: color-mix(in srgb, var(--good) 14%, var(--sheet)); color: var(--good); }
+.nx-pill.down { background: color-mix(in srgb, var(--bad) 13%, var(--sheet)); color: var(--bad); }
+.nx-pill.warn { background: var(--late); color: var(--ink); }
+.by-claude { display: grid; gap: 18px; font-size: 17px; line-height: 24px; }
+.by-claude .cp-labels { margin: 0; }
+.by-claude small { color: var(--soft); font-size: 15px; line-height: 20px; }
+.cp-people { display: grid; gap: 10px; }
+.pc-num { --pc: var(--ink); display: grid; gap: 20px; }
+.pc-num.up { --pc: var(--good); }
+.pc-num.down { --pc: var(--bad); }
+.pc-fig { display: grid; align-content: start; gap: 14px; }
+/* Numbers without a graph stand side by side. */
+.pc-num.many:not(:has(.pc-plot)) { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.pc-say { display: grid; }
+.pc-say b { font-size: 32px; line-height: 38px; font-weight: 700; letter-spacing: -.02em; }
+.cp-text { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.cp-text :is(p, ul, ol, h4), .cp-list :is(ul, h4) { margin: 0; }
+.cp-text p { white-space: pre-line; }
+.by-claude .cp-text :is(ul, ol) { padding-left: 20px; }
+.by-claude .cp-text ul { list-style: disc; }
+.by-claude .cp-text ol { list-style: decimal; }
+.by-claude .cp-text li { display: list-item; min-height: 0; padding: 0; border: 0; }
+.by-claude .cp-text li + li { margin-top: 6px; }
+:is(.cp-text, .cp-list) h4 { font-size: 17px; line-height: 24px; font-weight: 700; }
+.cp-text a { color: inherit; font-weight: 600; }
+.cp-text code { padding: 1px 6px; border-radius: 6px; background: var(--fill); font-size: 15px; }
+.cp-list { padding: 14px 16px; border-radius: 18px; background: var(--fill); }
+.by-claude .cp-list ul { display: grid; gap: 12px; padding: 0; list-style: none; }
+.cp-list h4 + ul { margin-top: 10px; }
+.by-claude .cp-list li { min-height: 0; padding: 0; border: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.cp-list li > span { min-width: 0; overflow-wrap: anywhere; }
+.by-claude .cp-list small { display: block; }
+.cp-list b { flex: none; font-weight: 700; }
+.cp-table { overflow-x: auto; }
+.cp-table table { width: 100%; border-collapse: collapse; font-size: 16px; }
+.cp-table :is(th, td) { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.cp-table th { color: var(--soft); font-weight: 600; }
 /* Goals: the sheet where a site's results are picked. */
 .goal-sites button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 500; text-align: left; }
 .goal-sites small { font-size: 15px; color: var(--soft); white-space: nowrap; }

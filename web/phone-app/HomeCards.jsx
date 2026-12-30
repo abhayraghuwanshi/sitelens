@@ -1,6 +1,7 @@
 // What Home is made of: a post about one thing, a list of plain rows, and a pair of halves.
 import { BRAND_MARKS, BRAND_NAMES } from '../../shared/brand-marks.js';
 import { Crowd } from '../src/components/crowd/Crowd.jsx';
+import { Labels } from '../src/components/PostParts.jsx';
 import { SiteIcon } from '../src/components/SiteIcon.jsx';
 import { actOf, goes } from './home.js';
 import { Glyph, ICON } from './looks.jsx';
@@ -28,6 +29,7 @@ function Post({ card: c, of, go, ask, later }) {
   return (
     <article class="h-card h-post">
       <Who c={c} own={c.key === of} to={to} />
+      {c.labels && <Labels post={c} />}
       <Title to={to} go={go} text={c.title} class={c.size === 'big' ? 'h-big' : 'h-small'} />
       {c.text && <p>{c.text}</p>}
       {(c.quote || alone) && <div class="h-said">{c.quote && <blockquote>“{c.quote}”</blockquote>}{alone && <Crowd art={c.art} />}</div>}

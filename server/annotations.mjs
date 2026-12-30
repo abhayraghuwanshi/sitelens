@@ -6,7 +6,8 @@
 //  - cws: Web Store version changes seen in the daily listing snapshots;
 //  - anything else via registerSource(name, fn) (e.g. Vercel deploys).
 //
-// Annotation: { id, date: 'YYYY-MM-DD', label, kind, source, url?, scope?, body?, author?, via?, model?, createdAt? }
+// Annotation: { id, date: 'YYYY-MM-DD', label, kind, source, url?, scope?, body?, author?, via?, model?, createdAt?, updatedAt? }
+//   (one by Claude can have labels, figures, people and a list too: claude-post.mjs)
 //   (a note's url is a link you added with it: a newsletter, a launch page…)
 //   kind: 'release' | 'extension' | 'deploy' | 'note' | 'claude' | 'alert'
 //   scope: 'site:<id>' | 'repo:<owner/name>' | 'ext:<id>'; no scope = global.
@@ -16,6 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { ValidationError } from './store.mjs';
+import { postParts } from './claude-post.mjs';
 
 export const ANNOTATION_KINDS = ['release', 'extension', 'deploy', 'note', 'claude', 'alert', 'mention', 'post', 'custom'];
 export const NOTE_AUTHORS = ['you', 'claude'];
@@ -79,12 +81,30 @@ export function createAnnotations({ store, githubDbPath = () => null, extensions
       ...(scope ? { scope } : {}),
       ...(url ? { url } : {}),
       ...(page ? { page } : {}),
-      ...(author === 'claude' ? { author, body, via: input.via === 'app' ? 'app' : 'mcp', createdAt: new Date().toISOString(), ...(input.model ? { model: String(input.model).slice(0, 60) } : {}) } : body ? { body } : {}),
+      ...(author === 'claude' ? { author, body, via: input.via === 'app' ? 'app' : 'mcp', createdAt: new Date().toISOString(), ...(input.model ? { model: String(input.model).slice(0, 60) } : {}), ...postParts(input) } : body ? { body } : {}),
     };
     await store.update((s) => {
       s.annotations = [...(s.annotations || []), note];
     });
     return note;
+  }
+
+  // Claude changes a post of its own: what's given is replaced, the rest stays, and it's news again.
+  async function editPost(id, input = {}) {
+    const label = String(input.label ?? '').trim().slice(0, 140);
+    const date = String(input.date ?? '').trim();
+    if (input.label !== undefined && !label) throw new ValidationError('A post needs a title.');
+    if (input.date !== undefined && (!DATE.test(date) || Number.isNaN(Date.parse(date)))) throw new ValidationError('Pick a date (YYYY-MM-DD).');
+    const body = String(input.body ?? '').trim();
+    if (body.length > BODY_MAX) throw new ValidationError(`Keep the write-up under ${BODY_MAX} characters.`);
+    const change = { ...(label ? { label } : {}), ...(date ? { date } : {}), ...(input.body !== undefined ? { body } : {}), ...postParts(input) };
+    if (!Object.keys(change).length) throw new ValidationError('Say what to change: the title, body, date, labels, figures, people or list.');
+    let post = null;
+    await store.update((s) => {
+      s.annotations = (s.annotations || []).map((n) => (n.id === id && n.author === 'claude' ? (post = { ...n, ...change, updatedAt: new Date().toISOString() }) : n));
+    });
+    if (!post) throw new ValidationError('Only Claude’s own posts can be edited, and that one doesn’t exist.');
+    return post;
   }
 
   // `author` limits which notes may go, so Claude can only delete its own.
@@ -108,7 +128,7 @@ export function createAnnotations({ store, githubDbPath = () => null, extensions
     return [...types].sort((a, b) => a[1].localeCompare(b[1])).map(([key, label]) => ({ key, label }));
   }
 
-  return { list, registerSource, addNote, removeNote, customTypes };
+  return { list, registerSource, addNote, editPost, removeNote, customTypes };
 }
 
 // Keeps annotations inside [from, to] whose scope is one of `scopes` (globals
@@ -179,6 +199,7 @@ export function annotationRoutes({ annotations }) {
       return { annotations: await annotations.list({ from: query.get('from') || '', to: query.get('to') || '', scopes: scopes.length ? scopes : null, author: query.get('author') || '' }) };
     }],
     ['POST', /^\/api\/annotations$/, async ({ body }) => annotations.addNote(body)],
+    ['POST', /^\/api\/annotations\/([\w-]+)$/, async ({ match, body }) => annotations.editPost(match[1], body)],
     ['DELETE', /^\/api\/annotations\/([\w-]+)$/, async ({ match, query }) => {
       await annotations.removeNote(match[1], { author: query?.get('author') || '' });
       return { ok: true };
