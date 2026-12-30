@@ -1,4 +1,5 @@
 // What the feed says and draws the same way on the web and the phone (server/feed.mjs).
+import { moneyText } from './money.js';
 
 // Where news comes from: every feed is these five, together, and each is a filter on it.
 //   web      visits, search, UTM links and goals on your site, ads
@@ -18,7 +19,7 @@ const HUES = {
 const LOOKS = {
   up: ['trend', 'mint'], down: ['trend', 'coral'], goal: ['target', 'lilac'], download: ['download', 'lilac'], star: ['star', 'lilac'], link: ['link', 'lilac'],
   hosting: ['rocket', 'blue'], deploy: ['rocket', 'blue'], release: ['rocket', 'blue'], extension: ['puzzle', 'blue'], issue: ['github', 'ink'], pull: ['github', 'ink'], github: ['github', 'ink'],
-  post: ['megaphone', 'mint'], mention: ['chat', 'mint'], ad: ['bolt', 'amber'], alert: ['bell', 'amber'], note: ['pages', 'amber'],
+  money: ['coin', 'mint'], post: ['megaphone', 'mint'], mention: ['chat', 'mint'], ad: ['bolt', 'amber'], alert: ['bell', 'amber'], note: ['pages', 'amber'],
 };
 export const newsLook = (name) => {
   const [icon, hue] = LOOKS[name] || LOOKS.note;
@@ -40,7 +41,7 @@ export const fromText = (entries, names) => placesOf(entries, names).join(', ');
 // What kind of news it is: the post's tag.
 const failed = (e) => e.type === 'deploy' && /^Failed /.test(e.text || '');
 export function whatText(kind, entries) {
-  if (kind === 'result') return 'Results';
+  if (kind === 'result') return entries.every((e) => e.currency) ? 'Money' : 'Results';
   if (kind === 'link') return entries.length === 1 ? 'UTM link' : `${entries.length} UTM links`;
   if (kind === 'change') return entries[0].up ? 'Higher than usual' : 'Lower than usual';
   if (kind === 'ship' && entries.every(failed)) return entries.length === 1 ? 'Deploy failed' : `${entries.length} deploys failed`;
@@ -49,17 +50,21 @@ export function whatText(kind, entries) {
   if (kind === 'pull') return entries.length === 1 ? 'Pull request' : `${entries.length} pull requests`;
   if (kind === 'talk') return entries.some((e) => e.type === 'post') ? 'You posted' : entries.length === 1 ? 'Mentioned' : `${entries.length} mentions`;
   if (kind === 'said') return entries.every((e) => e.type === 'claude') ? 'Claude noted' : 'You noted';
-  return entries.some((e) => e.alert) ? 'Alert' : entries.every((e) => e.type === 'ad') ? 'Ad started' : 'Note';
+  return entries.some((e) => e.alert) ? 'Alert' : entries.every((e) => e.type === 'ad') ? 'Ad started' : entries.every((e) => e.type === 'bill') ? 'Bill' : 'Note';
 }
 
 const usualDay = (n) => (n < 1 ? 'Usually less than 1 a day' : `Usually ${num(n >= 10 ? Math.round(n) : n)} a day`);
 const known = (n) => Number.isFinite(n);
+// A number, or money when it's counted in a currency.
+export const amount = (e, v = e.value) => (e.currency ? moneyText(v, e.currency) : num(v));
+const usualMoney = (e) => (e.usual ? `Usually ${amount(e, e.usual)} a day` : 'Nothing in the two weeks before');
 
 // The numbers of a post, for its card: [{ value, label, note, days, usual }], or [] when it isn't about one.
 // Several UTM links are a list, as each opens its own numbers.
 export function figuresOf(kind, entries) {
   const [e, ...rest] = entries;
-  if (kind === 'result') return entries.map((x) => ({ value: num(x.value), label: x.label, note: known(x.usual) ? usualDay(x.usual) : known(x.was) ? `Was ${num(x.was)} before` : '', days: x.days, usual: x.usual }));
+  if (kind === 'result') return entries.map((x) => ({ value: amount(x), label: x.label, note: known(x.usual) ? (x.currency ? usualMoney(x) : usualDay(x.usual)) : known(x.was) ? `Was ${amount(x, x.was)} before` : '', days: x.days, usual: x.usual,
+    ...(x.currency ? { currency: x.currency } : {}) }));
   if (kind === 'change') {
     const too = rest.length ? `. ${rest.map((x) => `“${x.what}”`).join(' and ')} ${rest[0].up ? 'rose' : 'fell'} too` : '';
     return [{ value: num(e.value), label: e.what, note: `${usualDay(e.usual)}${too}`, days: e.days, usual: e.usual }];
@@ -71,7 +76,7 @@ export function figuresOf(kind, entries) {
 // The news itself in one line, for a question about it.
 export function postText(kind, entries) {
   const [e] = entries;
-  if (kind === 'result') return entries.map((x) => `${num(x.value)} ${x.label}`).join(', ');
+  if (kind === 'result') return entries.map((x) => `${amount(x)} ${x.label}`).join(', ');
   if (kind === 'link') return `UTM link ${e.name} brought ${num(e.value)} visits`;
   if (kind === 'change') return `${e.what} ${e.up ? 'rose' : 'fell'} to ${num(e.value)}, usually ${num(e.usual)} a day`;
   const more = entries.length > 2 ? ` and ${entries.length - 2} more` : '';
@@ -98,11 +103,12 @@ export const toneOf = (kind, entries) => (kind === 'change' ? (entries[0].up ? '
 // The look of one feed entry, by what's in it.
 export function lookOf(kind, entries) {
   const [first] = entries;
+  if (kind === 'result' && first.currency) return 'money';
   if (kind === 'result') return first.source === 'app' || /download|install/i.test(first.label) ? 'download' : /star/i.test(first.label) && first.source === 'github' ? 'star' : 'goal';
   if (kind === 'change') return first.up ? 'up' : 'down';
   if (kind === 'ship') return ['release', 'extension'].find((t) => entries.some((e) => e.type === t)) || 'deploy';
   if (kind === 'talk') return entries.some((e) => e.type === 'post') ? 'post' : 'mention';
-  if (kind === 'note') return entries.some((e) => e.alert) ? 'alert' : entries.every((e) => e.type === 'ad') ? 'ad' : 'note';
+  if (kind === 'note') return entries.some((e) => e.alert) ? 'alert' : entries.every((e) => e.type === 'ad') ? 'ad' : entries.every((e) => e.type === 'bill') ? 'money' : 'note';
   if (kind === 'said') return 'note';
   return kind; // link, issue, pull
 }

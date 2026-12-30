@@ -15,7 +15,7 @@ import { downNeeds, failedNeeds, isBot, limitNeeds, needCards, oldQuestions, que
 import { readNewcomers } from './phone-home-numbers.mjs';
 import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo } from './phone-home-news.mjs';
 import { domainCard, storeCards } from './phone-home-store.mjs';
-import { LINE_BACK, lastCounted, moneyPair, searchRow, siteDays, sitesList, topOf } from './phone-home-sites.mjs';
+import { LINE_BACK, diskHalf, lastCounted, moneyCard, searchRow, siteDays, sitesList, topOf } from './phone-home-sites.mjs';
 import { dayName, daysBetween, fullDay, post } from './phone-home-words.mjs';
 import { ValidationError } from './store.mjs';
 
@@ -64,16 +64,20 @@ export function buildHome({ of = '', today, all, feed, sites = [], uptime = new 
   // Nobody has ever been counted: what is known about the app leads, not a zero.
   const top = visits && known.length && ![...visits.days, ...visits.before].some(Boolean) ? null : visits;
   const list = own ? null : sitesList(sites, ctx);
-  const money = sites.length ? moneyPair(sites, { today, own, usage, warned: (feed.warnings || []).some((w) => w.source === 'hosting') }) : null;
+  const disk = sites.length ? diskHalf({ today, own, usage, warned: (feed.warnings || []).some((w) => w.source === 'hosting') }) : null;
+  // Money that moved is news; what things cost to run is one of the smaller things.
+  const money = moneyCard(feed.money);
+  const moved = Boolean(money) && !feed.money.weekly;
   return {
     site: of.startsWith('site:') ? of.slice(5) : 'all', of, today, date: fullDay(today),
     products: all.map((p) => ({ key: p.key, name: p.label, site: p.site, host: p.host })),
     top,
     cards: [
       ...cards,
-      ...(cards.length || (known.length && !errors.length && !visits?.late) ? [] : [quiet({ top: visits, empty: !visits && !bits.length && !minute.rows.length, errors, name: own ? all.find((p) => p.key === of)?.label : '', today })]),
+      ...(moved ? [money] : []),
+      ...(cards.length || moved || (known.length && !errors.length && !visits?.late) ? [] : [quiet({ top: visits, empty: !visits && !bits.length && !minute.rows.length, errors, name: own ? all.find((p) => p.key === of)?.label : '', today })]),
       ...known.map((x) => x.card),
-      ...[list, money, minute.rows.length ? { type: 'list', id: 'minute', title: 'If you have a minute', rows: minute.rows } : null].filter(Boolean),
+      ...[list, moved ? null : money, disk, minute.rows.length ? { type: 'list', id: 'minute', title: 'If you have a minute', rows: minute.rows } : null].filter(Boolean),
     ],
     end: { title: 'That’s everything', text: needs.length ? `Of all this, ${needs[0].who} comes first.` : errors.length ? 'Some of it couldn’t be read just now.' : 'Nothing here needs you.' },
     earlier: earlierDays(bits, ctx),

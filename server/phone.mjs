@@ -121,6 +121,7 @@ export function withHint(name, events) {
   return { name, place: placeOf(name), ...(cause ? { hint: cleanTitle(cause.label) } : {}) };
 }
 
+export const isMoney = (metric) => metric === 'spent' || metric === 'earned';
 export const UNIT = { visits: ['visit', 'visits'], search: ['click from search', 'clicks from search'], spent: ['spent on ads', 'spent on ads'], earned: ['from ads', 'from ads'], ...RUNNING };
 
 /* ---------- The phone's views ---------- */
@@ -220,7 +221,7 @@ export function createPhone({ calendar, history = null, engines, store, customMe
       const own = (await added?.((await sitesFor(site)).map((s) => s.id)) || []).find((n) => `job:${n.id}` === metric);
       if (!own) throw new ValidationError('That number isn’t set up for this site.');
       const days = Array.from({ length: Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 }, (_, i) => addDays(from, i));
-      return { summary: own.counts ? 'sum' : 'latest', days: days.map((date) => ({ date, v: own.points[date] ?? null })), errors: [] };
+      return { summary: own.counts ? 'sum' : 'latest', money: Boolean(own.currency), currency: own.currency || '', days: days.map((date) => ({ date, v: own.points[date] ?? null })), errors: [] };
     }
     if (/^(goal|metric):/.test(metric)) {
       const list = await sitesFor(site);
@@ -266,10 +267,10 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     // A few spare days: search reports late, and its range then ends on its last day.
     const planned = addDays(to, -(isToday ? 6 : span - 1));
     const first = addDays(planned, -Math.min(isToday ? LOOKBACK : Math.max(LOOKBACK, span) + 7, 499 - span));
-    const { days, currency = '', errors, since = '', signIn = false, blocked = null, summary = 'sum' } = await daily(site, metric, first, to);
+    const { days, currency = '', errors, since = '', signIn = false, blocked = null, summary = 'sum', money = isMoney(metric) } = await daily(site, metric, first, to);
     const latest = summary === 'latest';
     const map = new Map(days.map((d) => [d.date, d.v || 0]));
-    const base = { site, metric, range, currency, money: metric === 'spent' || metric === 'earned', unit: UNIT[metric] || ['', ''], errors: errors.map((e) => e.site), since: since ? dayLabel(since) : '', signIn };
+    const base = { site, metric, range, currency, money, unit: UNIT[metric] || ['', ''], errors: errors.map((e) => e.site), since: since ? dayLabel(since) : '', signIn };
     const next = (d) => weekdayBaseline(map, d, { start: first });
     const last = days.findLast((d) => d.v !== null)?.date;
     const from = isToday || !last ? planned : addDays(last, -(span - 1));

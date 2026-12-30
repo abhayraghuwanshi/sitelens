@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { guardedAgent } from './net-guard.mjs';
 import { ValidationError } from './store.mjs';
 import { BRAND_NAMES } from '../shared/brand-marks.js';
+import { CURRENCIES } from '../shared/sitelens/money.js';
 
 const DAY = 86_400_000;
 const MAX_JOBS = 30;
@@ -110,6 +111,10 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
     const label = String(input?.label || '').trim();
     if (!KINDS.includes(type) || !label || label.length > 80) throw new ValidationError('Choose where the number comes from, and a name of up to 80 characters.');
     const job = { type, label, schedule: input.schedule === 'daily' ? 'daily' : 'manual', ...(input.feed === false ? { feed: false } : {}) };
+    // Money, and in what. GitHub has none.
+    const currency = type === 'github' ? '' : String(input.currency || '');
+    if (currency && !CURRENCIES.some(([code]) => code === currency)) throw new ValidationError('Choose a currency from the list.');
+    if (currency) job.currency = currency;
     if (type === 'github') {
       job.githubMetric = input.githubMetric || 'releases';
       if (!GITHUB_METRICS.includes(job.githubMetric)) throw new ValidationError('Choose a GitHub metric.');
@@ -281,8 +286,10 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
 
   async function series(siteId) {
     catchUp();
-    return (await jobs()).filter((job) => job.siteId === siteId && !isReleaseSync(job))
-      .map(({ id, label, points }) => ({ id, label, points }));
+    const mine = (await jobs()).filter((job) => job.siteId === siteId && !isReleaseSync(job));
+    const aboutJob = mine.some((job) => job.currency) ? await about() : null;
+    // Money that came in adds up over a period; other numbers show their latest.
+    return mine.map((job) => ({ id: job.id, label: job.label, points: job.points, ...(job.currency ? { currency: job.currency, summary: aboutJob(job).counts ? 'sum' : 'latest' } : {}) }));
   }
 
   // The numbers of these sites that you want in the feed, for feed-numbers.mjs.
@@ -293,7 +300,7 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
     const aboutJob = await about();
     return mine.map((job) => {
       const { counts, brand } = aboutJob(job);
-      return { id: job.id, siteId: job.siteId, label: job.label, points: job.points, counts, whole: wholeOf(job), source: job.type === 'github' ? 'github' : 'app', via: [brand] };
+      return { id: job.id, siteId: job.siteId, label: job.label, points: job.points, counts, ...(job.currency ? { currency: job.currency } : {}), whole: wholeOf(job), source: job.type === 'github' ? 'github' : 'app', via: [brand] };
     });
   }
 

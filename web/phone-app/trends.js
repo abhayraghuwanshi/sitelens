@@ -130,7 +130,7 @@ const ICONS = {
   money: 'M12 3.500v17M16.500 7.500c-.8-1.500-2.400-2.200-4.500-2.200-2.600 0-4.500 1.200-4.500 3.200 0 4.500 9.500 2.200 9.500 7 0 2.100-2 3.300-5 3.300-2.500 0-4.300-.9-5-2.600',
   goal: 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8M12 11.900v.2',
 };
-const NAMED = [[/download/i, 'download'], [/install/i, 'install'], [/\bstar(s|red)?\b|rating/i, 'star'], [/sign.?up|account|member|lead/i, 'person'], [/live|stream/i, 'stream'], [/in use|active/i, 'use'], [/purchase|sale|order|paid/i, 'money']];
+const NAMED = [[/download/i, 'download'], [/install/i, 'install'], [/\bstar(s|red)?\b|rating/i, 'star'], [/sign.?up|account|member|lead/i, 'person'], [/live|stream/i, 'stream'], [/in use|active/i, 'use'], [/purchase|sale|order|paid|payment|revenue|income/i, 'money']];
 export function iconOf({ id, name }) {
   if (ICONS[id]) return ICONS[id];
   if (id === 'earned' || id === 'spent') return ICONS.money;

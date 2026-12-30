@@ -94,7 +94,7 @@ function metricAmount(values, summary) {
   return summary === 'average' ? total / known.length : total;
 }
 
-const metricNumber = (value) => value == null ? '—' : value.toLocaleString('en-US', { maximumFractionDigits: 1 });
+const metricNumber = (value, currency = '') => value == null ? '—' : currency ? moneyFormat(currency)(value) : value.toLocaleString('en-US', { maximumFractionDigits: 1 });
 
 // A usual day: the same weekday over the four weeks before (the median, like the
 // server's own baseline, which visits use directly so every sentence agrees).
@@ -212,7 +212,7 @@ export function Timeline({ site, sites, params: asked }) {
     const total = metricAmount(inWin, r.summary);
     const prev = zoom === 'year' || (!hasMetricPicker && before.some((v) => v === null)) ? null : metricAmount(before, r.summary);
     const since = breakdown.dates.find((d) => byDate.get(d) > 0);
-    return { key: r.key, label: r.label || (lens === 'page' ? pageName(r.key) : r.key), summary: r.summary, unit: (lens === 'page' || lens === 'source') ? 'visits' : lens === 'query' ? r.unit || 'clicks' : r.unit, group: r.group, color: COLORS[i % COLORS.length], byDate, series: inWin, total, prev, fresh: since && since >= first ? since : null };
+    return { key: r.key, label: r.label || (lens === 'page' ? pageName(r.key) : r.key), summary: r.summary, currency: r.currency, unit: (lens === 'page' || lens === 'source') ? 'visits' : lens === 'query' ? r.unit || 'clicks' : r.unit, group: r.group, color: COLORS[i % COLORS.length], byDate, series: inWin, total, prev, fresh: since && since >= first ? since : null };
   });
   const ofDay = (d) => (L ? map.get(d)?.[L.of] || 0 : 0);
   const share = (it, d) => (ofDay(d) ? (it.byDate.get(d) || 0) / ofDay(d) : 0);
@@ -346,7 +346,7 @@ export function Timeline({ site, sites, params: asked }) {
       {groups.map((g) => {
         const options = items.filter((it) => (it.group || '') === g).map((item) => {
           const period = item.summary === 'average' ? 'daily average' : item.summary === 'latest' ? 'latest' : 'total';
-          const amount = item.total == null ? 'No data' : `${metricNumber(item.total)} ${lens !== 'goal' && item.unit ? item.unit : period}`;
+          const amount = item.total == null ? 'No data' : `${metricNumber(item.total, item.currency)} ${lens !== 'goal' && item.unit ? item.unit : period}`;
           return <option key={item.key} value={item.key}>{item.label} · {amount}</option>;
         });
         return groups.length > 1 ? <optgroup key={g} label={g}>{options}</optgroup> : options;
@@ -770,7 +770,7 @@ function Cell({ d, ctx }) {
   }
   let val = null;
   if (ctx.hasMetricPicker) {
-    if (ctx.focused) val = <span class="tl-dv">{metricNumber(ctx.focused.byDate.get(d))}</span>;
+    if (ctx.focused) val = <span class="tl-dv">{metricNumber(ctx.focused.byDate.get(d), ctx.focused.currency)}</span>;
   } else if (ctx.focused) {
     const v = ctx.focused.byDate.get(d) || 0;
     val = <span class="tl-dv">{fmt(v)}{!ctx.phone && <small class="muted">{Math.round(ctx.share(ctx.focused, d) * 100)}%</small>}</span>;
@@ -817,7 +817,7 @@ function CellTop({ d, ctx }) {
 function TodayCell({ d, ctx }) {
   const row = ctx.map.get(d);
   const v = ctx.focused ? ctx.focused.byDate.get(d) : ctx.hasMetricPicker ? null : ctx.L ? row?.[ctx.L.of] : row?.[ctx.metric];
-  const text = v == null ? '' : ctx.hasMetricPicker ? metricNumber(v) : ctx.L ? fmt(v) : ctx.phone ? ctx.vk(v) : ctx.vf(v);
+  const text = v == null ? '' : ctx.hasMetricPicker ? metricNumber(v, ctx.focused?.currency) : ctx.L ? fmt(v) : ctx.phone ? ctx.vk(v) : ctx.vf(v);
   return (
     <button type="button" class={`tl-day today${ctx.picked === d ? ' sel' : ''}`} data-state="partial" aria-label={`Today${text ? `, ${text} so far` : ''}`} onClick={() => ctx.selectDay(d)}>
       <CellTop d={d} ctx={ctx} />
@@ -853,7 +853,7 @@ function WeekView({ days, ctx, bars = false }) {
   // A day with no number breaks the line instead of being drawn over.
   const runs = done.reduce((all, p, k) => { if (!k || done[k - 1].i !== p.i - 1) all.push([]); all.at(-1).push([X(p.i), Y(p.v)]); return all; }, []);
   const path = runs.map(curve).join('');
-  const show = (v) => (ctx.hasMetricPicker ? metricNumber(v) : ctx.L ? fmt(v) : ctx.vf(v));
+  const show = (v) => (ctx.hasMetricPicker ? metricNumber(v, ctx.focused?.currency) : ctx.L ? fmt(v) : ctx.vf(v));
   return (
     <div class="tl-week" style={`--n:${n}`}>
       <div class="tl-wplot">
@@ -911,7 +911,7 @@ function YearGrid({ days, ctx }) {
                 const ev = ctx.evOn(d);
                 const v = ctx.focused ? ctx.focused.byDate.get(d) : ctx.hasMetricPicker ? null : ctx.map.get(d)?.[ctx.L?.of || ctx.metric];
                 return <button key={d} type="button" class={`tl-sq${ev.some((e) => e.kind === 'alert') ? ' al' : ev.length ? ' ev' : ''}`} style={ctx.fill(d) || 'background:var(--surface-2)'}
-                  title={`${fmtD(d, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ctx.hasMetricPicker ? metricNumber(ctx.focused?.byDate.get(d)) : ctx.vf(ctx.map.get(d)?.[ctx.metric])}${ev.length ? ` · ${ev.map((e) => e.label).join(', ')}` : ''}`}
+                  title={`${fmtD(d, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ctx.hasMetricPicker ? metricNumber(ctx.focused?.byDate.get(d), ctx.focused?.currency) : ctx.vf(ctx.map.get(d)?.[ctx.metric])}${ev.length ? ` · ${ev.map((e) => e.label).join(', ')}` : ''}`}
                   aria-label={d} onClick={() => ctx.go({ z: '', month: ym, day: d })}>{v != null && <small>{ctx.focused || ctx.L ? kfmt(v) : ctx.vk(v)}</small>}</button>;
               })}
             </div>
@@ -956,7 +956,7 @@ function GraphView({ days, items, ctx, evList, bars = false }) {
   const mx = steps.at(-1);
   const X = (i) => ((i + 0.5) / n) * 100;
   const Y = (v) => 100 - (v / mx) * 100;
-  const say = (v) => (ctx.L ? metricNumber(v) : ctx.vf(v));
+  const say = (v) => (ctx.L ? metricNumber(v, ctx.focused?.currency) : ctx.vf(v));
   const short = (v) => (ctx.L ? kfmt(v) : ctx.vk(v)).replace('.0k', 'k');
   // Months are often close together, so their bars keep a decimal: 13.9k, not 14k.
   const onBar = (v) => (!money && !ctx.phone && v >= 10_000 && v < 100_000 ? `${(v / 1000).toFixed(1)}k` : short(v));
@@ -1117,7 +1117,7 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
       )}
       {ctx.focused && ctx.focused.total != null && (
         <div class="tl-over-big">
-          <p class="m-0"><b>{metricNumber(ctx.focused.total)}</b> {ctx.focused.label}</p>
+          <p class="m-0"><b>{metricNumber(ctx.focused.total, ctx.focused.currency)}</b> {ctx.focused.label}</p>
           <p class="m-0">
             {ctx.focused.summary === 'latest' ? 'the latest value' : ctx.focused.summary === 'average' ? 'on an average day' : ctx.L.of && ctx.focused.unit ? `${ctx.focused.unit} in this period` : 'in this period'}
           </p>
@@ -1301,7 +1301,7 @@ function DayCard({ data, date, ctx }) {
           <h3 class="nx-label-sm">{LENS_TITLE[ctx.lens] || 'Goals and product metrics'}</h3>
           <div class="tl-dc-lens">
             {lensItems.map((item) => (
-              <div key={item.key} class="tl-dc-lensrow"><span>{item.label}</span><b>{metricNumber(item.byDate.get(date))}{item.unit && <small> {item.unit}</small>}</b></div>
+              <div key={item.key} class="tl-dc-lensrow"><span>{item.label}</span><b>{metricNumber(item.byDate.get(date), item.currency)}{item.unit && <small> {item.unit}</small>}</b></div>
             ))}
           </div>
         </div>

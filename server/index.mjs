@@ -65,6 +65,7 @@ import { createRedditCycles, redditCycleRoutes } from './reddit-cycles.mjs';
 import { createPageJourney, pageJourneyRoutes } from './page-journey.mjs';
 import { createCalendarStore } from './calendar-store.mjs';
 import { createFeed, feedRoutes } from './feed.mjs';
+import { createCosts } from './feed-money.mjs';
 import { samplePicture } from './site-pictures.mjs';
 import { createLinks, linkRoutes } from './links.mjs';
 import { setHomeRepo, showsOnHome } from './home-repos.mjs';
@@ -275,7 +276,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }
     return out;
   }
-  const feed = createFeed({ numbers: timelineJobs.forFeed, pictures: vitals.pictures, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const feed = createFeed({ sales: appStore.sales, costs: createCosts({ hosting, databases }), numbers: timelineJobs.forFeed, pictures: vitals.pictures, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
   const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), registeredOn: journey.registeredOn, posts, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneSetup = createPhoneSetup({

@@ -6,7 +6,7 @@
 // Both read what the Calendar has already stored, so picking days never waits for Google.
 
 import { addDays, weekdayBaseline } from './calendar.mjs';
-import { cleanTitle, dayLabel, isSame, placeOf, reasons, tidyEvents, UNIT, withHint } from './phone.mjs';
+import { cleanTitle, dayLabel, isMoney, isSame, placeOf, reasons, tidyEvents, UNIT, withHint } from './phone.mjs';
 import { isRunning } from './phone-public.mjs';
 import { ValidationError } from './store.mjs';
 
@@ -54,8 +54,7 @@ export function createPhoneTrend({ phone, calendar, now = () => new Date() }) {
     const t = today();
     const first = addDays(t, -(span + BEFORE + SPARE));
     const got = await phone.daily(site, metric, first, t);
-    const { days, currency = '', since = '', signIn = false, blocked = null, summary = 'sum' } = got;
-    const money = metric === 'spent' || metric === 'earned';
+    const { days, currency = '', since = '', signIn = false, blocked = null, summary = 'sum', money = isMoney(metric) } = got;
     const base = { site, metric, money, currency, summary, unit: SAY[metric] || ['', ''], since: since ? dayLabel(since) : '', signIn, errors: got.errors.map((e) => e.site), ...(blocked ? { blocked } : {}) };
     // Today isn't over, so the line ends on the last whole day that has been reported.
     // A running total is as true today as yesterday.

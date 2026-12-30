@@ -246,15 +246,12 @@ test('one failing source is named and leaves the rest standing', async () => {
   assert.deepEqual([dark.top, titles(dark), dark.errors.length], [null, ['Not everything is in yet'], 3]);
 });
 
-test('money is told only when there is some, and never mixes currencies', async () => {
-  const calendar = (currency) => ({ metrics: async ({ site, from, to }) => {
-    const days = [];
-    for (let d = from; d <= to; d = addDays(d, 1)) days.push({ date: d, sessions: 5, clicks: null, spent: d === Y ? 12.5 : 0, earned: null });
-    return { days, currency: currency[site], errors: [] };
-  } });
-  const pair = async (currency) => (await make({ calendar: calendar(currency) }).home()).cards.find((c) => c.type === 'pair')?.items.map((x) => [x.title, x.value]);
-  assert.deepEqual(await pair({ s1: 'USD', s2: 'USD' }), [['You paid for ads', '$25']]);
-  assert.equal(await pair({ s1: 'USD', s2: 'EUR' }), undefined);
+test('money that moved is a card near the top; what things cost to run is lower down', async () => {
+  const money = { title: 'You made $84', when: 'last 7 days', text: '', under: [{ id: 'a', title: 'App Store', sub: 'Tabs', value: '$84', open: null }] };
+  const at = async (more) => (await make({ items: [], feed: { get: async () => ({ today: T, items: [], errors: [], money: { ...money, ...more } }) } }).home()).cards.map((c) => c.id);
+  assert.equal((await at({}))[0], 'money');
+  const low = await at({ weekly: true });
+  assert.deepEqual([low[0], low.includes('money')], ['quiet', true]);
 });
 
 test('a site is up, down or unknown by its newest checks', async () => {

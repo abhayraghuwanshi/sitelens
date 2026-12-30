@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { formatNumber } from '@shared/format.js';
+import { CURRENCIES } from '@shared/money.js';
 import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Card, ErrorState, Loading } from '../components/ui.jsx';
@@ -14,7 +15,7 @@ import { Page } from './Page.jsx';
 export const GITHUB_METRICS = { views: 'Repository views', pulls: 'Open pull requests', issues: 'Open issues', releases: 'Releases' };
 const SOURCES = [
   { key: 'github', label: 'GitHub', fact: 'Views, open issues or pull requests' },
-  { key: 'sql', label: 'Your database', fact: 'Count rows, or write your own SQL' },
+  { key: 'sql', label: 'Your database', fact: 'Sign-ups, orders or money that came in' },
   { key: 'api', label: 'A web address', fact: 'One number from a JSON reply' },
 ];
 const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -92,7 +93,7 @@ export function JobForm({ type, site, url, lists, job = null, db = '', query = '
     type, label: job?.label || '', schedule: job?.schedule || 'daily',
     githubMetric: job ? job.githubMetric || 'releases' : 'views', repo: job?.repo || lists.repos[0] || '',
     url: job?.url || '', path: job?.path || '', token: '', clearToken: false,
-    metricId: job?.metricId || '', dataSource: job?.dataSource || db || '', sql: job?.sql || query, summary: job?.summary || 'sum', feed: job?.feed !== false,
+    metricId: job?.metricId || '', dataSource: job?.dataSource || db || '', sql: job?.sql || query, summary: job?.summary || 'sum', feed: job?.feed !== false, currency: job?.currency || '',
   }));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState(null);
@@ -153,10 +154,18 @@ export function JobForm({ type, site, url, lists, job = null, db = '', query = '
                 <option value="manual">Only when I ask</option>
               </select>
             </label>
+            {type !== 'github' && (
+              <label class="field">What it is
+                <select value={form.currency} onChange={field('currency', true)}>
+                  <option value="">A count</option>
+                  {CURRENCIES.map(([code, label]) => <option key={code} value={code}>Money, in {label}</option>)}
+                </select>
+              </label>
+            )}
           </div>
           {!releases && (
             <label class="tl-check"><input type="checkbox" checked={form.feed} onChange={field('feed', true)} />
-              <span>Post it in my feed <span class="muted">· {counts ? 'its latest day, and the days that stood out' : 'only when it changes'}</span></span>
+              <span>Post it in my feed <span class="muted">· {counts && form.currency ? 'in the week’s money, and the days that stood out' : counts ? 'its latest day, and the days that stood out' : 'only when it changes'}</span></span>
             </label>
           )}
           <div class="row gap-8">

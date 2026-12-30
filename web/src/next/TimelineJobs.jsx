@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatNumber } from '@shared/format.js';
+import { moneyText } from '@shared/money.js';
 import { logosOf } from '@shared/news.js';
 import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
@@ -173,7 +174,7 @@ function ownRow(job, now, clicked) {
   const from = job.type === 'github' ? `${GITHUB_METRICS[job.githubMetric || 'releases']}${job.repo ? ` of ${job.repo}` : ''}` : FROM[job.type];
   return {
     key: `job:${job.id}`, job, custom: true, brand: job.brand || job.type, label: job.label, error: job.error,
-    sub: [from, job.latest && `${formatNumber(job.latest.value)} on ${shortDay(job.latest.date)}`, job.feed === false && 'only in Trends'].filter(Boolean).join(' · '),
+    sub: [from, job.latest && `${job.currency ? moneyText(job.latest.value, job.currency) : formatNumber(job.latest.value)} on ${shortDay(job.latest.date)}`, job.feed === false && 'only in Trends'].filter(Boolean).join(' · '),
     state: failed ? 'bad' : job.lastSuccess ? 'ok' : 'wait',
     schedule: job.schedule === 'daily' ? 'Every day' : 'Only when you ask',
     last: failed ? { label: 'Couldn’t read it' } : job.lastRun ? { at: job.lastRun } : { label: busy ? 'Reading…' : 'Not read yet' },

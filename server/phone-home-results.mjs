@@ -1,5 +1,6 @@
 // A goal's day in words about people. Goals are named by whoever set them up ("Sign-ups", "Went live",
 // "New installs"), so the name says what it counts, and only some of them mean somebody new.
+import { moneyText } from '../shared/sitelens/money.js';
 import { newPeople, num, people, times } from './phone-home-words.mjs';
 
 // "Went live", "Asked for a custom overlay": already what people did.
@@ -7,7 +8,8 @@ const DID = /^(went|came|saw|read|made|sent|got|bought|began|paid|left|found|too
 const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // → { title, count: whether it counts people, fresh: whether they're new }
-export function resultWords({ label, value, source, total }, { name, own = false }) {
+export function resultWords({ label, value, source, total, currency }, { name, own = false }) {
+  if (currency) return { title: `${label}: ${moneyText(value, currency)}`, count: false, fresh: false };
   // How many there are in all, not how many came that day.
   if (total) return { title: `${label}: ${num(value)}`, count: false, fresh: false };
   const it = own ? 'it' : name;

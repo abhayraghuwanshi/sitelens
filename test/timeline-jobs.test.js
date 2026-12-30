@@ -225,3 +225,23 @@ test('with no timer, as in a browser that isn’t signed in, a due daily job cat
   assert.ok(calls >= 2);
   assert.deepEqual((await jobs.series(site.id))[0].points, { '2026-10-12': 5, '2026-10-13': 5 });
 });
+
+test('a number that is money keeps its currency, and adds up when it counts what came in', async () => {
+  const jobs = createTimelineJobs({
+    store: memoryStore(), now: () => Date.parse('2026-10-12T10:00:00Z'), github: {},
+    metrics: {
+      list: async () => [], define: async ({ source, sql, summary }) => ({ source, sql, summary: summary || 'sum' }),
+      run: async () => ({ rows: 1, dates: ['2026-10-11', '2026-10-12'], values: [20, 6] }),
+    },
+  });
+  const input = { type: 'sql', label: 'Payments', schedule: 'manual', dataSource: 'db000001', sql: 'SELECT 1', summary: 'sum', currency: 'EUR' };
+  await assert.rejects(jobs.create(site.id, { ...input, currency: 'gold' }), /currency from the list/);
+  const job = await jobs.create(site.id, { ...input, run: true });
+  await jobs.runNow(site.id, job.id);
+  assert.deepEqual((await jobs.series(site.id)).map((s) => [s.currency, s.summary]), [['EUR', 'sum']]);
+  assert.deepEqual((await jobs.forFeed([site.id])).map((n) => [n.currency, n.counts]), [['EUR', true]]);
+  await jobs.update(site.id, job.id, { ...input, summary: 'latest' });
+  assert.deepEqual((await jobs.series(site.id)).map((s) => s.summary), ['latest']);
+  await jobs.update(site.id, job.id, { ...input, currency: '' });
+  assert.equal((await jobs.list(site.id)).jobs[0].currency, undefined);
+});

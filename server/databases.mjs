@@ -433,6 +433,12 @@ export function createDatabases({ store, metrics, env = process.env, fetchImpl =
     read,
     all,
     reset: () => held.clear(),
+    // What the databases of these sites cost, from their last reading: nothing is asked of them here.
+    async costs(siteIds) {
+      const used = await metrics.list();
+      return (await metrics.dataSources()).map((ds) => ({ ds, siteId: [...sitesOf(ds, used)].find((id) => siteIds.includes(id)), cost: held.get(ds.id)?.reading.cost }))
+        .filter((x) => x.siteId && x.cost?.amount > 0).map(({ ds, siteId, cost }) => ({ id: ds.id, key: platformOf(ds).key, platform: platformOf(ds).label, name: ds.name, siteId, cost }));
+    },
     // From what's saved, so the first screen never waits on a database.
     known: (site, saved) => !site.demo && (saved.dataSources || []).some((ds) => sitesOf(ds, saved.metrics || []).has(site.id)),
     // Every database for the alerts: how full it is, and whether it answers.

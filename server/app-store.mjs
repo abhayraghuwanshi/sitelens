@@ -319,6 +319,15 @@ export function createAppStore({ store, fetchImpl = fetch, now = Date.now, log =
       });
       return { ok: true };
     },
+    // What one app brought you between two days, in each currency: [{ currency, days: Map(date → amount), through }].
+    async sales(id, from, to) {
+      const { creds, saved } = await config();
+      const app = appId(id);
+      if (!creds || !(saved.covers || []).includes(app)) return [];
+      const read = (saved.read || []).filter((d) => d >= from && d <= to);
+      const paid = (d) => saved.days?.[d]?.[app]?.p || {};
+      return [...new Set(read.flatMap((d) => Object.keys(paid(d))))].map((currency) => ({ currency, days: new Map(read.map((d) => [d, paid(d)[currency] || 0])), through: read.at(-1) }));
+    },
     // One app's downloads over a period, beside the period before.
     async view(id, range) {
       const { creds, saved } = await config();

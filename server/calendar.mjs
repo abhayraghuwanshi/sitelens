@@ -751,7 +751,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
           for (const feed of feeds) {
             const key = multi ? `${s.label} ${feed.id}` : feed.id;
             cur.set(key, 0);
-            goalMeta.set(key, { label: multi ? `${s.label} ${feed.label}` : feed.label, sparse: true, summary: 'latest' });
+            goalMeta.set(key, { label: multi ? `${s.label} ${feed.label}` : feed.label, sparse: true, summary: feed.summary || 'latest', ...(feed.currency ? { currency: feed.currency } : {}) });
             const points = Object.entries(feed.points || {}).sort(([a], [b]) => a.localeCompare(b));
             metricTotals.set(key, {
               value: points.findLast(([date]) => date >= r.from && date <= r.to)?.[1] ?? null,

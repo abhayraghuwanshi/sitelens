@@ -5,7 +5,7 @@ import { cleanTitle } from './phone.mjs';
 import { FEED_DAYS } from './feed.mjs';
 import { BRAND_NAMES } from '../shared/brand-marks.js';
 import { tidyDeploy } from '../shared/sitelens/deploy.js';
-import { aroundText, afterText, brandOf, figuresOf, fromText, lookOf, postText, toneOf, whatText } from '../shared/sitelens/news.js';
+import { amount, aroundText, afterText, brandOf, figuresOf, fromText, lookOf, postText, toneOf, whatText } from '../shared/sitelens/news.js';
 
 const HALF = FEED_DAYS / 2;
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
@@ -21,7 +21,7 @@ const NUMBER = { Visits: 'visits', Visitors: 'visits', 'Search clicks': 'search'
 export function newsRow({ id, date = '', kind, product, entries, around, after, picture = '' }) {
   const [first] = entries;
   const row = { id, date, key: product.key, figures: figuresOf(kind, entries), picture, repos: [...new Set(entries.map((e) => e.repo).filter(Boolean))], product: product.label, site: product.site || '', host: (product.site && product.host) || '', demo: Boolean(product.demo), kind, news: postText(kind, entries), what: whatText(kind, entries), tone: toneOf(kind, entries), sources: [...new Set(entries.flatMap((e) => [e.source, e.also]).filter(Boolean))], from: fromText(entries, BRAND_NAMES), logo: brandOf(entries), icon: lookOf(kind, entries), tie: aroundText(around) || afterText(after), title: '', more: '', state: '', url: '', metric: '' };
-  if (kind === 'result') return { ...row, title: entries.map((e) => `${num(e.value)} ${lower(e.label)}`).join(', '), metric: first.metric || `goal:${first.label}` };
+  if (kind === 'result') return { ...row, title: entries.map((e) => `${amount(e)} ${lower(e.label)}`).join(', '), metric: first.metric || `goal:${first.label}` };
   if (kind === 'link') {
     const from = first.from && !/^\(|^(direct|unknown)$/i.test(first.from) ? `from ${first.from}` : '';
     const usual = first.usual === null ? 'its busiest day yet' : first.usual < 1 ? 'usually less than 1 a day' : `usually ${num(Math.round(first.usual))} a day`;

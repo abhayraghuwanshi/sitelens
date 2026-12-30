@@ -4,7 +4,7 @@ import { aroundText, afterText, brandOf, figuresOf, logosOf, lookOf, newsLook, p
 import { BrandIcon as BrandTile, brandName, brandNames, hasBrand } from '../components/BrandIcon.jsx';
 import { Crowd } from '../components/crowd/Crowd.jsx';
 import { usePersistent } from '../hooks.js';
-import { LimitCard, NumberCard, PictureCard } from '../components/PostCards.jsx';
+import { DayLine, LimitCard, NumberCard, PictureCard } from '../components/PostCards.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
@@ -46,12 +46,12 @@ function oneEach(apps) {
 // The days' posts in one list: in a day each product's are together, in the order the products first
 // come up. Only the first of a product's posts in a row says whose they are (`more` on the rest), so
 // a name isn't repeated down the page.
-function inRows(days, apps, items) {
+function inRows(days, apps, items, weekly) {
   const on = (date) => (x) => x.date === date;
   const posts = days.flatMap((date) => {
     const by = new Map();
     for (const post of [...oneEach(apps.filter(on(date))).map((app) => ({ date, app, of: app.product.key })), ...items.filter(on(date)).map((item) => ({ date, item, of: item.product.key }))]) by.set(post.of, [...(by.get(post.of) || []), post]);
-    return [...by.values()].flat();
+    return [...by.values(), ...(weekly?.date === date ? [[{ date, money: weekly, of: 'money' }]] : [])].flat();
   });
   return posts.map((post, i) => ({ ...post, more: posts[i - 1]?.of === post.of, last: posts[i + 1]?.of !== post.of }));
 }
@@ -80,7 +80,8 @@ export function Feed({ feed, own = false, children }) {
   const warnings = feed.data?.warnings || [];
   const known = feed.data?.apps || [];
   const news = feed.data?.news || [];
-  const places = placesIn([...items.flatMap((x) => x.entries), ...warnings, ...known, ...news]);
+  const money = feed.data?.money || null;
+  const places = placesIn([...items.flatMap((x) => x.entries), ...warnings, ...known, ...news, ...(money ? [money] : [])]);
   const filter = places.includes(asked) ? asked : 'all';
   const shows = (x) => filter === 'all' || cameFrom(x).includes(filter);
   const pick = (k) => {
@@ -91,20 +92,22 @@ export function Feed({ feed, own = false, children }) {
   };
   useEffect(() => setShown(DAYS_AT_ONCE), [filter]);
   const nearlyFull = warnings.filter(shows);
-  const fresh = news.filter(shows);
+  const fresh = [...news, ...(money && !money.weekly ? [money] : [])].filter(shows);
+  const weekly = money?.weekly && shows(money) ? money : null;
   const picked = filter === 'all' ? items : items.map((x) => only(x, filter)).filter(Boolean);
   const apps = known.filter(shows);
-  const days = [...new Set([...picked, ...apps].map((x) => x.date))].sort().reverse();
+  const days = [...new Set([...picked, ...apps, ...(weekly ? [weekly] : [])].map((x) => x.date))].sort().reverse();
   return (
     <section class="nx-stream" aria-label="What’s new">
       {places.length > 1 && <Places places={places} picked={filter} onPick={pick} />}
       {children}
       {nearlyFull.map((w) => <Warning key={w.id} w={w} own={own} />)}
-      {fresh.map((x) => <News key={x.id} x={x} own={own} />)}
+      {fresh.map((x) => (x === money ? <Money key={x.id} x={x} /> : <News key={x.id} x={x} own={own} />))}
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
-        : !items.length && !known.length && !news.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here. <a href={`#/${feed.data.product?.site ? `site/${feed.data.product.site}/` : ''}jobs`}>Choose what comes in →</a></p>
+        : !items.length && !known.length && !news.length && !money ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here. <a href={`#/${feed.data.product?.site ? `site/${feed.data.product.site}/` : ''}jobs`}>Choose what comes in →</a></p>
         : !days.length ? !nearlyFull.length && !fresh.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
-        : inRows(days.slice(0, shown), apps, picked).map(({ date, app, item, more, last }) => {
+        : inRows(days.slice(0, shown), apps, picked, weekly).map(({ date, app, item, money: x, more, last }) => {
+          if (x) return <Money key={x.id} x={x} />;
           if (app) return <AppPost key={app.id} a={app} own={own} more={more} last={last} />;
           const [name, on] = dayName(date, feed.data.today);
           return <Entry key={item.id} item={item} own={own} more={more} last={last} when={[Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]} />;
@@ -170,6 +173,24 @@ function News({ x, own }) {
     </article>
   );
 }
+
+// The week's money: what came in and its last two weeks, then each place it came from or went to, which opens its own page.
+function Money({ x }) {
+  const { figure: f } = x;
+  return (
+    <article class="nx-fe k-news k-money">
+      <From brand={x.via.length === 1 ? brandOf([x]) : ''} look="money" />
+      <div class="nx-fe-main">
+        <span class="nx-fe-top"><b>Money</b> <span>{big(x.when)}</span></span>
+        <h3 class="nx-fe-title">{x.title}</h3>
+        {x.text && <p>{x.text}</p>}
+        {f && <DayLine days={f.days} currency={f.currency} from="2 weeks ago" to={f.last === feedYesterday(x.date) ? 'Yesterday' : dayName(f.last, x.date)[1]} last={f.last} />}
+        <ul class="nx-fe-under">{x.under.map((r) => <li key={r.id}><a href={r.link}><span><b>{r.title}</b>{r.sub && <small>{r.sub}</small>}</span><b>{r.value}</b></a></li>)}</ul>
+      </div>
+    </article>
+  );
+}
+const feedYesterday = (date) => new Date(Date.parse(date) - 864e5).toISOString().slice(0, 10);
 
 // Nearly full: above the posts until it's fixed, and it opens the numbers behind it.
 function Warning({ w, own }) {

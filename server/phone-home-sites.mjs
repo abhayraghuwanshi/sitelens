@@ -2,7 +2,7 @@
 import { addDays } from './calendar.mjs';
 import { isSame } from './phone.mjs';
 import { usualOf } from './phone-trend.mjs';
-import { dayName, inWords, line, localDay, num, onDay, openHome, openNumber, sentences, some, times } from './phone-home-words.mjs';
+import { dayName, inWords, line, localDay, num, onDay, openHome, openNumber, post, sentences, some, times } from './phone-home-words.mjs';
 
 const LINE = 28;
 export const LINE_BACK = 90; // how far back the line at the top can be scrolled
@@ -91,14 +91,14 @@ export function searchRow(sites, { today, own }) {
 
 /* --- money --- */
 
-const money = (v, currency) => (currency ? new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: v < 100 && v % 1 ? 2 : 0 }).format(v) : num(v));
-
-function adItem(sites, { field, title, today, own }) {
-  const from = addDays(today, -LINE);
-  const paid = sites.map((s) => ({ currency: s.currency, v: sum(s.days.filter((d) => d.date >= from && d.date < today).map((d) => d[field] || 0)) })).filter((x) => x.v > 0);
-  // Two currencies don't add up.
-  if (!paid.length || new Set(paid.map((x) => x.currency)).size > 1) return null;
-  return { id: field, title, value: money(sum(paid.map((x) => x.v)), paid[0].currency), text: 'in the last 28 days.', open: openNumber(own ? sites[0].site : 'all', field) };
+// The feed's money post (feed-money.mjs), as a card. One place it came from: the card opens its line.
+export function moneyCard(x) {
+  if (!x) return null;
+  const opens = x.under.filter((r) => r.open);
+  return post({
+    id: 'money', name: 'Money', when: x.when, title: x.title, text: x.text, open: x.under.length === 1 && opens.length ? opens[0].open : null,
+    under: x.under.map(({ id, title, sub, value, open }) => line({ id, title, sub, value, open })),
+  });
 }
 
 // The fullest Fly disk, from the readings saved once a day: the only limit whose size is saved with them.
@@ -110,11 +110,8 @@ export function fullestDisk(usage, today) {
   return disks[0] || null;
 }
 
-export function moneyPair(sites, { today, own, usage = null, warned = false }) {
+export function diskHalf({ today, own, usage = null, warned = false }) {
   const disk = own || warned ? null : fullestDisk(usage, today);
-  const items = [
-    adItem(sites, { field: 'spent', title: 'You paid for ads', today, own }), adItem(sites, { field: 'earned', title: 'Ads paid you', today, own }),
-    disk && disk.share < 0.8 ? { id: 'disk', title: 'Used at Fly.io', value: `${Math.floor(disk.share * 100)}%`, text: `of the space ${disk.app} has.`, open: null } : null,
-  ].filter(Boolean).slice(0, 2);
-  return items.length ? { type: 'pair', id: 'money', items } : null;
+  if (!disk || disk.share >= 0.8) return null;
+  return { type: 'pair', id: 'disk', items: [{ id: 'disk', title: 'Used at Fly.io', value: `${Math.floor(disk.share * 100)}%`, text: `of the space ${disk.app} has.`, open: null }] };
 }

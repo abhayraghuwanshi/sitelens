@@ -48,7 +48,7 @@ function Post({ card: c, of, go, ask, later }) {
 // place the news came from stands there instead.
 function Who({ c, own, to }) {
   const brand = Object.hasOwn(BRAND_MARKS, c.logo) ? c.logo : '';
-  const name = own ? BRAND_NAMES[brand] || '' : c.product;
+  const name = own ? BRAND_NAMES[brand] || (c.key ? '' : c.product) : c.product;
   return (
     <div class="h-who">
       {(own || !c.key) && brand ? <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: BRAND_MARKS[brand] }} />

@@ -243,6 +243,13 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
       return Boolean(hit?.value.hosts.length);
     },
     look,
+    // What each host of these sites costs, when it says; one that serves two sites is once.
+    async costs(sites) {
+      const range = historyRange('28d', now());
+      const hosts = new Map();
+      for (const site of sites) for (const h of (await look(site)).hosts) if (!hosts.has(`${h.key}:${h.id}`)) hosts.set(`${h.key}:${h.id}`, { ...h, siteId: site.id });
+      return (await Promise.all([...hosts.values()].map(async (h) => ({ ...h, cost: await costOf(h, range) })))).filter((h) => h.cost.amount > 0);
+    },
     async overview(site, rangeKey) {
       const range = historyRange(rangeKey, now());
       const { hosts, errors } = await look(site);
