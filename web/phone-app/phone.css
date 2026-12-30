@@ -7,7 +7,7 @@
   --glass: rgba(255, 255, 255, .86); --glass-soft: #5f636e; --glass-on: rgba(22, 24, 29, .07); --glass-line: rgba(22, 24, 29, .12);
   --good: #12753a; --bad: #b3261e; --late: #fff3e0; --owl: #16181d; --owl-eye: #fff; --owl-look: #16181d;
   /* The people on the cards (crowd.css). Yellow means new, and nothing else is yellow. */
-  --crowd-shadow: #d3d9e3; --crowd-legs: #59648a; --crowd-coat: #2b3150; --crowd-head: #c9cfdc; --crowd-hair: #14161f; --crowd-new: #ffcf33; --crowd-thing: #aab4c5;
+  --crowd-shadow: #d3d9e3; --crowd-legs: #59648a; --crowd-coat: #2b3150; --crowd-head: #c9cfdc; --crowd-hair: #14161f; --crowd-new: #ffcf33; --crowd-shade: rgba(12, 14, 28, .24); --crowd-dark: #0f1118; --crowd-thing: #aab4c5;
 }
 :root[data-look=dark] {
   color-scheme: dark;

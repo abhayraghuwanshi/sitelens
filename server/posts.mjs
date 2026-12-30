@@ -592,7 +592,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
       const got = { likes: more('points', null), came: more('came', 0), comments: said.length || more('comments', null) };
       if (!got.likes && !got.came && !got.comments) continue;
       const { product, site } = await whose(r);
-      out.push({ id: r.id, platform: r.platform, ...placeOf(r), title: r.title || '', text: r.text || '', product: product?.id || '', site: site?.id || '', said, ...got, at: Math.max(said[0]?.at || 0, got.likes || got.came || !said.length ? last?.at || 0 : 0) });
+      out.push({ id: r.id, platform: r.platform, url: r.permalink || '', ...placeOf(r), title: r.title || '', text: r.text || '', product: product?.id || '', site: site?.id || '', said, ...got, at: Math.max(said[0]?.at || 0, got.likes || got.came || !said.length ? last?.at || 0 : 0) });
     }
     return out.sort((a, b) => b.at - a.at);
   }

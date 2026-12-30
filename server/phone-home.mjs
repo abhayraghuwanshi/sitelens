@@ -8,8 +8,9 @@
 // source is caught by itself: one that fails is named in `errors` and leaves out only its own part.
 import { addDays } from './calendar.mjs';
 import { FEED_DAYS } from './feed.mjs';
-import { githubLastWords, githubPulls, githubReleaseDownloads, githubRepoSeries, githubStarDays } from './github.mjs';
+import { githubLastWords, githubPulls, githubReleaseDownloads, githubRepoSeries } from './github.mjs';
 import { showsOnHome } from './home-repos.mjs';
+import { weekStars } from './phone-home-activity.mjs';
 import { downNeeds, failedNeeds, isBot, limitNeeds, needCards, oldQuestions, questionNeeds, waitingPeople } from './phone-home-needs.mjs';
 import { readNewcomers } from './phone-home-numbers.mjs';
 import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo } from './phone-home-news.mjs';
@@ -121,10 +122,9 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
     };
     // The week on GitHub, on what is yours: who gave a star, who raised a pull request, and the downloads.
     const mineOf = (rows) => rows.map((x) => ({ ...x, name: ownerOf(x.repo)?.label })).filter((x) => x.name);
-    const starred = await attempt('GitHub', () => path && githubStarDays(path, null, week).people.filter((p) => p.at >= week[0]), []);
+    const { stars, starred } = await attempt('GitHub', () => path && weekStars(path, repos || [], week), { stars: [], starred: [] });
     const git = await attempt('GitHub', () => path && {
-      // Just connected, the days before aren't counted yet, but who gave a star says when.
-      stars: mineOf((repos || []).map((r) => ({ repo: r.name, n: Math.max(r.starsGained, starred.filter((p) => p.repo === r.name).length) }))),
+      stars: mineOf(stars),
       starred: mineOf(starred),
       pulls: mineOf(githubPulls(path, week[0], today)).filter((p) => p.author && !isBot(p.author) && p.author.toLowerCase() !== (talk.login || '').toLowerCase()),
       downloads: mineOf((repos || []).map((r) => ({ repo: r.name, n: r.downloads, all: r.downloadsTotal }))),

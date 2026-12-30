@@ -1,7 +1,7 @@
 // What Home is made of: a post about one thing, a list of plain rows, and a pair of halves.
 import { BRAND_MARKS, BRAND_NAMES } from '../../shared/brand-marks.js';
+import { Crowd } from '../src/components/crowd/Crowd.jsx';
 import { SiteIcon } from '../src/components/SiteIcon.jsx';
-import { Crowd } from './Crowd.jsx';
 import { goes } from './home.js';
 import { Glyph, ICON } from './looks.jsx';
 

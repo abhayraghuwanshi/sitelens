@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { tidyDeploy } from '@shared/deploy.js';
 import { SOURCES, aroundText, afterText, brandOf, figuresOf, isFrom, lookOf, newsLook, placesOf, toneOf, whatText } from '@shared/news.js';
 import { BrandIcon as BrandTile, brandNames, hasBrand } from '../components/BrandIcon.jsx';
+import { Crowd } from '../components/crowd/Crowd.jsx';
 import { usePersistent } from '../hooks.js';
 import { LimitCard, NumberCard, PictureCard } from '../components/PostCards.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
@@ -17,7 +18,8 @@ import { remember } from './AskPost.jsx';
 // Each kind has its own shape: results are figures, a change is a line of two weeks, what
 // shipped is a line, an issue or pull request has its state, and a mention is quoted.
 // The sources meet inside an entry too: a change says what went out around it, and a post or a
-// release what followed it. Icons and colours are the phone's as well (shared/sitelens/news.js).
+// release what followed it. Icons, colours and the people behind a number are the phone's as well
+// (shared/sitelens/news.js, components/crowd).
 // In one column the products come after the feed, so it starts shorter.
 const oneColumn = () => matchMedia('(max-width: 980px)').matches;
 const DAYS_AT_ONCE = oneColumn() ? 4 : 7;
@@ -34,8 +36,7 @@ function oneEach(apps) {
   const out = [];
   for (const a of apps) {
     const same = a.figure && !a.quote && out.find((x) => x.figures.length && !x.quote && x.link === a.link && x.product.key === a.product.key);
-    if (same) same.figures.push(a.figure);
-    else out.push({ ...a, figures: a.figure ? [a.figure] : [] });
+    if (same) { same.figures.push(a.figure); same.also.push(a.title); } else out.push({ ...a, figures: a.figure ? [a.figure] : [], also: [] });
   }
   return out;
 }
@@ -76,10 +77,12 @@ export function Feed({ feed, own = false, children }) {
   const items = feed.data?.items || [];
   const warnings = feed.data?.warnings || [];
   const known = feed.data?.apps || [];
-  const tabs = [['all', 'All'], ...SOURCES.filter(([k]) => items.some((x) => only(x, k)) || warnings.some((w) => isFrom(w, k)) || known.some((a) => isFrom(a, k)))];
+  const news = feed.data?.news || [];
+  const tabs = [['all', 'All'], ...SOURCES.filter(([k]) => items.some((x) => only(x, k)) || warnings.some((w) => isFrom(w, k)) || [...known, ...news].some((a) => isFrom(a, k)))];
   const filter = tabs.some(([k]) => k === asked) ? asked : 'all';
   useEffect(() => setShown(DAYS_AT_ONCE), [filter]);
   const nearlyFull = warnings.filter((w) => filter === 'all' || isFrom(w, filter));
+  const fresh = news.filter((x) => filter === 'all' || isFrom(x, filter));
   const picked = filter === 'all' ? items : items.map((x) => only(x, filter)).filter(Boolean);
   const apps = known.filter((a) => filter === 'all' || isFrom(a, filter));
   const days = [...new Set([...picked, ...apps].map((x) => x.date))].sort().reverse();
@@ -92,9 +95,10 @@ export function Feed({ feed, own = false, children }) {
       )}
       {children}
       {nearlyFull.map((w) => <Warning key={w.id} w={w} own={own} />)}
+      {fresh.map((x) => <News key={x.id} x={x} own={own} />)}
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
-        : !items.length && !known.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
-        : !days.length ? !nearlyFull.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
+        : !items.length && !known.length && !news.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
+        : !days.length ? !nearlyFull.length && !fresh.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
         : inRows(days.slice(0, shown), apps, picked).map(({ date, app, item, more, last }) => {
           if (app) return <AppPost key={app.id} a={app} own={own} more={more} last={last} />;
           const [name, on] = dayName(date, feed.data.today);
@@ -112,6 +116,33 @@ function whoIs(product, entries, own) {
   const [first = 'Kauzl', ...rest] = placesOf(entries, brandNames);
   if (own) return [first, rest.join(', ')];
   return [product.label, entries.every((e) => (e.via || []).every((h) => h === 'you' || h === 'claude')) ? '' : [first, ...rest].join(', ')];
+}
+
+const big = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// The people behind a number, as the phone draws them; `say`: what one figure stands for.
+const People = ({ art, say }) => (art ? <div class="nx-fe-people"><Crowd art={art} />{say && <small>{say}</small>}</div> : null);
+
+// Somebody did something: gave a star this week, or wrote under your post. It's above the days, with who under it.
+function News({ x, own }) {
+  const brand = brandOf([x]);
+  const [name, others] = x.product ? whoIs(x.product, [x], own) : [x.name, ''];
+  const away = x.link ? {} : { target: '_blank', rel: 'noopener noreferrer' };
+  const href = x.link || x.url;
+  return (
+    <article class="nx-fe k-news">
+      {href && <a class="nx-fe-open" href={href} {...away} aria-label={x.title} />}
+      <From brand={brand} look={x.source === 'github' ? 'star' : 'post'} />
+      <div class="nx-fe-main">
+        <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>{big(x.when)}</span></span>
+        <h3 class="nx-fe-title">{x.title}</h3>
+        {x.text && <p>{x.text}</p>}
+        {x.quote && <p class="nx-fe-said">“{x.quote}”</p>}
+        <People art={x.art} />
+        {x.under.length > 0 && <ul class="nx-fe-under">{x.under.map((r) => <li key={r.id}><b>{r.title}</b>{r.sub && <span>{r.sub}</span>}</li>)}</ul>}
+      </div>
+    </article>
+  );
 }
 
 // Nearly full: above the posts until it's fixed, and it opens the numbers behind it.
@@ -132,6 +163,7 @@ function Warning({ w, own }) {
 }
 
 // What the stores say about an app: when it first came out, who uses it, its newest version, its ratings.
+// Who uses it and who rated it are people, so they're said and drawn as people.
 const APP_LOOK = { first: ['First release', 'release'], users: ['In use', 'download'], version: ['Newest version', 'extension'], ratings: ['Ratings', 'star'], stars: ['Stars', 'star'] };
 function AppPost({ a, own, more, last }) {
   const [what, look] = APP_LOOK[a.about];
@@ -141,8 +173,9 @@ function AppPost({ a, own, more, last }) {
       <a class="nx-fe-open" href={a.link} aria-label={`${a.product.label}: ${a.title}`} />
       <From brand={brandOf([a])} look={look} />
       <div class="nx-fe-main">
-        <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>{a.when.charAt(0).toUpperCase() + a.when.slice(1)}</span>{a.figures.length < 2 && a.figures[0]?.label !== what && <span class="nx-pill">{what}</span>}</span>
-        {a.figures.length ? <NumberCard figures={a.figures} /> : <span class="nx-fe-line">{a.title}</span>}
+        <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>{big(a.when)}</span>{!a.art && a.figures.length < 2 && a.figures[0]?.label !== what && <span class="nx-pill">{what}</span>}</span>
+        {a.art ? <><h3 class="nx-fe-title">{a.title}</h3>{a.also.map((t) => <p key={t}>{t}</p>)}<People art={a.art} say={a.say} /></>
+          : a.figures.length ? <NumberCard figures={a.figures} /> : <span class="nx-fe-line">{a.title}</span>}
         {a.quote && <span class="nx-fe-quote"><span>{a.quote}</span></span>}
         {a.text && <small>{a.text}</small>}
       </div>
@@ -172,7 +205,7 @@ export function NewsMark({ name, size = 11 }) {
   return <i class={flip ? 'nx-mark down' : 'nx-mark'} style={{ '--w-bg': bg, '--w-ink': ink }}><Icon name={icon} size={size} /></i>;
 }
 
-// Where a post came from: its one icon. Whose it is stands beside it in words.
+// Where a post came from: its one icon, plain as on the phone. Whose it is stands beside it in words.
 const From = ({ brand, look }) => <span class="nx-fe-who">{hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name={look} size={18} />}</span>;
 
 function Entry({ item, own, more, last, when: [name, on] }) {
@@ -199,6 +232,7 @@ function Entry({ item, own, more, last, when: [name, on] }) {
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>{who}</b> {others && `${others} · `}<span title={on}>{name}</span><span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>{entries.some((e) => e.unread) && <em>New</em>}</span>
         {figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} day={name} date={date} /> : <Body entries={entries} product={product} />}
+        <People art={item.art} say={item.say} />
         {item.picture && <PictureCard src={item.picture} host={product.host} />}
         {tie && <span class="nx-fe-tie"><Icon name="link" size={13} />{tie}</span>}
       </div>

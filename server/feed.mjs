@@ -13,11 +13,14 @@
 // Each entry has the source it came from (web, app, github, hosting or social: shared/sitelens/news.js),
 // and the sources are tied together by day: a change says what went out around it (`around`),
 // a post or release says what followed it (`after`). With `of`, it's one product's own feed.
+// `news`: who gave a star, and your posts with something new under them (feed-people.mjs, `people`).
 // `apps`: what the stores and GitHub say about an app you just added, when nothing has happened yet.
 import { isSocial } from '../shared/traffic-source.js';
 import { alertHandles, changeHandles, eventHandles, goalHandles, linkHandles } from './handles.mjs';
 import { githubIssues, githubPulls, githubRepoSeries, githubStatus } from './github.mjs';
+import { withPeople } from './feed-people.mjs';
 import { showsOnHome } from './home-repos.mjs';
+import { weekStars } from './phone-home-activity.mjs';
 import { feedApps } from './phone-home-store.mjs';
 import { pictureDays, pictureUrl, samplePictures } from './site-pictures.mjs';
 import { ValidationError } from './store.mjs';
@@ -188,9 +191,10 @@ function onlyThing({ extensionIds = [], repos = [] }) {
 
 const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function createFeed({ store, products, extensions, calendar, outcomes, links = null, warnings = async () => [], pictures = () => [], githubDbPath = () => null, today = () => new Date().toLocaleDateString('en-CA') }) {
-  // `of`: one product's own feed, 'site:<id>' or 'product:<id>'. Without it, every product's.
-  async function get({ of = '' } = {}) {
+export function createFeed({ store, products, extensions, calendar, outcomes, links = null, posts = null, warnings = async () => [], pictures = () => [], githubDbPath = () => null, today = () => new Date().toLocaleDateString('en-CA') }) {
+  // `of`: one product's own feed, 'site:<id>' or 'product:<id>'. Without it, every product's. `people`: with
+  // the people behind the numbers, which the phone's Home finds for itself.
+  async function get({ of = '', people = false } = {}) {
     const to = today();
     // Whole days for the products, the same ones as the visits beside them; the feed has today too.
     const last = addDays(to, -1);
@@ -237,6 +241,9 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
       const ext = tracked.find((x) => x.id === id);
       return ext ? { key: `ext:${id}`, label: ext.title || ext.label || id, site: '', host: '' } : { key: 'all', label: 'All products', site: '', host: '' };
     };
+
+    // Whose post it is; on one product's own feed only its own count.
+    const cardOf = (p) => { const found = bySite.get(p.site) || siteless.find((x) => x.product.id === p.product)?.card || null; return !of || found?.key === card.key ? found : undefined; };
 
     const [happened, pulls, issues, shared, perSite, perProduct, perRepo, visits] = await Promise.all([
       calendar.events({ from, to, site: sites.length && of ? ofId : 'all' }).catch(failed('Events')),
@@ -295,6 +302,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     if (of && sites[0]?.demo) alerts.push(...sampleChanges(visits.get(card.key) || [], card, last));
     const picturesFor = (product, ships) => (product.demo ? samplePictures(ships) : pictureDays(ships, pictures(product.host)));
     const items = buildFeed({ picturesFor, seriesOf: (key, what) => series.get(`${key}:${what}`) || null, sourceOf: (key, what) => goalFrom.get(`${key}:${what}`) || 'web', viaOf: (key, what) => via.get(`${key}:${what}`) || [], storesOf: (s) => [storeOf.get(s?.id)].filter(Boolean), trackOf: (key) => tracks.get(key) || null, events: happened?.events, alerts, pulls: pulls || [], issues: issues || [], results, links: shared.flat(), ownerOf });
+    const { items: told, news } = people ? withPeople(items, { ...(await whoCame({ path, to, ownerOf, cardOf }).catch(failed('Who came')) || {}), own: Boolean(of), today: to }) : { items, news: [] };
     // What anybody can see about an app, so one you just added isn't an empty feed.
     const listed = new Map(tracked.map((x) => [x.id, x]));
     const apps = all.map(({ card }) => {
@@ -303,8 +311,9 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     });
     return {
       today: to,
-      items,
-      apps: feedApps(apps, { items, today: to, own: Boolean(of) }),
+      items: told,
+      news,
+      apps: feedApps(apps, { items, today: to, own: Boolean(of), starred: news.some((x) => x.source === 'github') }),
       warnings: open.map(({ w, product }) => ({ id: w.id || w.key, product, app: w.subject.label, source: ALERT_SOURCE[w.subject.type], title: sentence(w.title.replace(`${w.subject.label}: `, '')), detail: w.detail, figure: w.figure, full: w.full, link: w.link, url: w.url, via: alertHandles(w) })),
       ...(of ? { product: { ...card, ...(await about({ card, mine, own: all[0].own, days: visits.get(card.key) || [], repos, items, last, split, stores: storesIn(card.key) })) } } : {}),
       products: all.map(({ card, own }, i) => ({ ...card, stores: apps[i].listings.map(inStore), result: mainResult({ goals: own.goals, rows: own.rows.filter((r) => r.date <= last) }, split) })),
@@ -314,6 +323,14 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
         .map((r) => ({ name: r.name, short: shortRepo(r.name), owner: ownerOf({ type: 'repo', id: r.name }).key, description: r.description, stars: r.stars, starsGained: r.starsGained, downloads: r.downloads, pullsOpen: r.pullsOpen, issuesOpen: r.issuesOpen })),
       errors: [...new Set(errors)],
     };
+  }
+  // This week's stars on what is yours, and your posts something happened to since yesterday.
+  async function whoCame({ path, to, ownerOf, cardOf }) {
+    const week = Array.from({ length: 7 }, (_, i) => addDays(to, i - 6));
+    const mine = (rows) => rows.map((x) => ({ ...x, name: ownerOf({ type: 'repo', id: x.repo })?.label })).filter((x) => x.name);
+    const git = path ? weekStars(path, githubRepoSeries(path, null, { start: week[0], end: to, dates: week }), week) : { stars: [], starred: [] };
+    const talked = await posts?.news(new Date(`${addDays(to, -1)}T00:00:00`).getTime()) || [];
+    return { git: { stars: mine(git.stars), starred: mine(git.starred) }, posts: talked.map((p) => ({ ...p, via: eventHandles({ kind: 'post', label: p.title, url: p.url }), of: cardOf(p) })).filter((p) => p.of !== undefined) };
   }
   // One product's sources over the last 28 days, and its visits day by day. A source that
   // isn't connected is null. `via`: who counts it (handles.mjs), as on the posts.
@@ -354,5 +371,5 @@ function inStore(x) {
 }
 
 export function feedRoutes({ feed }) {
-  return [['GET', /^\/api\/feed$/, async ({ query }) => feed.get({ of: query.get('of') || '' })]];
+  return [['GET', /^\/api\/feed$/, async ({ query }) => feed.get({ of: query.get('of') || '', people: true })]];
 }

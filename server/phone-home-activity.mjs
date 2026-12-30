@@ -1,4 +1,5 @@
 // Two cards with what people did listed under them: a post of yours that got something new, and GitHub.
+import { githubStarDays } from './github.mjs';
 import { crowd, dayName, eachText, firstWords, inWords, line, listed, localDay, num, openItem, openNumber, openPost, openThing, post, sentences, some } from './phone-home-words.mjs';
 
 const UNDER = 3; // people named under one thing
@@ -23,6 +24,13 @@ export function postNews(p, { today }) {
       ...(rest.length ? [line({ id: 'rest', title: `And ${listed(rest)}`, open })] : []),
     ],
   });
+}
+
+// Who gave a star in `week` (its days), and how many each repo got. `repos`: githubRepoSeries over those days.
+// Just connected, the days before aren't counted yet, but who gave a star says when.
+export function weekStars(path, repos, week) {
+  const starred = githubStarDays(path, null, week).people.filter((p) => p.at >= week[0]);
+  return { starred, stars: repos.map((r) => ({ repo: r.name, n: Math.max(r.starsGained, starred.filter((p) => p.repo === r.name).length) })) };
 }
 
 // The last 7 days on GitHub. stars: [{ repo, name, n }], starred: [{ repo, login, at }], pulls: [{ repo, name, number, title,

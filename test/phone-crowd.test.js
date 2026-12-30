@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { POSES, THINGS, person, thing } from '../web/phone-app/figures.js';
-import { LAYERS, layout } from '../web/phone-app/crowd.js';
+import { POSES, THINGS, person, thing } from '../web/src/components/crowd/figures.js';
+import { LAYERS, layout } from '../web/src/components/crowd/crowd.js';
 
 const WIDTHS = [260, 320, 362, 400];
 const people = (n, more = {}) => ({ kind: 'people', n, fresh: 0, pose: '', each: 1, ...more });

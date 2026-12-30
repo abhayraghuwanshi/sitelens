@@ -90,14 +90,14 @@ export function storeCards(apps, { today, own, empty, starred, room, told = new 
 // The same for the web's feed (feed.mjs), as posts on the day the app was added: a number, or a line
 // with the store's words. One product with news of its own only has them while they're new, or while
 // there's room.
-export function feedApps(apps, { items, today, own }) {
+export function feedApps(apps, { items, today, own, starred: known = false }) {
   const fresh = apps.some((a) => a.listings.some((x) => isNew(x, today)));
   const told = new Set(items.flatMap((x) => x.entries.map((e) => e.event).filter(Boolean)));
-  const starred = items.some((x) => x.entries.some((e) => e.source === 'github' && /\bstars?\b/i.test(e.label || '')));
+  const starred = known || items.some((x) => x.entries.some((e) => e.source === 'github' && /\bstars?\b/i.test(e.label || '')));
   const cards = storeCards(apps, { today, own, empty: !items.length, starred, told, room: own && !fresh ? Math.max(0, ROOM - items.length) : ROOM });
   const by = new Map(apps.map((a) => [a.product.key, a.product]));
   return cards.map(({ about, listing: x, repos, figure, card }) => ({
-    id: card.id, about, product: by.get(card.key), when: card.when, title: card.title, quote: card.quote, figure,
+    id: card.id, about, product: by.get(card.key), when: card.when, title: card.title, quote: card.quote, figure, art: card.art, say: eachText(card.art),
     date: (x || apps.find((a) => a.product.key === card.key).listings[0])?.history?.[0]?.date || today,
     // Its words, without the ones about the phone's figures.
     text: figure ? '' : card.text,
