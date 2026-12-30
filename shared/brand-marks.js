@@ -64,7 +64,7 @@ export const BRAND_NAMES = {
   "posthog": "PostHog",
   "bigquery": "BigQuery",
   "api": "Web address",
-  "sql": "Database",
+  "sql": "Your database",
   "fly": "Fly.io",
   "netlify": "Netlify",
   "google": "Google",

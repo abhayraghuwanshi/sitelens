@@ -156,7 +156,7 @@ export function JobForm({ type, site, url, lists, job = null, db = '', query = '
           </div>
           {!releases && (
             <label class="tl-check"><input type="checkbox" checked={form.feed} onChange={field('feed', true)} />
-              <span>Post it in my feed <span class="muted">· {counts ? 'one for each day it counts something' : 'only when it changes'}</span></span>
+              <span>Post it in my feed <span class="muted">· {counts ? 'its latest day, and the days that stood out' : 'only when it changes'}</span></span>
             </label>
           )}
           <div class="row gap-8">

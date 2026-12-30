@@ -11,14 +11,13 @@ const from = '2026-12-01', to = '2026-12-30';
 const on = (n) => `2026-12-${String(n).padStart(2, '0')}`;
 const posts = (n, more = {}) => numberPosts([{ id: 'j', siteId: 's1', label: 'New orders', source: 'app', via: ['postgres'], whole: '2026-12-29', ...n }], { productOf: (id) => (id === 's1' ? shop : null), from, to, ...more });
 
-test('a count is a post on each whole day it counted something; today is still going up', () => {
-  const points = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [on(i + 1), i === 28 ? 6 : i % 2 ? 0 : 2]));
+test('a count is one post, its last whole day, and the days far above usual; today is still going up', () => {
+  const points = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [on(i + 1), i === 28 ? 2 : i === 20 ? 9 : i % 2 ? 0 : 2]));
   const got = posts({ counts: true, points });
-  assert.equal(got.some((p) => p.date === to), false);
-  assert.equal(got.every((p) => p.entry.value > 0), true);
+  assert.deepEqual(got.map((p) => [p.date, p.entry.value]), [[on(21), 9], [on(29), 2]]);
   const last = got.at(-1);
-  assert.deepEqual([last.date, last.entry.value, last.entry.days.length, last.entry.metric, last.entry.via], ['2026-12-29', 6, 14, 'job:j', ['postgres']]);
-  assert.ok(last.entry.usual > 0 && last.entry.usual < 2);
+  assert.deepEqual([last.date, last.entry.value, last.entry.days.length, last.entry.metric, last.entry.via], ['2026-12-29', 2, 14, 'job:j', ['postgres']]);
+  assert.ok(last.entry.usual > 0 && last.entry.usual < 3);
 });
 
 test('a total is a post when it changes, also down to nothing, and says what it was', () => {
@@ -51,7 +50,11 @@ test('a number you add shows up in the feed until you say it shouldn’t', async
   const { id } = await jobs.create('s1', input);
   await jobs.runNow('s1', id);
   const [row] = (await jobs.list('s1')).jobs;
-  assert.deepEqual([row.brand, row.counts, row.latest], ['postgres', true, { date: on(29), value: 4 }]);
+  assert.deepEqual([row.brand, row.counts, row.latest], ['sql', true, { date: on(29), value: 4 }]);
+
+  // A service has its own logo.
+  state.dataSources[0].platform = 'supabase';
+  assert.equal((await jobs.list('s1')).jobs[0].brand, 'supabase');
 
   const none = async () => ({ goals: [], rows: [] });
   const feed = createFeed({
@@ -59,7 +62,7 @@ test('a number you add shows up in the feed until you say it shouldn’t', async
     outcomes: { claims: async () => new Map(), goalDays: none, productDays: none }, today: () => to,
   });
   const said = async () => (await feed.get({ of: 'site:s1' })).items.map((x) => [x.date, x.kind, x.entries.map((e) => `${e.value} ${e.label}`).join()]);
-  assert.deepEqual(await said(), [[on(29), 'result', '4 New orders'], [on(28), 'result', '3 New orders']]);
+  assert.deepEqual(await said(), [[on(29), 'result', '4 New orders']]);
   await jobs.update('s1', id, { ...input, feed: false });
   assert.deepEqual(await said(), []);
   // It keeps its days, and Trends still has it.

@@ -1,6 +1,7 @@
 // The numbers you added yourself (timeline-jobs.mjs) as posts in the feed: one from your database, GitHub or
-// a web address. A number that counts what happened ("New sign-ups") is a post on each day it counted
-// something. A total ("Open issues") would say the same every day, so it's a post only when it changed.
+// a web address. A number that counts what happened ("New sign-ups") is one post, which moves up
+// with each day it counts something, and the days far above usual stay as their own. A total ("Open issues")
+// is a post when it changed.
 import { addDays } from './calendar.mjs';
 import { resultDays } from './feed.mjs';
 
@@ -18,12 +19,16 @@ export function numberPosts(numbers, { productOf, from, to, taken = () => false 
   });
 }
 
+// A usual day isn't news, and neither is 2 after 1.
+const stoodOut = ({ value, usual }) => usual !== undefined && value >= usual * 1.5 && value >= usual + 3;
+
 function counted({ points, whole }, dates) {
   const known = dates.filter((d) => d <= whole);
   const start = known.findIndex((d) => points[d] > 0); // before its first day there was nothing to count with
   if (start < 0) return [];
   const series = new Map(known.slice(start).map((d) => [d, points[d]]));
-  return [...series].filter(([, value]) => value > 0).map(([date, value]) => ({ date, value, ...resultDays(series, date) }));
+  return [...series].filter(([, value]) => value > 0).map(([date, value]) => ({ date, value, ...resultDays(series, date) }))
+    .filter((day, i, all) => i === all.length - 1 || stoodOut(day));
 }
 
 function changed({ points }, dates) {

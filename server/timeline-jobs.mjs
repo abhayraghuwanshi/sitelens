@@ -10,6 +10,8 @@ const MAX_BYTES = 512 * 1024;
 const MAX_FIELDS = 12;
 const KINDS = ['github', 'api', 'sql'];
 const GITHUB_METRICS = ['releases', 'views', 'pulls', 'issues'];
+// What a database runs on says nothing in a feed; a service you signed up for does.
+const ENGINES = ['postgres', 'mysql', 'sqlite'];
 const isReleaseSync = (job) => job.type === 'github' && (!job.githubMetric || job.githubMetric === 'releases');
 const dateOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 // The last day it was read after it ended: a count of today is still going up.
@@ -72,12 +74,12 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
   // What a job's number is: whether it counts what happened that day or is a total, and whose logo it has.
   async function about() {
     const [{ dataSources = [] }, saved] = await Promise.all([store.get(), metrics.list()]);
-    const kindOf = new Map(dataSources.map((d) => [d.id, d.kind]));
+    const serviceOf = new Map(dataSources.map((d) => [d.id, d.platform || d.kind]));
     return (job) => {
       if (job.type !== 'sql') return { counts: job.type === 'github' && job.githubMetric === 'views', brand: job.type };
       const metric = job.metricId ? saved.find((m) => m.id === job.metricId) : null;
-      const kind = kindOf.get(job.dataSource || metric?.source?.dataSource);
-      return { counts: ((metric || job).summary || 'sum') === 'sum', brand: BRAND_NAMES[kind] ? kind : 'sql' };
+      const service = serviceOf.get(job.dataSource || metric?.source?.dataSource);
+      return { counts: ((metric || job).summary || 'sum') === 'sum', brand: BRAND_NAMES[service] && !ENGINES.includes(service) ? service : 'sql' };
     };
   }
 
