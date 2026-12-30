@@ -67,6 +67,7 @@ test('sites are matched by domain, and a hand-picked one wins, even "not there"'
 
 test('a token is tried before it’s kept, and every page of every account that answers is listed', async () => withCloudflare(async ({ store, cf }) => {
   await assert.rejects(cf.sites(), (err) => err.kind === 'needs-cloudflare');
+  assert.equal((await cf.status()).lastError, '', 'not being connected isn’t something that went wrong');
   await assert.rejects(cf.save({ token: 'bad' }), /Invalid API Token/);
   assert.equal((await store.get()).sources?.cloudflareAnalyticsToken, undefined);
   assert.deepEqual(await cf.save({ token: ' good ' }), { ok: true, sites: 2 });

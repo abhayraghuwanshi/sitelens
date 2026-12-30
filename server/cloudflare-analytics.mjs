@@ -112,7 +112,7 @@ export function createCloudflareAnalytics({ store, env = process.env, cacheDb = 
     return lists.flatMap((l) => l.value || []).filter((s) => TAG.test(s.id));
   }
 
-  const noted = (work) => work.then((v) => { lastError = ''; return v; }, (err) => { lastError = err.message; throw err; });
+  const noted = (work) => work.then((v) => { lastError = ''; return v; }, (err) => { if (err.kind !== 'needs-cloudflare') lastError = err.message; throw err; });
 
   // A sign-in's token changes every few hours, and the websites don't change with it.
   async function sites({ fresh = false } = {}) {
