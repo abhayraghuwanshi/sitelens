@@ -61,7 +61,8 @@ fly secrets set --app sitelens-studio BING_CLIENT_ID="…" BING_CLIENT_SECRET="�
 **Vercel.** Go to [Integrations Console](https://vercel.com/dashboard/integrations/console) → **Create**.
 - Name `Kauzl`, URL slug `sitelens-studio`
 - Redirect URL: `https://kauzl.com/auth/vercel/callback`
-- Scopes: read-only **Projects**, **Deployments**, **User** and **Team**
+- Scopes: read-only **Integration Configuration**, **Deployments**, **Projects** and **Domains**
+- A sign-in shows deploys only. Vercel has no scope for Web Analytics, so visits need a pasted token, and so do charges.
 - Its tokens last an hour. Kauzl asks for a new one when it needs it, so people connect once.
 
 Copy the client ID (`oac_…`) and secret, then run:

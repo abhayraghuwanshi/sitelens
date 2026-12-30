@@ -41,8 +41,9 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
         if (!(await connected(vercel))) return null;
         const ids = (await vercel.matches([site]))[site.id]?.projectIds || [];
         const all = ids.length ? await vercel.projects() : [];
+        const deploysOnly = (await vercel.status()).tokenSource === 'oauth';
         return ids.map((id) => all.find((x) => x.id === id)).filter(Boolean)
-          .map((p) => ({ key: 'vercel', id: p.id, project: p.name, analytics: Boolean(p.webAnalytics?.enabled) }));
+          .map((p) => ({ key: 'vercel', id: p.id, project: p.name, analytics: Boolean(p.webAnalytics?.enabled), deploysOnly }));
       }),
       ask('netlify', async () => {
         if (!(await connected(netlify))) return null;
@@ -110,6 +111,7 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
   // null for a day the host can't tell) can be charted.
   async function trafficOf(host, site, range) {
     if (host.key === 'vercel') {
+      if (host.deploysOnly) return { numbers: [], lists: [], note: '' }; // costOf says why
       if (!host.analytics) return { numbers: [], lists: [], note: 'Turn on Web Analytics for this project in Vercel to see its visitors here.' };
       const a = await vercel.analytics(host.id, range.key);
       return {
@@ -189,6 +191,8 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
     }
     if (host.key === 'vercel') {
       const url = 'https://vercel.com/dashboard/usage';
+      // Vercel has no permission for visits that a sign-in could ask for, and charges need a paid plan's.
+      if (host.deploysOnly) return none('Signing in to Vercel shows deploys. To see visits and charges too, use an access token instead: Account → Connections → Vercel.', url);
       const c = await attempt(() => vercel.charges(host.id, range.key));
       if (c instanceof Error) return none(`Vercel didn’t share this project’s charges: ${c.message}`, url);
       if (!c.any) return none('Vercel has no charges on record for this period. That’s usual on its free plan.', url);

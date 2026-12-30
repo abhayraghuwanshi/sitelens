@@ -74,6 +74,14 @@ test('deploys can be a goal: a day without one is zero, a host that fails is an 
   assert.equal((await run(make()).suggest({ siteId: 's1' })).hosted, true);
 });
 
+test('signed in to Vercel: deploys show, and visits and charges are never asked for', async () => {
+  const never = async () => { throw new Error('Web Analytics not found.'); };
+  const o = await make({ vercel: { ...vercel, status: async () => ({ tokenSource: 'oauth' }), projects: async () => [{ id: 'prj_1', name: 'a-web', webAnalytics: { enabled: true } }], analytics: never, charges: never } }).overview(site, '28d');
+  const [h] = o.hosts;
+  assert.deepEqual([h.deploys.count, h.problems, h.traffic.numbers, h.traffic.note, h.cost.amount], [2, [], [], '', null]);
+  assert.match(h.cost.note, /shows deploys.*access token/);
+});
+
 test('cost: Fly is worked out from list prices, Vercel is what was charged, the rest say they don’t share it', async () => {
   const fly = {
     status: async () => ({ tokenSource: 'env' }), matches: async () => ({ s1: { apps: ['a'] } }), apps: async () => [{ name: 'a', org: 'o' }], releases: async () => [],

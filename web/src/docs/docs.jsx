@@ -153,10 +153,10 @@ export const DOCS = [
   },
   {
     key: 'vercel', group: 'What you ship', brand: 'vercel', title: 'Vercel',
-    intro: 'Every production deploy, and what each project was charged.',
+    intro: 'Every production deploy. With an access token, visits and what each project was charged too.',
     steps: [
-      { title: 'Use Connect Vercel if you see it', body: 'Pick the account or team that owns your projects. They’re listed right after, with a button to add each one. Otherwise, make a token.' },
-      { title: 'Create an access token', body: 'Set its scope to the team that owns your projects.', href: 'https://vercel.com/account/settings/tokens', cta: 'Vercel tokens' },
+      { title: 'Use Connect Vercel if you see it', body: 'Pick the account or team that owns your projects. They’re listed right after, with a button to add each one. It shows deploys.' },
+      { title: 'Or create an access token', body: 'It shows visits and charges too. Set its scope to the team that owns your projects.', href: 'https://vercel.com/account/settings/tokens', cta: 'Vercel tokens' },
       { title: 'Paste it in Kauzl', body: 'Add the team ID too if your projects aren’t in your default team.' },
     ],
   },

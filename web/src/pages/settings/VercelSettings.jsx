@@ -11,6 +11,8 @@ export function VercelSettings() {
   const canConnect = Boolean(connect.data?.vercel);
   const [teamId, setTeamId] = useState(null);
   const s = status.data || {};
+  const signedIn = s.tokenSource === 'oauth';
+  const hasToken = Boolean(s.tokenSource) && !signedIn;
   const team = teamId ?? s.teamId ?? '';
 
   async function saveToken(token) {
@@ -37,23 +39,22 @@ export function VercelSettings() {
       <Section title="What you get">
         <Gets items={[
           'Production deploys as moments in each site’s Trends',
-          'Web Analytics for projects hosted on Vercel',
           'A deploy lined up with the traffic change that followed it',
-          'What each project was charged, by day and by service, on paid plans',
+          'With an access token: visits from Web Analytics, and what each project was charged on paid plans',
         ]} />
       </Section>
 
+      {(canConnect || signedIn) && (
+        <Section title="Account">
+          <SignInRow to="vercel" name="Vercel" on={signedIn} onDisconnect={remove}
+            title={signedIn ? `Connected${s.login ? ` as ${s.login}` : ''}` : 'Sign in with Vercel'}
+            sub={signedIn ? 'Shows your deploys.' : s.tokenSource === 'settings' ? 'Replaces your saved token, and shows deploys only.' : 'The quickest way to see your deploys: no token to copy.'} />
+        </Section>
+      )}
 
-      <Section title={canConnect ? 'Account' : 'Access token'}>
-        {canConnect && (
-          <SignInRow to="vercel" name="Vercel" on={s.tokenSource === 'oauth'} onDisconnect={remove}
-            title={s.tokenSource === 'oauth' ? `Connected${s.login ? ` as ${s.login}` : ''}` : 'Sign in with Vercel'}
-            sub={s.tokenSource === 'oauth' ? 'Refreshes on its own.' : 'The quickest way: no token to copy.'} />
-        )}
-        {(!canConnect || s.tokenSource === 'settings' || s.tokenSource === 'env') && (
-          <SecretField label="Vercel access token" placeholder="Paste the token" source={s.tokenSource === 'oauth' ? '' : s.tokenSource || ''} envName="VERCEL_TOKEN"
-            extra={teamField} onSave={saveToken} onRemove={remove} />
-        )}
+      <Section title={canConnect && !hasToken ? 'Or use a token instead' : 'Access token'} sub="It shows visits and charges too. Vercel doesn’t share those with a sign-in.">
+        <SecretField label="Vercel access token" placeholder="Paste the token" source={hasToken ? s.tokenSource : ''} envName="VERCEL_TOKEN"
+          extra={teamField} onSave={saveToken} onRemove={remove} />
         {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
       </Section>
 

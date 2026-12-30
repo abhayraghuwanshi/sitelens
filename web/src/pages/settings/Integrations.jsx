@@ -73,7 +73,7 @@ const GROUPS = [
     items: [
       {
         key: 'vercel', brand: 'vercel', name: 'Vercel', icon: 'triangle', panel: 'vercel',
-        desc: 'Deployments and Web Analytics for projects hosted on Vercel.',
+        desc: 'Deploys for projects hosted on Vercel. With a token, visits and charges too.',
         status: ({ vercel: v }) => (v.source
           ? { on: !v.error, text: v.error || (v.login ? `Signed in as ${v.login}` : via(v.source, 'token')), warn: Boolean(v.error) }
           : { on: false, text: 'Not connected' }),
@@ -191,7 +191,7 @@ const HERO = {
   firebase: { tagline: 'Server-side page loads, AI crawlers, errors and deploys from your Cloud Run request log.', link: { label: 'Firebase console', href: 'https://console.firebase.google.com' } },
   fly: { tagline: 'Releases in each site’s Trends, plus edge requests, errors, response time and machines per app.', link: { label: 'Fly dashboard', href: 'https://fly.io/dashboard' } },
   netlify: { tagline: 'Production deploys in each site’s Trends, including the ones that failed.', link: { label: 'Netlify tokens', href: 'https://app.netlify.com/user/applications#personal-access-tokens' } },
-  vercel: { tagline: 'Deployments and Web Analytics for projects hosted on Vercel.', link: { label: 'Vercel dashboard', href: 'https://vercel.com/dashboard' } },
+  vercel: { tagline: 'Deploys for projects hosted on Vercel. With a token, visits and charges too.', link: { label: 'Vercel dashboard', href: 'https://vercel.com/dashboard' } },
   plausible: { tagline: 'Visitors, pageviews, bounce rate and goals from Plausible, hosted or self-hosted.', link: { label: 'Plausible API keys', href: 'https://plausible.io/settings/api-keys' } },
   posthog: { tagline: 'Product & traffic analytics: visitors, pageviews, sessions, bounce rate, top pages, referrers and conversions.', link: { label: 'PostHog API keys', href: 'https://us.posthog.com/settings/user-api-keys' } },
   cloudflare: { tagline: 'Visits, page views, top pages, referrers and countries from Cloudflare Web Analytics, no cookies needed.', link: { label: 'Cloudflare API tokens', href: 'https://dash.cloudflare.com/profile/api-tokens' } },
