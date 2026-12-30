@@ -175,7 +175,21 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
     return said.key;
   }
 
-  async function finish(name, query) {
+  // Some services send the browser back twice for one sign-in (Bing does). The second one gets the
+  // first one's answer: on its own it would find the link used, and say it failed when it hadn't.
+  const finished = new Map(); // service and state → promise
+  function finish(name, query) {
+    const state = query.get('state');
+    if (!state) return complete(name, query);
+    const id = `${name} ${state}`;
+    if (!finished.has(id)) {
+      if (finished.size >= 20) finished.delete(finished.keys().next().value);
+      finished.set(id, complete(name, query));
+    }
+    return finished.get(id);
+  }
+
+  async function complete(name, query) {
     if (query.get('error')) throw new EngineError(`${PROVIDERS[name].label} sign-in was cancelled.`);
     const state = query.get('state');
     const pending = state ? await started.take(state) : null;

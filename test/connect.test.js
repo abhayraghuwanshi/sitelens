@@ -46,6 +46,23 @@ test('a sign-in under way survives a restart, and its link works once and not fo
   assert.equal(Object.keys((await createStore(store.dir).get()).startedSignIns).length, 20);
 }));
 
+test('a service that sends the browser back twice connects once, and neither says it failed', async () => withStore(async (store) => {
+  let asked = 0;
+  let ok = true;
+  const connect = createConnect({ store, env: ENV, baseUrl: 'https://x.test', fetchImpl: async () => { asked++; return ok ? Response.json({ access_token: 'at', refresh_token: 'rt' }) : Response.json({ error: 'no' }, { status: 400 }); } });
+  const start = async () => new URL(await connect.startUrl('bing')).searchParams.get('state');
+  const state = await start();
+  const back = (code) => connect.finish('bing', new URLSearchParams({ code, state }));
+  await Promise.all([back('c1'), back('c2')]);
+  await back('c1');
+  assert.equal(asked, 1);
+  await assert.rejects(connect.finish('vercel', new URLSearchParams({ code: 'c', state })), /not started here/, 'only for the same service');
+  ok = false;
+  const bad = new URLSearchParams({ code: 'c', state: await start() });
+  await assert.rejects(connect.finish('bing', bad), /didn’t finish/);
+  await assert.rejects(connect.finish('bing', bad), /didn’t finish/, 'one that failed still says why');
+}));
+
 test('Connect Bing: code for tokens, then API calls carry a Bearer token and refresh it', async () => withStore(async (store) => {
   const calls = [];
   let clock = 1_000_000;
