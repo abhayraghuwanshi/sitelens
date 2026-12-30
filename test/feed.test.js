@@ -95,8 +95,8 @@ test('each repo on Home says whose it is: a site’s, a product’s without one,
     db.close();
     const none = async () => ({ goals: [], rows: [] });
     const out = await createFeed({
-      store: { sites: async () => sites, get: async () => ({ homeRepos: { 'me/desk': true, 'me/lab': true, 'me/dotfiles': true } }) }, extensions: { list: async () => [] },
-      products: { list: async () => [{ id: 'desk', label: 'Desk', siteId: 'a', repos: ['me/desk'], extensionIds: [] }, { id: 'lab', label: 'Lab', siteId: '', repos: ['me/lab'], extensionIds: [] }] },
+      store: { sites: async () => sites, get: async () => ({ homeRepos: { 'me/desk': true, 'me/lab': true, 'me/dotfiles': true } }) }, extensions: { list: async () => [{ id: 'own', store: 'chrome', title: 'Lab for Chrome', history: [{ date: '2026-12-27', users: 9 }, { date: '2026-12-28', users: 12, rating: 4.5, ratings: 2 }] }] },
+      products: { list: async () => [{ id: 'desk', label: 'Desk', siteId: 'a', repos: ['me/desk'], extensionIds: [] }, { id: 'lab', label: 'Lab', siteId: '', repos: ['me/lab'], extensionIds: ['own'] }] },
       calendar: { events: async () => ({ events: [], alerts: [] }) },
       outcomes: { claims: async () => new Map([['stars:me/desk', 'a']]), goalDays: none, productDays: none },
       githubDbPath: () => path, today: () => '2026-12-28',
@@ -104,6 +104,8 @@ test('each repo on Home says whose it is: a site’s, a product’s without one,
     assert.deepEqual(out.openSource.map((r) => [r.short, r.owner]), [['desk', 'site:a'], ['lab', 'product:lab'], ['dotfiles', 'repo:me/dotfiles']]);
     // The keys Home's products go by.
     assert.deepEqual(out.products.map((p) => p.key), ['site:b', 'site:a', 'product:lab']);
+    // Each has its store listings, with what the store last said.
+    assert.deepEqual(out.products.map((p) => p.stores), [[], [], [{ id: 'own', name: 'Lab for Chrome', via: ['chromewebstore'], users: 12, usersPlus: false, rating: 4.5, ratings: 2 }]]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

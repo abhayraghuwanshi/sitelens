@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { tidyDeploy } from '@shared/deploy.js';
 import { SOURCES, aroundText, afterText, brandOf, figuresOf, isFrom, lookOf, newsLook, placesOf, toneOf, whatText } from '@shared/news.js';
 import { BrandIcon as BrandTile, brandNames, hasBrand } from '../components/BrandIcon.jsx';
+import { usePersistent } from '../hooks.js';
 import { LimitCard, NumberCard, PictureCard } from '../components/PostCards.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
@@ -40,8 +41,8 @@ function oneEach(apps) {
 }
 
 // The days' posts in one list: in a day each product's are together, in the order the products first
-// come up. Only the first of a product's posts in a row shows whose they are (`more` on the rest), so
-// a logo isn't repeated down the page.
+// come up. Only the first of a product's posts in a row says whose they are (`more` on the rest), so
+// a name isn't repeated down the page.
 function inRows(days, apps, items) {
   const on = (date) => (x) => x.date === date;
   const posts = days.flatMap((date) => {
@@ -121,7 +122,7 @@ function Warning({ w, own }) {
   return (
     <article class="nx-fe k-warn">
       <a class="nx-fe-open" href={w.link} aria-label={`${product.label}: ${w.title}, ${w.app}`} />
-      <Who product={product} brand={brand} own={own} look="alert" />
+      <From brand={brand} look="alert" />
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>Now</span><span class={`nx-pill ${w.full ? 'down' : 'warn'}`}>{w.full ? 'Full' : 'Nearly full'}</span></span>
         <LimitCard w={w} />
@@ -138,7 +139,7 @@ function AppPost({ a, own, more, last }) {
   return (
     <article class={`nx-fe k-app${a.url ? ' has-out' : ''}${!own && !last ? ' goes-on' : ''}`}>
       <a class="nx-fe-open" href={a.link} aria-label={`${a.product.label}: ${a.title}`} />
-      <Who product={a.product} brand={brandOf([a])} own={own} more={more} look={look} />
+      <From brand={brandOf([a])} look={look} />
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>{a.when.charAt(0).toUpperCase() + a.when.slice(1)}</span>{a.figures.length < 2 && a.figures[0]?.label !== what && <span class="nx-pill">{what}</span>}</span>
         {a.figures.length ? <NumberCard figures={a.figures} /> : <span class="nx-fe-line">{a.title}</span>}
@@ -171,19 +172,8 @@ export function NewsMark({ name, size = 11 }) {
   return <i class={flip ? 'nx-mark down' : 'nx-mark'} style={{ '--w-bg': bg, '--w-ink': ink }}><Icon name={icon} size={size} /></i>;
 }
 
-// Whose news it is, with where it came from in the corner. In one product's own feed (`own`) its logo
-// would only repeat, so the place it came from stands there by itself; under a post of the same product
-// (`more`) too, smaller.
-function Who({ product, brand, own, more, look }) {
-  const from = (size) => (hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name={look} size={size} />);
-  if (own || more) return <span class={own ? 'nx-fe-who own' : 'nx-fe-who own more'}>{from(own ? 18 : 14)}</span>;
-  return (
-    <span class="nx-fe-who">
-      <SiteIcon site={{ id: product.site, label: product.label, host: product.site ? product.host : '', demo: product.demo }} />
-      {from(11)}
-    </span>
-  );
-}
+// Where a post came from: its one icon. Whose it is stands beside it in words.
+const From = ({ brand, look }) => <span class="nx-fe-who">{hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name={look} size={18} />}</span>;
 
 function Entry({ item, own, more, last, when: [name, on] }) {
   const { product, kind, entries, date } = item;
@@ -205,7 +195,7 @@ function Entry({ item, own, more, last, when: [name, on] }) {
   return (
     <article class={`nx-fe k-${kind}${url ? ' has-out' : ''}${!own && !last ? ' goes-on' : ''}`}>
       {href && <a class="nx-fe-open" href={href} onClick={() => remember(item)} aria-label={`${product.label}: ${what}${from && `, ${from}`}, ${name}`} />}
-      <Who product={product} brand={brand} own={own} more={more} look={lookOf(kind, entries)} />
+      <From brand={brand} look={lookOf(kind, entries)} />
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>{who}</b> {others && `${others} · `}<span title={on}>{name}</span><span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>{entries.some((e) => e.unread) && <em>New</em>}</span>
         {figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} day={name} date={date} /> : <Body entries={entries} product={product} />}
@@ -293,22 +283,24 @@ const some = (list) => list.slice(0, 2).join(' · ') + (list.length > 2 ? ` and 
 /* ---------- Beside the feed ---------- */
 
 // Your products, one line each: visits under the name, the main result at the end. Never
-// added together. Under each, the public repos it's made of; those of no product are a list of
-// their own at the end. `stories`: site id → its 28-day story, for the visits.
+// added together. Each opens to what it's made of: its store listings and the public repos you show.
+// Repos of no product are a line of their own, last. What you opened stays open.
+// `stories`: site id → its 28-day story, for the visits.
 export function Products({ sites, stories, loading, feed, viewer }) {
   const known = feed.data?.products || [];
   const repos = feed.data?.openSource || [];
-  const top = repos.slice(0, 5);
+  const [open, setOpen] = usePersistent('products-open', {});
+  const flip = (key) => setOpen({ ...open, [key]: !open[key] });
   const rows = [
     ...sites.map((s) => {
       const p = known.find((x) => x.site === s.id);
       const story = stories[s.id];
       const visits = story ? { value: story.value, label: story.metric === 'sessions' ? 'visits' : 'search clicks', previous: story.change === null ? null : story.previous } : null;
-      return { key: `site:${s.id}`, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : '', href: hrefFor(s.id, s.shared ? 'timeline' : 'story'), visits, result: p?.result, reading: loading && !story };
+      return { key: `site:${s.id}`, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : '', href: hrefFor(s.id, s.shared ? 'timeline' : 'story'), visits, stores: p?.stores, result: p?.result, reading: loading && !story };
     }),
-    ...known.filter((p) => !p.site).map((p) => ({ key: p.key, site: { label: p.label }, label: p.label, note: 'No website', href: `#/feed?of=${encodeURIComponent(p.key)}`, result: p.result })),
+    ...known.filter((p) => !p.site).map((p) => ({ key: p.key, site: { label: p.label }, label: p.label, note: 'No website', href: `#/feed?of=${encodeURIComponent(p.key)}`, stores: p.stores, result: p.result })),
   ];
-  const loose = top.filter((x) => !rows.some((r) => r.key === x.owner));
+  const loose = repos.filter((x) => !rows.some((r) => r.key === x.owner));
   return (
     <section class="nx-home-sec k-sites" aria-label="Your products">
       <h2>Your products <span class="nx-home-note">last 28 days</span>{!viewer && <a class="nx-home-add" href="#/account?tab=sites&edit=new"><Icon name="plus" size={13} />Add</a>}</h2>
@@ -317,39 +309,72 @@ export function Products({ sites, stories, loading, feed, viewer }) {
           const main = r.result || r.visits;
           const under = r.note || (r.reading ? 'Reading…' : r.result && r.visits ? `${num(r.visits.value)} ${r.visits.label}` : r.site.host);
           return (
-            <div key={r.key}>
+            <Product key={r.key} id={r.key} label={r.label} open={open[r.key]} onFlip={() => flip(r.key)} stores={r.stores} repos={repos.filter((x) => x.owner === r.key)}>
               <a class="nx-side-row" href={r.href}>
                 <SiteIcon site={r.site} />
                 <span class="nx-side-name"><b>{r.label}</b><small>{under}</small></span>
                 {main ? <span class="nx-side-n"><b>{num(main.value)}</b><small>{main.label.replace(/^[A-Z](?=[a-z])(?!pp Store)/, (c) => c.toLowerCase())}{main.previous !== null && main.previous !== undefined && `, was ${num(main.previous)}`}</small></span> : null}
               </a>
-              {top.filter((x) => x.owner === r.key).map((x) => <Repo key={x.name} r={x} of={r.label} />)}
-            </div>
+            </Product>
           );
         })}
+        {loose.length > 0 && (
+          <Product id="open-source" label="Open source" open={open['open-source']} onFlip={() => flip('open-source')} repos={loose.slice(0, 5)}>
+            <button type="button" class="nx-side-row" onClick={() => flip('open-source')} tabIndex={-1} aria-hidden="true">
+              <BrandTile name="github" />
+              <span class="nx-side-name"><b>Open source</b><small>{plural(loose.length, 'repo')} on {loose.length === 1 ? 'its' : 'their'} own</small></span>
+            </button>
+          </Product>
+        )}
       </div>
-      {loose.length > 0 && <div class="nx-side-list">
-        <h3 class="nx-side-h">Open source</h3>
-        {loose.map((r) => <Repo key={r.name} r={r} />)}
-      </div>}
       {feed.data?.github && !viewer && <p class="nx-side-links">
-        {repos.length > top.length && <a class="nx-home-more" href="#/github">All your repos →</a>}
+        {loose.length > 5 && <a class="nx-home-more" href="#/github">All your repos →</a>}
         <a class="nx-home-more" href="#/account?i=github">{repos.length ? 'Choose repos →' : 'Choose open-source repos →'}</a>
       </p>}
     </section>
   );
 }
 
+// A product's line and, when it has parts, the button that opens them under it.
+function Product({ id, label, open, onFlip, stores = [], repos = [], children }) {
+  const parts = stores.length + repos.length > 0;
+  const list = `parts-${id}`;
+  return (
+    <div class="nx-side-item">
+      {children}
+      {parts && <button type="button" class="nx-side-flip" aria-expanded={Boolean(open)} aria-controls={list} aria-label={`What’s in ${label}`} title={open ? 'Hide what’s in it' : 'Show what’s in it'} onClick={onFlip}><Icon name="chevron" size={14} /></button>}
+      {parts && open && (
+        <div class="nx-side-parts" id={list}>
+          {stores.map((x) => <Listing key={x.id} x={x} twice={stores.some((y) => y !== x && y.via[0] === x.via[0])} />)}
+          {repos.map((r) => <Repo key={r.name} r={r} of={label} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Part({ href, title, brand, name, under, end }) {
+  return (
+    <a class="nx-side-row sub" href={href} title={title}>
+      <BrandTile name={brand} small />
+      <span class="nx-side-name"><span>{name}</span>{under && <small>{under}</small>}</span>
+      {end && <small class="nx-side-end">{end}</small>}
+    </a>
+  );
+}
+
+// A store it's in, by the store's name; two in one store go by their own (`twice`).
+function Listing({ x, twice }) {
+  const rated = x.ratings > 0 && x.rating !== null && `${num(x.rating)} out of 5, ${plural(x.ratings, 'rating')}`;
+  const used = x.users > 0 && `${num(x.users)}${x.usersPlus ? '+' : ''} ${x.users === 1 ? 'user' : 'users'}`;
+  return <Part href={`#/extensions?item=${encodeURIComponent(x.id)}`} title={x.name} brand={brandOf([x])} name={twice ? x.name : placesOf([x], brandNames)[0]} under={used && rated} end={used || rated} />;
+}
+
 // A public repo you show on Home (Account → GitHub): its stars, and what's open or was downloaded.
 // Under a product of the same name (`of`), that name would only repeat.
 const plainName = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-function Repo({ r, of = '' }) {
+function Repo({ r, of }) {
   const moved = [r.downloads > 0 && plural(r.downloads, 'download'), r.issuesOpen > 0 && plural(r.issuesOpen, 'open issue'), r.pullsOpen > 0 && plural(r.pullsOpen, 'open pull request')].filter(Boolean).join(' · ');
-  return (
-    <a class="nx-side-row sub" href={`#/github?repo=${encodeURIComponent(r.name)}`} title={[r.name, r.description].filter(Boolean).join(': ')}>
-      <BrandTile name="github" title="GitHub" small />
-      <span class="nx-side-name"><span>{plainName(of) === plainName(r.short) ? 'GitHub' : r.short}</span>{moved && <small>{moved}</small>}</span>
-      <small class="nx-side-stars">{plural(r.stars, 'star')}{r.starsGained > 0 && `, ${num(r.starsGained)} new`}</small>
-    </a>
-  );
+  return <Part href={`#/github?repo=${encodeURIComponent(r.name)}`} title={[r.name, r.description].filter(Boolean).join(': ')} brand="github" name={plainName(of) === plainName(r.short) ? 'GitHub' : r.short}
+    under={moved} end={`${plural(r.stars, 'star')}${r.starsGained > 0 ? `, ${num(r.starsGained)} new` : ''}`} />;
 }

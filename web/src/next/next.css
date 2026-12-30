@@ -2832,25 +2832,17 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .nx .nx-fe-act { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-2); font: inherit; font-size: var(--text-sm); text-decoration: none; cursor: pointer; }
 .nx .nx-fe-act:hover { background: var(--accent-soft); color: var(--accent-ink); }
 .nx .nx-fe-act.done { color: var(--good-ink); }
-.nx-fe-who { position: relative; align-self: start; width: 38px; height: 38px; }
-.nx .nx-fe-who > .site-icon { width: 30px; height: 30px; }
 .nx-mark { display: grid; place-items: center; border-radius: 50%; background: var(--w-bg); color: var(--w-ink); }
-.nx-fe-who > i { position: absolute; right: -7px; bottom: -6px; display: grid; place-items: center; width: 24px; height: 24px; border: 2px solid var(--surface); border-radius: 50%; background: var(--w-bg); color: var(--w-ink); box-sizing: border-box; }
-.nx-fe:has(> .nx-fe-open):hover .nx-fe-who > :is(i, .nx-fe-logo) { border-color: var(--surface-hover); }
 .nx-mark.down svg { transform: scaleY(-1); }
-.nx .nx-fe-logo { display: grid; }
+/* One icon a post: where it came from. */
+.nx-fe-who { align-self: start; width: 38px; }
+.nx-fe-who > :is(i, .nx-fe-logo) { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 50%; box-sizing: border-box; }
+.nx-fe-who > i { border: 0; }
 .nx .nx-fe-logo .brand-tile { width: 100%; height: 100%; border: 0; border-radius: inherit; background: none; }
-.nx .nx-fe-who > .nx-fe-logo { position: absolute; right: -9px; bottom: -8px; width: 28px; height: 28px; border: 2px solid var(--surface); border-radius: var(--radius-pill); background: var(--surface); box-sizing: border-box; }
-.nx .nx-fe-logo .brand-tile svg { width: 20px; height: 20px; }
-.nx .nx-fe-who.own > :is(i, .nx-fe-logo) { position: static; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 50%; }
-.nx .nx-fe-who.own > i { border: 0; }
-.nx .nx-fe-who.own .brand-tile svg { width: 20px; height: 20px; }
-/* A product's next post in a row: no line between, and only where it came from. */
+.nx .nx-fe-logo .brand-tile svg { width: 22px; height: 22px; }
+/* A product's next post in a row: no line between. */
 .nx-fe.goes-on { padding-bottom: 6px; border-bottom: 0; }
 .nx-fe.goes-on + .nx-fe { padding-top: 10px; }
-.nx-fe-who.more { height: auto; }
-.nx .nx-fe-who.own.more > :is(i, .nx-fe-logo) { width: 26px; height: 26px; margin: -2px auto 0; }
-.nx .nx-fe-who.own.more .brand-tile svg { width: 15px; height: 15px; }
 .nx-fe.goes-on + .nx-fe > .nx-fe-acts { top: 3px; }
 .nx-ask-post, .nx-ask-talk p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .nx-ask-post { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
@@ -2949,17 +2941,25 @@ a.nx-fe-pull:hover .nx-fe-line { text-decoration: underline; }
 .nx-side-list { display: grid; }
 .nx-side-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 8px; margin: 0 -8px; border-radius: var(--radius-md); color: var(--text); text-decoration: none; }
 .nx-side-row > .brand-tile { width: 32px; height: 32px; }
-/* A product's repos, under it: smaller, their logo under the product's icon. */
-.nx .nx-side-row.sub { padding-block: 6px; }
+/* A product opens to its parts: smaller rows under it, their logo under the product's icon. */
+.nx-side-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-right: -8px; }
+.nx-side-item > .nx-side-row { margin-right: 0; }
+.nx-side-item > .nx-side-row:last-child { margin-right: 28px; }
+button.nx-side-row { border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.nx-side-flip { display: grid; place-items: center; width: 28px; height: 40px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-3); cursor: pointer; }
+.nx-side-flip:hover { background: var(--surface-hover); color: var(--text); }
+.nx-side-flip svg { transform: rotate(90deg); transition: transform 0.18s ease-out; }
+.nx-side-flip[aria-expanded="true"] svg { transform: rotate(-90deg); }
+.nx-side-parts { grid-column: 1 / -1; display: grid; margin-right: 28px; padding-bottom: 6px; }
+.nx .nx-side-row.sub { margin-right: 0; padding-block: 6px; }
 .nx-side-row.sub > .brand-tile { justify-self: end; width: 22px; height: 22px; }
 .nx-side-row.sub > .brand-tile svg { width: 13px; height: 13px; }
 .nx-side-row.sub .nx-side-name > span { color: var(--text-2); }
 .nx-side-row.sub:hover .nx-side-name > span { color: var(--text); }
-.nx-side-stars { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.nx-side-h { margin: 0 0 4px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--text-2); font-size: var(--text-sm); font-weight: 600; }
+.nx-side-end { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .nx-side-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; }
 .nx-side-name, .nx-side-n { display: grid; gap: 1px; min-width: 0; }
-.nx-side-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-side-name { overflow-wrap: anywhere; line-height: 1.35; }
 .nx-side-row b { font-weight: 600; }
 .nx-side-row small { color: var(--text-2); font-size: var(--text-sm); }
 .nx-side-n { justify-items: end; max-width: 170px; text-align: right; font-variant-numeric: tabular-nums; }

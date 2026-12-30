@@ -7,7 +7,7 @@
 //   pull     pull requests raised
 //   talk     your posts, and mentions of you
 //   note     your notes, ads you started, other alerts
-// Beside it: each product with its main result, and the open-source repos you show on Home, with whose each is.
+// Beside it: each product with its main result and its store listings, and the open-source repos you show on Home, with whose each is.
 // A repo that is neither a product's nor shown on Home stays out of the feed.
 //
 // Each entry has the source it came from (web, app, github, hosting or social: shared/sitelens/news.js),
@@ -307,7 +307,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
       apps: feedApps(apps, { items, today: to, own: Boolean(of) }),
       warnings: open.map(({ w, product }) => ({ id: w.id || w.key, product, app: w.subject.label, source: ALERT_SOURCE[w.subject.type], title: sentence(w.title.replace(`${w.subject.label}: `, '')), detail: w.detail, figure: w.figure, full: w.full, link: w.link, url: w.url, via: alertHandles(w) })),
       ...(of ? { product: { ...card, ...(await about({ card, mine, own: all[0].own, days: visits.get(card.key) || [], repos, items, last, split, stores: storesIn(card.key) })) } } : {}),
-      products: all.map(({ card, own }) => ({ ...card, result: mainResult({ goals: own.goals, rows: own.rows.filter((r) => r.date <= last) }, split) })),
+      products: all.map(({ card, own }, i) => ({ ...card, stores: apps[i].listings.map(inStore), result: mainResult({ goals: own.goals, rows: own.rows.filter((r) => r.date <= last) }, split) })),
       github: repos.length > 0,
       openSource: openSource
         .sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name))
@@ -345,6 +345,12 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     };
   }
   return { get };
+}
+
+// A store listing, as a part of its product: how many use it and what they gave it.
+function inStore(x) {
+  const last = x.history?.at(-1) || {};
+  return { id: x.id, name: x.title || x.label || x.id, via: goalHandles({ source: 'installs' }, [x.store || 'chrome']), users: last.users ?? null, usersPlus: Boolean(last.usersPlus), rating: last.rating ?? null, ratings: last.ratings ?? null };
 }
 
 export function feedRoutes({ feed }) {
