@@ -141,7 +141,7 @@ test('a failing source reports its error without hiding the others', async () =>
 });
 
 test('validation, preview and removal', async () => {
-  const { dir, metrics } = await setup([{ date: '2026-11-04', value: 5 }]);
+  const { dir, store, metrics } = await setup([{ date: '2026-11-04', value: 5 }]);
   try {
     const ds = await metrics.saveDataSource({ platform: 'd1', name: 'Pings', config: { accountId: ACCOUNT, databaseId: DB } });
     assert.equal(ds.secret, 'env', 'falls back to CLOUDFLARE_API_TOKEN');
@@ -164,6 +164,9 @@ test('validation, preview and removal', async () => {
     await assert.rejects(metrics.removeDataSource(ds.id), /uses this database/);
     await metrics.remove(saved.id);
     assert.equal((await metrics.list()).length, 0);
+    await store.update((st) => { st.timelineJobs = [{ id: 'j', label: 'Signups', dataSource: ds.id }]; });
+    await assert.rejects(metrics.removeDataSource(ds.id), /The job “Signups” uses this database/);
+    await store.update((st) => { st.timelineJobs = []; });
     await metrics.removeDataSource(ds.id);
     assert.equal((await metrics.status()).dataSources.length, 0);
   } finally {

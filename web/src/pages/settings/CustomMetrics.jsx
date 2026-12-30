@@ -6,32 +6,8 @@ import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 import { ConnectionHero } from './ConnectionKit.jsx';
 import { SupabaseProjects } from './SupabaseProjects.jsx';
+import { SqlQuery, exampleFor } from './SqlQuery.jsx';
 import { MetricChart } from '../CustomMetrics.jsx';
-
-// The starting query, in the source's own SQL (Postgres casts; the rest are SQLite or MySQL).
-const EXAMPLE_SQL = {
-  postgres: `SELECT created_at::date AS day,
-       count(*) AS value
-FROM signups
-WHERE created_at >= {{start}} AND created_at < {{end}}
-GROUP BY 1`,
-  // Signed in to Supabase, a table is written with its schema.
-  supabase: `SELECT created_at::date AS day,
-       count(*) AS value
-FROM public.signups
-WHERE created_at >= {{start}} AND created_at < {{end}}
-GROUP BY 1`,
-  mysql: `SELECT DATE(created_at) AS day,
-       COUNT(*) AS value
-FROM signups
-WHERE created_at >= {{start}} AND created_at < {{end}}
-GROUP BY 1`,
-  sqlite: `SELECT date(created_at) AS day,
-       count(*) AS value
-FROM signups
-WHERE created_at >= {{start}} AND created_at < {{end}}
-GROUP BY 1`,
-};
 
 const SUMMARIES = [
   { key: 'sum', label: 'Sum of the days', help: 'Pings, signups, revenue' },
@@ -39,7 +15,6 @@ const SUMMARIES = [
   { key: 'latest', label: 'Latest day', help: 'Running totals' },
 ];
 
-const exampleFor = (kinds, ds) => EXAMPLE_SQL[ds?.kind] || EXAMPLE_SQL[kinds[ds?.kind]?.placeholders || 'sqlite'];
 const blankMetric = (sites, sources, kinds) => ({
   siteId: sites[0]?.id || '', label: '', unit: '', summary: 'sum',
   source: { dataSource: sources[0]?.id || '' }, sql: exampleFor(kinds, sources[0]),
@@ -58,7 +33,8 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   // Metrics are SQL, so Upstash isn't one to read them from.
   const readable = dataSources.filter((d) => kinds[d.kind].sql);
 
-  // Links from the Timeline: ?edit=new|<metric id>&site=<id>&timeline=1|jobs.
+  // Links from Trends: ?edit=new|<metric id>&site=<id>&timeline=1, and from a new job
+  // that needs a database: ?source=new&site=<id>&timeline=jobs.
   const edit = params.get('edit');
   const requestedSite = real.find((s) => s.id === params.get('site'));
   const returnToJobs = params.get('timeline') === 'jobs' && Boolean(requestedSite);
@@ -90,10 +66,14 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   if (current?.form === 'source') {
     return (
       <DataSourceForm key={current.initial?.id || 'new'} initial={current.initial} preset={current.preset} kinds={kinds} sites={real} site={requestedSite?.id}
-        platforms={current.then === 'metric' ? platforms.filter((p) => kinds[p.kind].sql) : platforms}
+        platforms={current.then === 'metric' || returnToJobs ? platforms.filter((p) => kinds[p.kind].sql) : platforms}
         onDone={async (saved) => {
           // A site's sidebar shows Databases once it has one.
           if (saved) onChange();
+          if (returnToJobs) {
+            location.hash = `/site/${encodeURIComponent(requestedSite.id)}/jobs?new=sql${saved ? `&db=${saved.id}` : ''}`;
+            return;
+          }
           // Came here to add a metric with no database yet: carry on to the metric form.
           if (saved && current.then === 'metric' && real.length) {
             const fresh = await api.get('/metrics');
@@ -111,9 +91,8 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
       <MetricEditor initial={current.initial} sites={real} dataSources={readable} kinds={kinds}
         onAddSource={() => setView({ form: 'source', initial: null, then: 'metric' })}
         onDone={(saved) => {
-          if (saved && returnToJobs) location.hash = `/site/${encodeURIComponent(saved.siteId)}/jobs`;
-          else if (saved && fromTimeline) backToTimeline(saved.siteId, saved.id);
-          else if (!saved && (returnToJobs || fromTimeline)) backToTimeline(requestedSite.id);
+          if (saved && fromTimeline) backToTimeline(saved.siteId, saved.id);
+          else if (!saved && fromTimeline) backToTimeline(requestedSite.id);
           else toList();
         }} />
     );
@@ -373,7 +352,6 @@ function MetricEditor({ initial, sites, dataSources, kinds, onAddSource, onDone 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const inline = !form.source.dataSource; // an older inline D1 metric, before data sources
   const ds = dataSources.find((d) => d.id === form.source.dataSource);
-  const tables = useAsync(() => (ds ? api.get(`/data-sources/${ds.id}/tables`) : Promise.resolve(null)), [ds?.id]);
 
   function pickSource(id) {
     const next = dataSources.find((d) => d.id === id);
@@ -432,34 +410,7 @@ function MetricEditor({ initial, sites, dataSources, kinds, onAddSource, onDone 
         <label class="field">Unit<input value={form.unit} placeholder="optional, e.g. signups" onInput={(e) => set({ unit: e.currentTarget.value })} /></label>
       </div>
 
-      <div class="ds-editor">
-        <label class="field ds-query">Query
-          <textarea rows={12} class="mono" spellcheck={false} value={form.sql} onInput={(e) => set({ sql: e.currentTarget.value })} />
-          <small>
-            Return one row per day: <code>day</code>, <code>value</code>, and optionally <code>dimension</code> to split the line.
-            {' '}<code>{'{{start}}'}</code> / <code>{'{{end}}'}</code> are the dates (end not included); <code>{'{{start_ms}}'}</code> or <code>{'{{start_s}}'}</code> for epoch timestamps.
-          </small>
-        </label>
-        <aside class="ds-tables" aria-label="Tables">
-          <h3 class="nx-label-sm">Tables</h3>
-          {!ds ? <p class="small muted m-0">{inline ? 'Not listed for older setups.' : 'Pick a database.'}</p>
-            : tables.error ? <p class="small text-bad m-0">{tables.error.message}</p>
-              : !tables.data ? <p class="small muted m-0">Loading…</p>
-                : !tables.data.tables.length ? <p class="small muted m-0">No tables found.</p>
-                  : (
-                    <ul class="ds-table-list">
-                      {tables.data.tables.map((t) => (
-                        <li key={t.name}>
-                          <details>
-                            <summary class="mono">{t.name}</summary>
-                            <ul>{t.columns.map((c) => <li key={c.name} class="mono small"><span>{c.name}</span> <span class="muted">{c.type}</span></li>)}</ul>
-                          </details>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-        </aside>
-      </div>
+      <SqlQuery ds={ds} kinds={kinds} inline={inline} sql={form.sql} onSql={(sql) => set({ sql })} rows={12} />
 
       {error && <ErrorState error={error} />}
       <div class="row">

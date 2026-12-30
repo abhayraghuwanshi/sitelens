@@ -315,6 +315,8 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     if (used.length) {
       throw new EngineError(`${used.length === 1 ? `“${used[0].label}” uses` : `${used.length} metrics use`} this database. Remove or move ${used.length === 1 ? 'it' : 'them'} first.`, { status: 409, kind: 'validation' });
     }
+    const job = ((await store.get()).timelineJobs || []).find((j) => j.dataSource === id);
+    if (job) throw new EngineError(`The job “${job.label}” uses this database. Remove it first.`, { status: 409, kind: 'validation' });
     await store.update((s) => {
       s.dataSources = (s.dataSources || []).filter((d) => d.id !== id);
       if (s.databases) delete s.databases[id];
@@ -343,8 +345,11 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
 
   // ----- metrics -----
 
+  // Checks a definition without saving it (a Trends job keeps its own query).
+  const define = async (input) => normalizeMetric(input, (await store.sites()).map((x) => x.id), (await dataSources()).filter((d) => KINDS[d.kind]?.sql !== false).map((d) => d.id));
+
   async function save(input) {
-    const metric = normalizeMetric(input, (await store.sites()).map((x) => x.id), (await dataSources()).filter((d) => KINDS[d.kind]?.sql !== false).map((d) => d.id));
+    const metric = await define(input);
     await readOnly(metric.id);
     await store.update((s) => {
       s.metrics = [...(s.metrics || [])];
@@ -392,7 +397,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
 
   // An unsaved definition, for the editor's Test button: the series plus a few raw rows.
   async function preview(input, rangeKey = '28d') {
-    const metric = normalizeMetric({ ...input, id: 'preview0' }, (await store.sites()).map((x) => x.id), (await dataSources()).filter((d) => KINDS[d.kind]?.sql !== false).map((d) => d.id));
+    const metric = await define({ ...input, id: 'preview0' });
     const range = metricRange(rangeKey, now());
     const raw = await query(metric, range.prevStart, range.end);
     const rows = normalizeRows(raw);
@@ -414,7 +419,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     };
   }
 
-  return { status, list, save, remove, preview, forSite, run, dataSources, saveDataSource, removeDataSource, testDataSource, tables };
+  return { status, list, define, save, remove, preview, forSite, run, dataSources, saveDataSource, removeDataSource, testDataSource, tables };
 }
 
 export function customMetricRoutes({ metrics, siteOr404 }) {

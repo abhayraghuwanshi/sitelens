@@ -248,7 +248,13 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const customMetrics = createCustomMetrics({ store, siteConfig, env, fetchImpl, hosted });
   const databases = createDatabases({ store, metrics: customMetrics, env, fetchImpl, hosted });
   const automaticJobs = createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly, plausible, netlify });
-  const timelineJobs = createTimelineJobs({ store, github, metrics: customMetrics, automaticJobs, fetchImpl });
+  const timelineJobs = createTimelineJobs({ store, github, metrics: customMetrics, automaticJobs, fetchImpl,
+    // Your repos to pick from, the site's own first.
+    repos: async (siteId) => {
+      const all = github.hasDb() ? githubRepoList(github.dbPath).map((r) => r.name) : [];
+      const own = (await siteRepoScope(await store.site(siteId))).repos.filter((name) => all.includes(name));
+      return [...own, ...all.filter((name) => !own.includes(name))];
+    } });
   // Where to add or remove repos on GitHub.
   const githubReposUrl = () => (connect.available('github') ? `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new` : '');
   const connect = createConnect({ store, env, fetchImpl, baseUrl: env.STUDIO_HOST ? `https://${env.STUDIO_HOST}` : `http://127.0.0.1:${port}` });

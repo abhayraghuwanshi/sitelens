@@ -2331,9 +2331,12 @@ a.qp-chip:hover { text-decoration: none; }
 .tl-src-on { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-2); font-size: var(--text-sm); }
 .tl-src-go { flex: none; color: var(--accent); font-size: var(--text-sm); }
 
-.tl-job-form label { display: grid; gap: 4px; min-width: 0; }
-.tl-job-form label.tl-check { display: flex; align-items: center; gap: 8px; }
-.tl-job-form label.tl-check input { width: auto; margin: 0; }
+.tl-newjob { max-width: 860px; }
+.tl-newjob .provider-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.tl-newjob .ds-query textarea, .tl-jp .ds-query textarea { min-height: 150px; }
+.tl-newjob .provider { color: var(--text); text-decoration: none; }
+label.tl-check { display: flex; align-items: center; gap: 8px; }
+label.tl-check input { width: auto; margin: 0; }
 
 .tl-dialog { margin: auto; max-width: min(660px, calc(100% - 24px)); width: 100%; max-height: calc(100dvh - 32px); padding: 0; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--text); background: var(--surface); box-shadow: var(--shadow-pop); }
 .tl-dialog::backdrop { background: var(--scrim); }
@@ -2632,6 +2635,7 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .ds-table-list ul { padding: 2px 0 6px 14px; display: grid; gap: 1px; }
 .ds-table-list ul li { display: flex; justify-content: space-between; gap: 8px; }
 @media (max-width: 820px) { .ds-editor { grid-template-columns: 1fr; } .ds-tables { max-height: 220px; } }
+.tl-jp .ds-editor { grid-template-columns: 1fr; }
 /* Connections → Data sources: the heading with its Add button on the right. */
 .nx-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* Connections rows: a brand tile in the icon's place; the platform picker shows the mark above the name. */

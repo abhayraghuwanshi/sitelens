@@ -6,27 +6,27 @@ import { Icon } from '../components/icons.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { Page } from './Page.jsx';
 import { useBottomSheet } from './sheet.js';
-import { TimelineDialog } from './TimelineDialog.jsx';
+import { GITHUB_METRICS, JobForm, NewJob, jobsPath } from './JobForm.jsx';
 
-const TYPES = { github: 'GitHub', api: 'JSON API', sql: 'SQL metric' };
-const GITHUB_METRICS = { views: 'Repository views', pulls: 'Open pull requests', issues: 'Open issues', releases: 'Sync releases' };
+const TYPES = { github: 'GitHub', api: 'Web address', sql: 'Database query' };
 const timelineHref = (site) => site ? `#/site/${encodeURIComponent(site.id)}/timeline` : '#/timeline';
 
 export function TimelineJobs({ site, sites }) {
   const base = timelineHref(site);
   const writable = sites.filter((item) => !item.shared && !item.demo);
   const own = site && !site.shared && !site.demo;
-  const [creating, setCreating] = useState(false);
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (own && params.has('new')) return <NewJob key={site.id} site={site} params={params} />;
   return (
     <Page title="Jobs" sub={own ? 'What Kauzl collects for this site, and when.' : writable.length ? 'What Kauzl collects for each site, and when. Pick a site:' : 'What Kauzl collects for each site, and when.'}
       back={{ href: base, label: 'Trends' }}
-      actions={own && <button type="button" class="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={14} /> New job</button>}>
-      {own ? <JobManager key={site.id} site={site} base={base} creating={creating} setCreating={setCreating} />
+      actions={own && <a class="btn primary" href={`${jobsPath(site)}?new=1`}><Icon name="plus" size={14} /> New job</a>}>
+      {own ? <JobManager key={site.id} site={site} base={base} />
         : writable.length ? (
           // Your own sites, one click each (sample and shared sites don't run jobs).
           <div class="nx-pick">
             {writable.map((item) => (
-              <a key={item.id} class="nx-pick-row" href={`#/site/${encodeURIComponent(item.id)}/jobs`}>
+              <a key={item.id} class="nx-pick-row" href={`${jobsPath(item)}${params.has('new') ? '?new=1' : ''}`}>
                 <b>{item.label}</b><span class="muted">{item.host}</span>
               </a>
             ))}
@@ -95,11 +95,19 @@ function nextRun({ lastAt, everyMs, now, paused, running }) {
   return at <= now ? 'Due now' : <span title={fullTime(at)}>in {span(at - now)}</span>;
 }
 
-function JobManager({ site, base, creating, setCreating }) {
+function JobManager({ site, base }) {
   const url = `/sites/${site.id}/timeline-jobs`;
   const data = useAsync(() => api.get(url), [url]);
   const [running, setRunning] = useState({});
   const [error, setError] = useState(null);
+
+  // A job that's running (a new one starts by itself) shows its result when it's done.
+  const waiting = data.data?.jobs.some((job) => job.running);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setTimeout(data.reload, 1500);
+    return () => clearTimeout(timer);
+  }, [data.data]);
 
   async function act(job, remove = false) {
     if (remove && !confirm(`Remove “${job.label}” and its saved values?`)) return;
@@ -123,19 +131,13 @@ function JobManager({ site, base, creating, setCreating }) {
   const own = data.data.jobs.map((job) => ownRow(job, now, running[job.id]));
   const openKey = new URLSearchParams(location.hash.split('?')[1] || '').get('job');
   const open = [...auto, ...own].find((row) => row.key === openKey);
-  const jobsHref = `#/site/${encodeURIComponent(site.id)}/jobs`;
+  const jobsHref = jobsPath(site);
   const href = (key) => `${jobsHref}?job=${encodeURIComponent(key)}`;
   const go = (key) => { location.hash = href(key); };
 
   return (
     <div class="stack tl-jobs">
       {error && <ErrorState error={error} />}
-      {creating && <TimelineDialog title="New job" onClose={() => setCreating(false)}>
-        <JobForm site={site} url={url} metrics={data.data.metrics} onClose={() => setCreating(false)} onSaved={() => {
-          setCreating(false);
-          data.reload();
-        }} />
-      </TimelineDialog>}
 
       <div class="card tl-sched-wrap">
         <table class="data tl-sched">
@@ -151,7 +153,7 @@ function JobManager({ site, base, creating, setCreating }) {
               : <tr><td colSpan={5} class="muted">Connect a data source and its sync shows up here.</td></tr>}
             <tr class="tl-sched-group"><th colSpan={5} scope="colgroup"><span>Your jobs</span></th></tr>
             {own.length ? own.map((row) => <SchedRow key={row.key} row={row} href={href(row.key)} onOpen={() => go(row.key)} selected={row.key === openKey} now={now} />)
-              : <tr><td colSpan={5} class="muted">None yet. A job can sync GitHub, or collect one number a day from an API or a SQL query, and show it in Trends.</td></tr>}
+              : <tr><td colSpan={5} class="muted">None yet. A job saves one number a day from GitHub, your database or a web address, and shows it in Trends.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -159,7 +161,7 @@ function JobManager({ site, base, creating, setCreating }) {
       {open && (
         <JobPanel row={open} close={jobsHref} now={now}>
           {open.custom ? (
-            <OwnJobPanel job={open.job} row={open} site={site} url={url} base={base} metrics={data.data.metrics} busy={open.running}
+            <OwnJobPanel job={open.job} row={open} site={site} url={url} base={base} lists={data.data} busy={open.running}
               onRun={() => act(open.job)} onRemove={async () => { await act(open.job, true); location.hash = jobsHref; }}
               onSaved={data.reload} />
           ) : <AutoJobPanel job={open.job} base={base} />}
@@ -273,7 +275,7 @@ function AutoJobPanel({ job, base }) {
   );
 }
 
-function OwnJobPanel({ job, row, site, url, base, metrics, busy, onRun, onRemove, onSaved }) {
+function OwnJobPanel({ job, row, site, url, base, lists, busy, onRun, onRemove, onSaved }) {
   const releases = job.type === 'github' && (!job.githubMetric || job.githubMetric === 'releases');
   const [saved, setSaved] = useState(false);
   return (
@@ -284,7 +286,7 @@ function OwnJobPanel({ job, row, site, url, base, metrics, busy, onRun, onRemove
       </div>
       <section class="tl-jp-config" aria-labelledby="tl-jp-config">
         <h3 id="tl-jp-config" class="nx-label-sm">Configure</h3>
-        <JobForm key={`${job.id}:${job.updatedAt || ''}`} site={site} url={url} metrics={metrics} job={job}
+        <JobForm key={`${job.id}:${job.updatedAt || ''}`} type={job.type} site={site} url={url} lists={lists} job={job}
           onSaved={() => { setSaved(true); onSaved(); }} onChange={() => setSaved(false)} />
         {saved && <p class="good small m-0" role="status">Saved.</p>}
       </section>
@@ -293,89 +295,5 @@ function OwnJobPanel({ job, row, site, url, base, metrics, busy, onRun, onRemove
         <span class="muted small">Its values leave Trends too.</span>
       </section>
     </>
-  );
-}
-
-export function NewTimelineJob({ site, onClose, onSaved }) {
-  const url = `/sites/${site.id}/timeline-jobs`;
-  const data = useAsync(() => api.get(url), [url]);
-  if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
-  if (!data.data) return <Loading height={120} />;
-  return <JobForm site={site} url={url} metrics={data.data.metrics} onClose={onClose} onSaved={onSaved} />;
-}
-
-// New job (no `job`), or a saved job's configuration (`job`), which saves in place.
-function JobForm({ site, url, metrics, job = null, onClose, onSaved, onChange }) {
-  const [form, setForm] = useState(job
-    ? { type: job.type, label: job.label, schedule: job.schedule, url: job.url || '', path: job.path || '', token: '', clearToken: false, metricId: job.metricId || '', githubMetric: job.githubMetric || 'releases', repo: job.repo || '' }
-    : { type: 'github', label: '', schedule: 'manual', url: '', path: '', token: '', metricId: '', githubMetric: 'views', repo: '' });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const field = (key) => (event) => {
-    const value = event.currentTarget.type === 'checkbox' ? event.currentTarget.checked : event.currentTarget.value;
-    setForm((current) => ({ ...current, [key]: value }));
-    onChange?.();
-  };
-
-  async function save(event) {
-    event.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      await api.post(job ? `${url}/${job.id}` : url, form);
-      onSaved();
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form class="stack tl-job-form" onSubmit={save}>
-      <div class="tl-create-fields">
-        <label>Job name<input value={form.label} maxLength={80} required onInput={field('label')} /></label>
-        <label>Source<select value={form.type} onChange={field('type')}>{Object.entries(TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <label>Run<select value={form.schedule} onChange={field('schedule')}><option value="manual">On demand</option><option value="daily">Daily</option></select></label>
-      </div>
-      {form.type === 'github' && (
-        <>
-          <div class="tl-create-fields">
-            <label>Metric<select value={form.githubMetric} onChange={field('githubMetric')}>
-              {Object.entries(GITHUB_METRICS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select></label>
-            {form.githubMetric !== 'releases' && <label>Repository<input value={form.repo} required maxLength={150} placeholder="owner/repo" onInput={field('repo')} /></label>}
-          </div>
-          <p class="muted small m-0">Uses your connected GitHub account. <a href="#/account?i=github">GitHub settings</a></p>
-        </>
-      )}
-      {form.type === 'api' && (
-        <div class="tl-create-fields">
-          <label>Public HTTPS endpoint<input type="url" value={form.url} required onInput={field('url')} placeholder="https://example.com/stats" /></label>
-          <label>Numeric JSON field<input value={form.path} onInput={field('path')} placeholder="e.g. totals.visits" /></label>
-          <label>Bearer token (optional)<input value={form.token} type="password" autoComplete="off" maxLength={4096} onInput={field('token')}
-            placeholder={job?.authenticated && !form.clearToken ? 'Saved. Leave blank to keep it' : ''} disabled={form.clearToken} /></label>
-        </div>
-      )}
-      {form.type === 'api' && job?.authenticated && (
-        <label class="tl-check"><input type="checkbox" checked={form.clearToken} onChange={field('clearToken')} /> Remove the saved token</label>
-      )}
-      {form.type === 'api' && <p class="muted small m-0">The job uses GET and saves one value per day. Leave the field blank if the response is a single number.</p>}
-      {form.type === 'sql' && (
-        <>
-          {metrics.length > 0 && <label>Connected SQL metric<select required value={form.metricId} onChange={field('metricId')}>
-            <option value="">Choose a query</option>
-            {metrics.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-          </select></label>}
-          <a class="todo-link" href={`#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id, timeline: 'jobs' })}`}>Set up a read-only SQL query →</a>
-        </>
-      )}
-      {error && <ErrorState error={error} />}
-      <div class="row gap-8">
-        <button type="submit" class={`btn${job ? '' : ' primary'}`} disabled={busy || (form.type === 'sql' && !form.metricId)}>{busy ? 'Saving…' : job ? 'Save changes' : 'Create job'}</button>
-        {onClose && <button type="button" class="btn ghost" onClick={onClose} disabled={busy}>Cancel</button>}
-      </div>
-      {job && <p class="muted small m-0">Changing where the number comes from starts its values over.</p>}
-    </form>
   );
 }

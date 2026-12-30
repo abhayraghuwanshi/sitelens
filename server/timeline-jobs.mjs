@@ -6,6 +6,7 @@ import { ValidationError } from './store.mjs';
 const DAY = 86_400_000;
 const MAX_JOBS = 30;
 const MAX_BYTES = 512 * 1024;
+const MAX_FIELDS = 12;
 const KINDS = ['github', 'api', 'sql'];
 const GITHUB_METRICS = ['releases', 'views', 'pulls', 'issues'];
 const isReleaseSync = (job) => job.type === 'github' && (!job.githubMetric || job.githubMetric === 'releases');
@@ -20,6 +21,22 @@ function apiUrl(value) {
   return url.href;
 }
 
+const asNumber = (value) => (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : value);
+
+// The numbers in a JSON reply, as the field paths a job can read: [{ path, value }].
+export function numbersIn(value, path = '', depth = 0, found = []) {
+  if (found.length >= MAX_FIELDS || depth > 5 || value == null) return found;
+  const number = asNumber(value);
+  if (typeof number === 'number') {
+    if (path && Number.isFinite(number)) found.push({ path, value: number });
+  } else if (typeof value === 'object') {
+    // A list's items look alike, so its first one stands for the rest.
+    const entries = Array.isArray(value) ? Object.entries(value.slice(0, 1)) : Object.entries(value);
+    for (const [key, item] of entries) if (/^[\w-]+$/.test(key)) numbersIn(item, path ? `${path}.${key}` : key, depth + 1, found);
+  }
+  return found;
+}
+
 async function readValue(response, path) {
   if (!response.ok) {
     await response.body?.cancel();
@@ -32,25 +49,35 @@ async function readValue(response, path) {
     if (length > MAX_BYTES) throw new Error('API response exceeded 512 KB.');
     chunks.push(chunk);
   }
-  let value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  let value = body;
   for (const part of path ? path.split('.') : []) value = value != null && Object.hasOwn(value, part) ? value[part] : undefined;
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('The selected JSON field must contain a number.');
+  value = asNumber(value);
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw Object.assign(new Error(path ? `The field “${path}” must contain a number.` : 'The reply must contain a number. Pick the field to read.'), { fields: numbersIn(body) });
+  }
   return value;
 }
 
-export function createTimelineJobs({ store, github, metrics, automaticJobs = async () => [], fetchImpl = fetch, now = Date.now }) {
+export function createTimelineJobs({ store, github, metrics, automaticJobs = async () => [], repos = async () => [], fetchImpl = fetch, now = Date.now }) {
   const running = new Map();
   let dispatcher;
   let timer;
   const jobs = async () => (await store.get()).timelineJobs || [];
   const view = ({ points, token, ...job }) => ({ ...job, authenticated: Boolean(token), running: running.has(job.id) });
 
+  // Nothing runs in the background for a browser that isn't signed in: its daily
+  // jobs catch up when it opens Jobs or Trends.
+  const catchUp = () => { if (!timer) tick().catch((err) => console.warn('[timeline jobs]', err.message)); };
+
   async function list(siteId) {
+    catchUp();
     const configured = (await metrics.list()).filter((metric) => metric.siteId === siteId);
     return {
       automatic: await automaticJobs(siteId),
       jobs: (await jobs()).filter((job) => job.siteId === siteId).map(view),
       metrics: configured.map(({ id, label }) => ({ id, label })),
+      repos: await repos(siteId), // the site's own first
     };
   }
 
@@ -81,15 +108,21 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
       }
     }
     if (type === 'sql') {
-      const metric = (await metrics.list()).find((m) => m.id === input.metricId && m.siteId === siteId);
-      if (!metric) throw new ValidationError('Choose a connected SQL metric for this site.');
-      job.metricId = metric.id;
+      if (input.metricId) {
+        const metric = (await metrics.list()).find((m) => m.id === input.metricId && m.siteId === siteId);
+        if (!metric) throw new ValidationError('Choose a saved query for this site.');
+        job.metricId = metric.id;
+      } else {
+        // The job's own query, checked the way a metric's is.
+        const { source, sql, summary } = await metrics.define({ siteId, label, source: { dataSource: String(input.dataSource || '') }, sql: input.sql, summary: input.summary });
+        Object.assign(job, { dataSource: source.dataSource, sql, summary });
+      }
     }
     return job;
   }
 
   // What a job measures: when this changes, its old values no longer belong to it.
-  const measures = (job) => JSON.stringify([job.type, job.githubMetric || '', job.repo || '', job.url || '', job.path || '', job.metricId || '']);
+  const measures = (job) => JSON.stringify([job.type, job.githubMetric || '', job.repo || '', job.url || '', job.path || '', job.metricId || '', ...(job.sql ? [job.dataSource, job.sql, job.summary] : [])]);
 
   async function create(siteId, input) {
     const job = { id: randomUUID(), siteId, ...(await shape(siteId, input)), createdAt: now(), points: {} };
@@ -98,6 +131,8 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
       if (saved.filter((item) => item.siteId === siteId).length >= MAX_JOBS) throw new ValidationError(`Keep at most ${MAX_JOBS} jobs per site.`);
       state.timelineJobs = [...saved, job];
     });
+    // Its first numbers come right away; the page shows it running.
+    if (input.run) begin(job).catch((err) => console.warn('[timeline jobs]', err.message));
     return view(job);
   }
 
@@ -119,38 +154,59 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
     return view(saved);
   }
 
+  // Reads the job's source: { points: { day: value }, rows } (rows: how many a query returned).
+  async function collect(job, at) {
+    if (job.type === 'github') {
+      if (!isReleaseSync(job)) return { points: await github.timelineMetric(job.repo, job.githubMetric, dateOf(at)) };
+      const sync = await github.sync();
+      if (sync.failures) throw new Error(`GitHub synced with errors in ${sync.failures} repositories.`);
+      return { points: {} };
+    }
+    if (job.type === 'sql') {
+      const metric = job.sql ? { id: `job-${job.id || 'try'}`, siteId: job.siteId, label: job.label, source: { dataSource: job.dataSource }, sql: job.sql, summary: job.summary }
+        : (await metrics.list()).find((m) => m.id === job.metricId && m.siteId === job.siteId);
+      if (!metric) throw new Error('The saved query this job reads was removed.');
+      const data = await metrics.run(metric, '28d', { fresh: true });
+      return { rows: data.rows, points: Object.fromEntries(data.dates.map((date, i) => [date, data.values[i]]).filter(([, value]) => Number.isFinite(value))) };
+    }
+    dispatcher ||= guardedAgent();
+    const response = await fetchImpl(job.url, {
+      method: 'GET', redirect: 'error', dispatcher,
+      headers: { Accept: 'application/json', ...(job.token ? { Authorization: `Bearer ${job.token}` } : {}) }, signal: AbortSignal.timeout(15_000),
+    });
+    return { points: { [dateOf(at)]: await readValue(response, job.path) } };
+  }
+
+  function reason(err, job) {
+    // fetch says only "fetch failed"; say which address couldn't be reached.
+    const unreachable = err instanceof TypeError && /fetch failed/i.test(err.message) && job.url;
+    const message = err instanceof SyntaxError ? 'The API response was not valid JSON.'
+      : unreachable ? `Couldn’t reach ${new URL(job.url).host}. Check the address, and that it answers from the internet.`
+        : err.message || 'The job failed.';
+    return (job.token ? message.replaceAll(job.token, '[hidden]') : message).slice(0, 300);
+  }
+
+  // What a job would collect, before it's saved. When the reply has no number at
+  // the field given, `fields` lists the ones it does have.
+  async function trial(siteId, input) {
+    const previous = input?.id ? (await jobs()).find((job) => job.id === input.id && job.siteId === siteId) : null;
+    const job = { siteId, ...(await shape(siteId, { ...input, label: input?.label || 'Try' }, previous)) };
+    try {
+      return await collect(job, now());
+    } catch (err) {
+      if (err.fields?.length) return { points: {}, fields: err.fields, problem: reason(err, job) };
+      throw job.type === 'api' ? new ValidationError(reason(err, job)) : err;
+    }
+  }
+
   async function run(job) {
     const at = now();
     let error = '';
     let result = {};
     try {
-      if (job.type === 'github') {
-        if (isReleaseSync(job)) {
-          const sync = await github.sync();
-          if (sync.failures) throw new Error(`GitHub synced with errors in ${sync.failures} repositories.`);
-        } else {
-          result = await github.timelineMetric(job.repo, job.githubMetric, dateOf(at));
-        }
-      } else if (job.type === 'sql') {
-        const metric = (await metrics.list()).find((m) => m.id === job.metricId && m.siteId === job.siteId);
-        if (!metric) throw new Error('The connected SQL metric has been removed.');
-        const data = await metrics.run(metric, '28d', { fresh: true });
-        result = Object.fromEntries(data.dates.map((date, i) => [date, data.values[i]]));
-      } else {
-        dispatcher ||= guardedAgent();
-        const response = await fetchImpl(job.url, {
-          method: 'GET', redirect: 'error', dispatcher,
-          headers: { Accept: 'application/json', ...(job.token ? { Authorization: `Bearer ${job.token}` } : {}) }, signal: AbortSignal.timeout(15_000),
-        });
-        result = { [dateOf(at)]: await readValue(response, job.path) };
-      }
+      result = (await collect(job, at)).points;
     } catch (err) {
-      // fetch says only "fetch failed"; say which address couldn't be reached.
-      const unreachable = err instanceof TypeError && /fetch failed/i.test(err.message) && job.url;
-      const message = err instanceof SyntaxError ? 'The API response was not valid JSON.'
-        : unreachable ? `Couldn’t reach ${new URL(job.url).host}. Check the address, and that it answers from the internet.`
-          : err.message || 'The job failed.';
-      error = (job.token ? message.replaceAll(job.token, '[hidden]') : message).slice(0, 300);
+      error = reason(err, job);
     }
     let saved;
     await store.update((state) => {
@@ -168,11 +224,16 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
     return saved;
   }
 
+  // One run of a job at a time; a second ask shares it.
+  function begin(job) {
+    if (!running.has(job.id)) running.set(job.id, run(job).finally(() => running.delete(job.id)));
+    return running.get(job.id);
+  }
+
   async function runNow(siteId, id) {
     const job = (await jobs()).find((item) => item.id === id && item.siteId === siteId);
     if (!job) throw new ValidationError('That job no longer exists.');
-    if (!running.has(id)) running.set(id, run(job).finally(() => running.delete(id)));
-    const saved = await running.get(id);
+    const saved = await begin(job);
     return saved ? view(saved) : null;
   }
 
@@ -197,12 +258,13 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
   }
 
   async function series(siteId) {
+    catchUp();
     return (await jobs()).filter((job) => job.siteId === siteId && !isReleaseSync(job))
       .map(({ id, label, points }) => ({ id, label, points }));
   }
 
   return {
-    list, create, update, runNow, remove, series, tick,
+    list, create, update, trial, runNow, remove, series, tick,
     start() {
       if (timer) return;
       const sync = () => tick().catch((err) => console.warn('[timeline jobs]', err.message));
@@ -217,6 +279,7 @@ export function timelineJobRoutes({ jobs, siteOr404 }) {
   return [
     ['GET', /^\/api\/sites\/([\w-]+)\/timeline-jobs$/, async ({ match }) => jobs.list((await siteOr404(match[1])).id)],
     ['POST', /^\/api\/sites\/([\w-]+)\/timeline-jobs$/, async ({ match, body }) => jobs.create((await siteOr404(match[1])).id, body)],
+    ['POST', /^\/api\/sites\/([\w-]+)\/timeline-jobs\/try$/, async ({ match, body }) => jobs.trial((await siteOr404(match[1])).id, body)],
     ['POST', /^\/api\/sites\/([\w-]+)\/timeline-jobs\/([\w-]+)$/, async ({ match, body }) => jobs.update((await siteOr404(match[1])).id, match[2], body)],
     ['POST', /^\/api\/sites\/([\w-]+)\/timeline-jobs\/([\w-]+)\/run$/, async ({ match }) => jobs.runNow((await siteOr404(match[1])).id, match[2])],
     ['DELETE', /^\/api\/sites\/([\w-]+)\/timeline-jobs\/([\w-]+)$/, async ({ match }) => jobs.remove((await siteOr404(match[1])).id, match[2])],

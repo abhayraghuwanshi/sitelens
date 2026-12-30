@@ -5,7 +5,6 @@ import { ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { TimelineDialog } from './TimelineDialog.jsx';
-import { NewTimelineJob } from './TimelineJobs.jsx';
 import { TimelineAdd } from '../pages/Calendar.jsx';
 import { GoalsEdit } from './GoalsEdit.jsx';
 
@@ -14,7 +13,7 @@ const ADD = [
   { key: 'note', icon: 'star', label: 'Note or post', fact: 'Something you did: a launch, a post, a newsletter' },
   { key: 'custom', icon: 'calendar', label: 'Manual event', fact: 'A dated event with a number, like webinar signups' },
   { key: 'goal', icon: 'target', label: 'Goal', fact: 'What counts as success on this site', site: true },
-  { key: 'jobs', icon: 'database', label: 'Job', fact: 'One number a day from an API, SQL or GitHub', site: true },
+  { key: 'jobs', icon: 'database', label: 'Job', fact: 'One number a day from GitHub, your database or a web address', site: true },
 ];
 
 // Sources that put data on the Timeline by themselves once connected. `id` matches
@@ -53,11 +52,6 @@ export function TimelineCreate({ scope, sites, date, today, customTypes, jobsHre
         {mode === 'note' && <TimelineAdd site={scope} sites={sites} date={date} today={today} onClose={() => setMode('')} onAdded={() => onAdded()} />}
         {mode === 'custom' && <CustomEvent scope={scope} date={date} today={today} customTypes={customTypes} onAdded={onAdded} />}
         {picked.site && sitePicker}
-        {mode === 'jobs' && target && <NewTimelineJob key={target.id} site={target} onClose={() => setMode('')} onSaved={() => {
-          location.hash = `/site/${encodeURIComponent(target.id)}/jobs`;
-          onClose();
-        }} />}
-        {mode === 'jobs' && <a class="todo-link" href={jobsHref}>All jobs →</a>}
         {mode === 'goal' && target && <GoalsEdit key={target.id} site={target} done={(result) => {
           if (result?.saved) onGoalSaved(target);
           else setMode('');
@@ -72,7 +66,11 @@ export function TimelineCreate({ scope, sites, date, today, customTypes, jobsHre
         <h3 id="tl-add-yours" class="nx-label-sm">Add something</h3>
         <div class="tl-add-grid">
           {ADD.filter((item) => !item.site || writable.length > 0).map((item) => (
-            <button key={item.key} type="button" class="tl-add-opt" onClick={() => setMode(item.key)}>
+            <button key={item.key} type="button" class="tl-add-opt" onClick={() => {
+              if (item.key !== 'jobs') return setMode(item.key);
+              onClose(); // a job has its own page
+              location.hash = `${jobsHref}?new=1`;
+            }}>
               <span class="tl-add-ic"><Icon name={item.icon} size={16} /></span>
               <span class="tl-add-b"><b>{item.label}</b><small>{item.fact}</small></span>
             </button>
