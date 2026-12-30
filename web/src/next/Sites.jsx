@@ -71,7 +71,7 @@ export function useStay(ref) {
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver !== 'function') return undefined;
-    const set = () => el.style.setProperty('--stay', `${Math.min(0, innerHeight - el.offsetHeight - 84)}px`);
+    const set = () => el.style.setProperty('--stay', `${Math.min(0, innerHeight - el.offsetHeight - 32)}px`);
     const watch = new ResizeObserver(set);
     watch.observe(el);
     addEventListener('resize', set);

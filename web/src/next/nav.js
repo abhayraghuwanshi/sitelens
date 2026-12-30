@@ -119,6 +119,19 @@ export function viewsFor(site) {
   return VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.own && site?.shared) && !(v.key === 'jobs' && site?.shared));
 }
 
+// The products a page can be switched to, in the row above it: { all, sites }, or null for a page without the
+// row. Home has none (it lists your products), nor do Account and the guides. `all`: the page also has
+// one for every product together. On a phone the name in the top bar does this.
+const OF_ALL = new Set(['timeline', 'jobs', 'inbox', 'live']);
+export function switchable(view, site, sites) {
+  const section = VIEWS.some((v) => v.key === view && v.section);
+  if (!OF_ALL.has(view) && !section && !SECTIONS[view]) return null;
+  if (!site && !OF_ALL.has(view) && !section) return null;
+  const has = sites.filter((s) => (section ? hasSection(s, view) : view === 'jobs' ? !s.demo && !s.shared : view === 'journeys' || view === 'raw' ? hasWarehouse(s) : true));
+  const all = OF_ALL.has(view) || section;
+  return has.length + (all ? 1 : 0) > 1 ? { all, sites: has } : null;
+}
+
 // Phone: the bar at the bottom, then More for the rest. 
 export const PHONE_TABS = ['story', 'timeline', 'inbox'];
 export const MORE_VIEWS = [

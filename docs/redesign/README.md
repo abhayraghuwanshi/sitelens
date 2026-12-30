@@ -18,9 +18,9 @@ A design for a simpler, story-first Kauzl that works the same on desktop and pho
 
 ## Navigation
 
-- One **scope switcher** (a site, or All sites) replaces the site select and the global links.
+- Home lists your products. Every page that can be switched has them in a **row above it** (All, then each site); there is no bar or menu on top. On phones the site's name in the top bar opens the list.
 - **Sidebar:** Story · Inbox · Timeline, then **Reports:** Pages · Search · Traffic · Journeys · Goals. Account sits at the bottom.
-- **Live** is a link under the switcher ("3 on now").
+- **Live** is a link under the owl ("3 on now").
 - **⌘K** jumps anywhere or asks a question. SQL and raw events are behind "Raw data" in Journeys (Events, Sessions, SQL); Ask Claude replaces most SQL.
 - Old URLs (`#/todos`, `#/alerts`, `#/site/<id>/<report>`) keep working and land in the right place.
 

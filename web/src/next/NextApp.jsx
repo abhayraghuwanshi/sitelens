@@ -29,18 +29,19 @@ import { LivePage, LiveAll, useLiveCounts } from './Live.jsx';
 import { Inbox } from './Inbox.jsx';
 import { Section, PickSite } from './Section.jsx';
 import { Jump } from './Jump.jsx';
-import { NO_ITEM, SECTIONS, walk, resolve, hrefFor, viewsFor, hasWarehouse, hasSection, PHONE_TABS, MORE_VIEWS, VIEWS } from './nav.js';
+import { NO_ITEM, SECTIONS, walk, resolve, hrefFor, viewsFor, hasWarehouse, hasSection, PHONE_TABS, MORE_VIEWS, VIEWS, switchable } from './nav.js';
 import { SidePanel } from './Panel.jsx';
 import { localDays } from './Activity.jsx';
 import { DocsPage } from '../docs/DocsPage.jsx';
+import { SiteIcon } from '../components/SiteIcon.jsx';
 import { ConfigFile } from './ConfigFile.jsx';
 import './next.css';
 
-// The app's one layout (docs/redesign/README.md). One scope switcher (a site, or
-// All sites), then Timeline (a site's home) · Inbox and the reports: Pages · Search ·
-// Traffic · Journeys · Goals. Account sits at the bottom. On phones the sidebar
-// becomes a top bar (scope, jump, account) and a tab bar (Timeline, Inbox, Pages,
-// Search, More); the scope list, More and the account menu open as sheets.
+// The app's one layout (docs/redesign/README.md). Home lists your products; pages that can be switched
+// have them in a row above (a site, or all). The left bar: the owl (every product's Home), Live, Home,
+// Trends, Sources and what the site has (GitHub, Stores…), with Search and Account at the bottom.
+// On phones it becomes a top bar (the site, search, account) and a tab bar (Home, Trends,
+// Notifications, More); the list of sites, More and the account menu open as sheets.
 // Routes are in nav.js; older links still land in the right place.
 const WIDE = { outcomes: Outcomes, extensions: Extensions, github: GitHub, hosting: Hosting, databases: Databases, posts: Posts, mentions: Mentions };
 const MORE_KEYS = new Set([...MORE_VIEWS.map((v) => v.key), 'live', 'raw', 'account']);
@@ -162,7 +163,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
       const ranges = state.ranges.history;
       const range = ranges.some((r) => r.key === siteRange) ? siteRange : '28d';
       body = (
-        <Page title={wideTitle} sub={site.label}
+        <Page title={wideTitle}
           back={toList || backFrom({ href: hrefFor(site.id, 'timeline'), label: 'Trends' })}
           time={asking ? null : <Segmented label="Date range" value={range} options={ranges} onChange={setSiteRange} />}>
           {!site.demo && !itemOpen && <SectionGoals key={`${site.id}:${view}`} site={site} view={view} />}
@@ -188,6 +189,8 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const keep = view === 'account' || view === 'docs' || view === 'alert-settings' || view === 'health' || view === 'setup' || WIDE[view] ? 'story' : view;
   const scopeHref = (id) => {
     const s = sites.find((x) => x.id === id);
+    // GitHub, Stores, Hosting and Databases stay open for a product that has one.
+    if (VIEWS.some((v) => v.key === view && v.section) && (id === 'all' || hasSection(s, view))) return hrefFor(id, view);
     // All sites has no reports; it goes to the Sites list.
     const kept = (id === 'all' && SECTIONS[keep]) || ((keep === 'journeys' || keep === 'raw') && s && !hasWarehouse(s)) ? 'story' : keep;
     // Someone else's site has no feed here.
@@ -195,7 +198,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     return hrefFor(id, v, v === view ? tab : '');
   };
   const views = viewsFor(site);
-  // Home is that of whatever is picked; "All sites" in the menu on top goes back to every product's.
+  // Home is that of whatever is picked; the owl goes back to every product's.
   const homeHref = site && !site.shared ? hrefFor(site.id, 'story') : '#/';
   const conn = state.demo
     ? (sites.some((s) => s.showcase) ? 'Live demo · view only' : 'Demo · sample data')
@@ -203,11 +206,12 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     : state.browser && !auth.connected ? 'This browser · no sign-in'
     : auth.connected ? (auth.expired ? 'Google sign-in expired' : auth.broken ? 'Google needs you' : 'Google connected') : 'Google not connected';
 
-  const scopeBtn = (phone) => (
+  const row = switchable(view, site, sites);
+  const scopeBtn = (
     <button type="button" class="nx-scope" onClick={() => toggle('scopes')} aria-expanded={pop === 'scopes'} aria-haspopup="true">
-      {phone && <Logo size={24} title="" />}
-      <span class="nx-who"><b>{site ? site.label : 'All sites'}</b>{phone && (site || view !== 'story') && <small>{site ? (site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host || site.id) : `${sites.length} site${sites.length === 1 ? '' : 's'}`}</small>}</span>
-      <Icon name={phone ? 'updown' : 'chevron'} size={phone ? 15 : 13} />
+      <Logo size={24} title="" />
+      <span class="nx-who"><b>{site ? site.label : 'All sites'}</b>{(site || view !== 'story') && <small>{site ? (site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host || site.id) : `${sites.length} site${sites.length === 1 ? '' : 's'}`}</small>}</span>
+      <Icon name="updown" size={15} />
     </button>
   );
 
@@ -285,16 +289,8 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   return (
     <div class="nx">
       {/* Desktop */}
-      <header class="nx-dtop">
-        <div class="nx-dcontext">
-          <a class="nx-dbrand" href="#/" aria-label="Kauzl home"><Logo size={30} title="" /><span>Kauzl</span></a>
-          <div class="nx-anchor nx-dscope">
-            {scopeBtn(false)}
-            {pop === 'scopes' && <div class="nx-pop nx-pop-scopes">{scopeRows}</div>}
-          </div>
-        </div>
-      </header>
       <aside class="nx-side">
+        <a class="nx-owl" href="#/" aria-label="Kauzl, every product’s Home" title="Every product’s Home"><Logo size={34} title="" /></a>
         {site?.shared && <p class="nx-shared" title={`Shared by ${site.shared.by}`}><Icon name="eye" size={13} /><span>View only</span></p>}
         <a class={`nx-livelink${view === 'live' ? ' on' : ''}`} href={hrefFor(scopeId, 'live')}
           aria-label={liveLabel}>
@@ -328,13 +324,15 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
 
       {/* Phone */}
       <header class="nx-ptop">
-        {scopeBtn(true)}
+        {scopeBtn}
         {state.browser && <button type="button" class="nx-ptop-btn nx-noacct-chip" onClick={() => toggle('user')} aria-label="Saved on this browser: sign in to use Kauzl on any device"><Icon name="cloud" size={14} />Sign in</button>}
         <button type="button" class="nx-icon-btn nx-ptop-btn" onClick={() => toggle('jump')} aria-label="Jump to"><Icon name="search" size={16} /></button>
         <button type="button" class="nx-avatar nx-ptop-btn" onClick={() => toggle('user')} aria-label="Account and theme" aria-expanded={pop === 'user'}>{initial(auth, state)}</button>
       </header>
 
-      <main class="nx-main">{state.demo && <DemoBanner site={sites.find((s) => s.showcase)} />}<PageBack.Provider value={pageBack}>{body}</PageBack.Provider></main>
+      <main class="nx-main">{state.demo && <DemoBanner site={sites.find((s) => s.showcase)} />}
+        {row && <Products row={row} site={site} hrefOf={scopeHref} />}
+        <PageBack.Provider value={pageBack}>{body}</PageBack.Provider></main>
       <SidePanel site={site} sites={sites} params={route.params} />
 
       <nav class="nx-tabbar" aria-label="Views">
@@ -392,6 +390,22 @@ function NoAccount() {
       <span class="nx-noacct-t">Sign in to use Kauzl on any device. What you set up here stays in this browser.</span>
       <a class="btn primary small" href="/login">Sign in</a>
     </div>
+  );
+}
+
+// Whose numbers the page shows, and every other product one click away.
+function Products({ row, site, hrefOf }) {
+  const box = useRef(null);
+  useEffect(() => {
+    const on = box.current?.querySelector('[aria-current]');
+    if (on) box.current.scrollLeft = on.offsetLeft - box.current.offsetLeft - 40;
+  }, [site?.id]);
+  const now = (on) => (on ? 'true' : undefined);
+  return (
+    <nav class="nx-whose" aria-label="Show" ref={box}>
+      {row.all && <a href={hrefOf('all')} aria-current={now(!site)}>All</a>}
+      {row.sites.map((s) => <a key={s.id} href={hrefOf(s.id)} aria-current={now(site?.id === s.id)}><SiteIcon site={s} />{s.label}</a>)}
+    </nav>
   );
 }
 

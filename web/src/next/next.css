@@ -532,15 +532,15 @@ table.data tr.cmp-part .cmp-name { padding-left: 36px; }
   .nx-live-num { font-size: 3.6em; }
 }
 
-/* ---------- Shell (docs/redesign): scope switcher, sidebar, phone bars, sheets ---------- */
+/* ---------- Shell (docs/redesign): sidebar, phone bars, sheets ---------- */
 .nx-side { gap: 8px; padding: 12px 10px; overflow: visible; z-index: 20; }
-.nx-dtop { display: none; }
 @media (width > 820px) {
-  .nx { --nx-header-height: 52px; --nx-rail-width: 76px; display: grid; grid-template-columns: var(--nx-rail-width) minmax(0, 1fr); grid-template-rows: auto 1fr; }
-  .nx-dtop { grid-column: 1 / -1; position: sticky; top: 0; z-index: 32; display: flex; align-items: center; gap: 12px; height: var(--nx-header-height); box-sizing: border-box; padding-inline: 18px; border-bottom: 1px solid var(--border); background: var(--surface); }
-  .nx-dcontext { display: flex; align-items: center; gap: inherit; min-width: 0; }
+  .nx { --nx-rail-width: 76px; display: grid; grid-template-columns: var(--nx-rail-width) minmax(0, 1fr); }
   /* Every icon keeps its name under it. */
-  .nx-side { top: var(--nx-header-height); width: var(--nx-rail-width); height: calc(100dvh - var(--nx-header-height)); padding: 12px 6px; }
+  .nx-side { width: var(--nx-rail-width); height: 100dvh; padding: 14px 6px 12px; }
+  .nx-owl { display: grid; place-items: center; margin-bottom: 6px; padding: 4px; border-radius: var(--radius-md); }
+  .nx .nx-owl:hover { background: var(--surface-hover); }
+  .nx-main:has(> .nx-whose) { --nx-above: 34px; }
   .nx-side .nx-nav { gap: 4px; }
   .nx .nx-side :is(.nx-livelink, .nx-shared, .nx-item) { position: relative; display: grid; justify-items: center; gap: 5px; width: 100%; box-sizing: border-box; margin: 0; padding: 9px 2px; border: 0; font-size: var(--text-xs); line-height: 1.2; text-align: center; }
   .nx-side button.nx-item { background: none; font-family: inherit; cursor: pointer; }
@@ -552,20 +552,6 @@ table.data tr.cmp-part .cmp-name { padding-left: 36px; }
   .nx-side .nx-avatar { width: 24px; height: 24px; font-size: var(--text-xs); }
   .nx-side-foot { display: grid; gap: 4px; margin-top: auto; }
   .nx-side .nx-pop-user { top: auto; right: auto; bottom: 0; left: calc(100% + 10px); width: 224px; }
-  .nx-dbrand { display: flex; flex: none; align-items: center; gap: 8px; padding-right: 14px; border-right: 1px solid var(--border); color: var(--text); font: 700 var(--text-lg) var(--display); text-decoration: none; }
-  .nx-dbrand:hover { text-decoration: none; }
-  .nx-dscope { min-width: 0; max-width: min(15vw, 200px); }
-  .nx-dscope .nx-scope { padding: 8px 9px; gap: 7px; border: 0; background: transparent; }
-  .nx-dscope .nx-scope:is(:hover, [aria-expanded="true"]) { background: var(--surface-hover); }
-  .nx-dscope .nx-scope > svg { transform: rotate(90deg); }
-  .nx-dscope .nx-pop-scopes { width: 248px; max-height: calc(100dvh - var(--nx-header-height) - 16px); overflow-y: auto; }
-  .nx-dscope .nx-pop-meta { display: none; }
-}
-@media (820px < width <= 1080px) {
-  .nx-dtop { gap: 7px; padding-inline: 10px; }
-  .nx-dbrand { padding-right: 8px; }
-  .nx-dbrand > span { display: none; }
-  .nx-dscope { max-width: 110px; }
 }
 .nx-anchor { position: relative; }
 .nx-scope { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
@@ -587,9 +573,19 @@ table.data tr.cmp-part .cmp-name { padding-left: 36px; }
 .nx-avatar { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; border: 0; background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); color: var(--text); font: 600 12px var(--font); }
 .nx-shared { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 9px; font-size: var(--text-sm); color: var(--text-3); }
 
+/* Your products above a page, one click each; Home has its own list. A phone picks in its top bar. */
+.nx-whose { display: flex; align-items: center; gap: 2px; padding: 12px 36px 0 26px; overflow-x: auto; scrollbar-width: none; }
+.nx .nx-whose a { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px; border-radius: var(--radius-pill); color: var(--text-2); font-size: var(--text-md); white-space: nowrap; text-decoration: none; }
+.nx .nx-whose a:hover { background: var(--surface-hover); color: var(--text); }
+.nx .nx-whose a[aria-current] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.nx-whose a:focus-visible { outline-offset: -2px; }
+.nx .nx-whose .site-icon { width: 20px; height: 20px; padding: 1px; border-radius: var(--radius-xs); }
+.nx .nx-whose .site-icon-letter { padding: 0; font-size: var(--text-xs); }
+@media (width > 820px) { .nx-whose ~ .nx-page { padding-top: 18px; } }
+@media (max-width: 820px) { .nx-whose { display: none; } }
+
 /* Popovers (desktop) and the lists inside them, shared with the phone sheets. */
 .nx-pop { position: absolute; z-index: 40; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-pop); }
-.nx-pop-scopes { top: calc(100% + 6px); left: 0; width: 320px; }
 .nx-pop-user { bottom: calc(100% + 6px); left: 0; right: 0; }
 .nx-pop-list { display: grid; gap: 1px; }
 .nx-pop-list hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--border); }
@@ -1101,7 +1097,7 @@ table.data tr.cmp-part .cmp-name { padding-left: 36px; }
 .tl-split.one { grid-template-columns: minmax(0, 1fr); }
 .tl-map { gap: 10px; min-width: 0; }
 /* The calendar takes the height the window has: its weeks (or months, or the week's days) share it. */
-.tl-calendar-scroll { height: max(420px, calc(100dvh - var(--nx-header-height, 0px) - 218px)); overflow: auto; }
+.tl-calendar-scroll { height: max(420px, calc(100dvh - var(--nx-above, 0px) - 218px)); overflow: auto; }
 .tl-calendar-scroll .tl-cal { min-height: 100%; grid-template-rows: auto; grid-auto-rows: minmax(64px, 1fr); gap: 6px; }
 .tl-calendar-scroll .tl-cal > .tl-day { box-sizing: border-box; width: 100%; aspect-ratio: auto; padding: 8px 10px; }
 .tl-calendar-scroll .tl-dn { font-size: var(--text-base); }
@@ -1113,11 +1109,11 @@ table.data tr.cmp-part .cmp-name { padding-left: 36px; }
 .tl-calendar-scroll .tl-mg { grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: minmax(15px, 1fr); gap: 2px; }
 .tl-calendar-scroll .tl-sq { width: 100%; height: 100%; border-radius: var(--radius-xs); }
 .tl-calendar-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tl-insp { position: sticky; top: calc(var(--nx-header-height, 0px) + 16px); max-height: calc(100dvh - var(--nx-header-height, 0px) - 32px); overflow-y: auto; }
+.tl-insp { position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; }
 /* Beside the calendar the panel is as tall as the calendar (its content scrolls inside), so
    both columns end on one line: size containment keeps the panel's content out of the row's
    height, and stretch fills it. A short view (a week, a line) still gives it room. */
-.tl-split:not(.one) > .tl-insp { align-self: stretch; contain: size; min-height: min(360px, calc(100dvh - var(--nx-header-height, 0px) - 32px)); scrollbar-width: thin; }
+.tl-split:not(.one) > .tl-insp { align-self: stretch; contain: size; min-height: min(360px, calc(100dvh - 32px)); scrollbar-width: thin; }
 /* A fade along the panel's bottom while more is below, gone at the end. The margins keep it
    out of the scroll length (12px: the card's gap) and across the padding. */
 @supports (animation-timeline: scroll()) {
@@ -2723,7 +2719,7 @@ table.data.site-table th:first-child { width: 42%; }
 .nx-page.nx-homepage { padding-block: 0; }
 .nx-home { display: grid; grid-template-columns: minmax(270px, 310px) minmax(0, 640px) minmax(270px, 330px); justify-content: center; gap: 0 32px; align-items: start; }
 .nx-home-col { display: grid; gap: var(--space-22); min-width: 0; }
-.nx-home-col.main { grid-column: 2; grid-row: 1; min-height: calc(100dvh - var(--nx-header-height, 0px)); align-content: start; }
+.nx-home-col.main { grid-column: 2; grid-row: 1; min-height: 100dvh; align-content: start; }
 .nx-home-side { display: contents; }
 .nx-home-col.left { grid-column: 1; grid-row: 1; }
 .nx-home-col.right { grid-column: 3; grid-row: 1; gap: 16px; padding-block: 20px; }
@@ -2732,8 +2728,8 @@ table.data.site-table th:first-child { width: 42%; }
 .nx-home-hi .nx-sub { margin: 4px 0 0; }
 .nx-home-side .nx-home-sec { padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 @media (min-width: 1321px) {
-  .nx-home-col.left { position: sticky; top: var(--nx-header-height, 0px); box-sizing: border-box; max-height: calc(100dvh - var(--nx-header-height, 0px)); margin-inline: -8px; padding: 20px 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
-  .nx-home-col.right { position: sticky; top: calc(var(--nx-header-height, 0px) + var(--stay, 0px)); }
+  .nx-home-col.left { position: sticky; top: 0; box-sizing: border-box; max-height: 100dvh; margin-inline: -8px; padding: 20px 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .nx-home-col.right { position: sticky; top: var(--stay, 0px); }
 }
 @media (max-width: 1320px) {
   .nx-home { grid-template-columns: minmax(278px, 340px) minmax(0, 640px); }
@@ -2743,7 +2739,7 @@ table.data.site-table th:first-child { width: 42%; }
 /* It scrolls without showing a bar. */
 :is(.nx-home-col.left, .nx-home-side)::-webkit-scrollbar { display: none; }
 @media (min-width: 981px) and (max-width: 1320px) {
-  .nx-home-side { position: sticky; top: var(--nx-header-height, 0px); box-sizing: border-box; max-height: calc(100dvh - var(--nx-header-height, 0px)); margin-inline: -8px; padding: 20px 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .nx-home-side { position: sticky; top: 0; box-sizing: border-box; max-height: 100dvh; margin-inline: -8px; padding: 20px 8px; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
 }
 .nx-home-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .nx-home-sec > h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--text-lg); font-weight: 700; }
@@ -2777,7 +2773,7 @@ table.data.site-table th:first-child { width: 42%; }
 /* The feed (Feed.jsx): one column of posts with a line between them, its filters staying at the top.
    The small mark on an icon says what kind of news it is, in the widgets' colours. */
 .nx-stream { container: feed / inline-size; min-width: 0; min-height: inherit; border: solid var(--border); border-width: 0 1px; background: var(--surface); }
-.nx-stream-places { position: sticky; top: var(--nx-header-height, 0px); z-index: 5; display: flex; align-items: center; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); overflow-x: auto; scrollbar-width: none; }
+.nx-stream-places { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); overflow-x: auto; scrollbar-width: none; }
 .nx-stream-places button { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-2); font: inherit; font-size: var(--text-md); white-space: nowrap; cursor: pointer; }
 .nx-stream-places button.logo { padding: 0 8px; }
 .nx-stream-places button:hover { background: var(--surface-hover); }
@@ -3144,7 +3140,7 @@ button.nx-side-row { border: 0; background: none; font: inherit; text-align: lef
 .tl-full > .tl-in-h:empty { display: none; }
 
 /* The line fills the space the calendar had, so switching between them moves nothing. */
-.tl-split .tl-map > .tl-line { height: max(420px, calc(100dvh - var(--nx-header-height, 0px) - 218px)); grid-template-rows: minmax(0, 1fr); padding-top: 14px; box-sizing: border-box; }
+.tl-split .tl-map > .tl-line { height: max(420px, calc(100dvh - var(--nx-above, 0px) - 218px)); grid-template-rows: minmax(0, 1fr); padding-top: 14px; box-sizing: border-box; }
 .tl-split .tl-map > .tl-line .tl-plot { height: auto; min-height: 0; }
 .tl-peak { position: absolute; transform: translate(-50%, -130%); font-size: var(--text-md); font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
 .tl-peak.r { transform: translate(calc(-100% + 14px), -130%); }
@@ -3280,7 +3276,7 @@ button.nx-side-row { border: 0; background: none; font: inherit; text-align: lef
 .cx-with.beside { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 28vw, 400px); gap: 28px; align-items: start; }
 .cx-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: -12px; }
 .cx-top:not(:has(a, button)) { display: none; }
-.cx-guide { position: sticky; top: calc(var(--nx-header-height, 0px) + 16px); display: grid; gap: 12px; max-height: calc(100dvh - var(--nx-header-height, 0px) - 32px); padding: 20px; overflow-y: auto; }
+.cx-guide { position: sticky; top: 16px; display: grid; gap: 12px; max-height: calc(100dvh - 32px); padding: 20px; overflow-y: auto; }
 .cx-guide > header { display: flex; align-items: center; gap: 6px; }
 .cx-guide > header h2 { flex: 1; margin: 0; font-size: var(--text-lg); }
 /* Two columns with little room: a Home row's sentence goes under its name. */
