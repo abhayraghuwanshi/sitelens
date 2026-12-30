@@ -111,18 +111,19 @@ export const DOCS = [
   },
   {
     key: 'cloudflare', group: 'Your numbers', brand: 'cloudflare', title: 'Cloudflare Web Analytics',
-    intro: 'Visits, pages and referrers without cookies.',
+    intro: 'Visits, pages, countries and where people came from, for sites with Cloudflare’s Web Analytics on. Used for a site that has no Google Analytics.',
     steps: [
-      { title: 'Create an API token', body: 'My Profile → API Tokens → Create Token. Give it Account → Analytics → Read.', href: 'https://dash.cloudflare.com/profile/api-tokens', cta: 'Cloudflare tokens' },
+      { title: 'Create an API token', body: 'My Profile → API Tokens → Create Token → Custom token. Give it two permissions: Account → Account Analytics → Read, and Account → Account Settings → Read, which is how Kauzl finds your sites.', href: 'https://dash.cloudflare.com/profile/api-tokens', cta: 'Cloudflare tokens' },
       { title: 'Paste it in Kauzl', body: 'Kauzl matches the sites in that account to yours by domain.' },
     ],
+    notes: [{ title: 'What Cloudflare counts', text: 'Visits, not people. Its numbers are estimates, so small ones come in tens, and it keeps about six months of them.' }],
   },
   {
     key: 'metrics', group: 'Your numbers', icon: 'database', title: 'Your own database',
     intro: 'See how full each database is, get warned before it runs out, and put any number you store on the calendar.',
     steps: [
-      { title: 'Make a read-only user', body: 'Kauzl only needs to read. A separate user means you can cancel it later.' },
-      { title: 'Copy the connection details', body: 'Where to find them for each database is listed below.' },
+      { title: 'Supabase: sign in', body: 'Press Connect Supabase, choose an organization and pick a project. There’s nothing to copy, so skip the next step.' },
+      { title: 'Any other: make a read-only user', body: 'Kauzl only needs to read, and a separate user can be cancelled later. Then copy the connection details. Where to find them is listed below.' },
       { title: 'Add it in Kauzl', body: 'Tick the sites that use it. Each one gets a Databases page. To chart a number, write a query that gives one per day.' },
     ],
     notes: [

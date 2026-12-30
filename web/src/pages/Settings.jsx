@@ -630,7 +630,7 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
             {extra(logs, 'logging', 'Cloud logs')}
             {auth.expiresAt && <span class="muted small">{auth.expired ? 'expired' : `expires ${new Date(auth.expiresAt).toLocaleTimeString()}`}</span>}
             <span class="grow" style={{ flex: 1 }} />
-            <button class="btn ghost danger" type="button" onClick={async () => { await api.post('/auth/signout'); onChange(); }}>{auth.mode === 'service' ? 'Remove key' : 'Sign out'}</button>
+            <button class="btn ghost danger" type="button" onClick={async () => { await api.post('/auth/signout'); onChange(); window.dispatchEvent(new Event(CONNECTION_CHANGED)); }}>{auth.mode === 'service' ? 'Remove key' : 'Sign out'}</button>
           </div>
         )}
         {auth.savedKey && <p class="note m-0">Your key for <code>{auth.savedKey}</code> is kept. Sign out and Kauzl uses it again.</p>}

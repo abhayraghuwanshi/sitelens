@@ -9,12 +9,12 @@ import { TROUBLE } from '../../next/Databases.jsx';
 const has = (scopes, s) => (scopes || []).some((x) => x.endsWith(s) || x.endsWith('cloud-platform'));
 const via = (source, what) => (source === 'oauth' ? 'Connected' : source === 'env' ? `${what} from .env` : `${what} saved`);
 
-// What the one Google sign-in unlocks, scope by scope.
+// What the one Google sign-in unlocks, scope by scope. The optional ones are asked for later, by what needs them.
 export const GOOGLE_CAPS = [
   { label: 'Analytics', scope: 'analytics.readonly' },
   { label: 'Search Console', scope: 'webmasters.readonly' },
-  { label: 'BigQuery', scope: '/bigquery' },
-  { label: 'Cloud logs', scope: 'logging.read' },
+  { label: 'BigQuery', scope: '/bigquery', optional: true },
+  { label: 'Cloud logs', scope: 'logging.read', optional: true },
 ];
 
 // Tiles: status(i) → { on, text, warn? }. `panel` opens a settings panel,
@@ -32,7 +32,8 @@ const GROUPS = [
           if (!g.connected) return { on: false, text: 'Not signed in' };
           if (g.expired) return { on: false, text: `${g.email || 'Signed in'} · token expired`, warn: true, action: 'Sign in again' };
           if (g.broken) return { on: false, text: `${g.email || 'Signed in'} · needs signing in again`, warn: true, action: 'Sign in again' };
-          if (missing.length) return { on: true, text: `${g.email || 'Signed in'} · not allowed: ${missing.map((c) => c.label).join(', ')}`, warn: true, action: 'Reconnect' };
+          const needed = missing.filter((c) => !c.optional);
+          if (needed.length) return { on: true, text: `${g.email || 'Signed in'} · not allowed: ${needed.map((c) => c.label).join(', ')}`, warn: true, action: 'Reconnect' };
           return { on: true, text: g.email || 'Signed in' };
         },
         desc: ({ google: g }) => (g.connected && !g.broken && !g.expired
@@ -42,28 +43,28 @@ const GROUPS = [
       {
         key: 'bing', brand: 'bing', name: 'Bing Webmaster Tools', icon: 'search', panel: 'bing',
         desc: 'Bing search clicks, queries and crawl health. Also feeds DuckDuckGo, Copilot and ChatGPT search.',
-        status: ({ bing: b }) => (b?.source ? { on: true, text: via(b.source, 'API key') } : { on: false, text: 'Needs an API key' }),
+        status: ({ bing: b }) => (b?.source ? { on: true, text: via(b.source, 'API key') } : { on: false, text: 'Not connected' }),
       },
       {
         key: 'plausible', brand: 'plausible', name: 'Plausible', icon: 'trend', panel: 'plausible',
         desc: 'Visitors, pageviews, bounce rate and goals from Plausible, hosted or self-hosted.',
         status: ({ plausible: p }) => (p?.source
           ? { on: !p.error, text: p.error || via(p.source, 'API key'), warn: Boolean(p.error) }
-          : { on: false, text: 'Sign in, or add an API key' }),
+          : { on: false, text: 'Not connected' }),
       },
       {
         key: 'posthog', brand: 'posthog', name: 'PostHog', icon: 'trend', panel: 'posthog',
         desc: 'Product & traffic analytics: visitors, pageviews, sessions, bounce rate, top pages, referrers and conversions, hosted or self-hosted.',
         status: ({ posthog: p }) => (p?.source && p?.projectId
           ? { on: !p.error, text: p.error || via(p.source, 'API key'), warn: Boolean(p.error) }
-          : { on: false, text: 'Needs an API key and project ID' }),
+          : { on: false, text: 'Not connected' }),
       },
       {
         key: 'cloudflare', brand: 'cloudflare', name: 'Cloudflare Web Analytics', icon: 'trend', panel: 'cloudflare',
-        desc: 'Privacy-first visits, pageviews, top pages, referrers and countries from Cloudflare Web Analytics.',
-        status: ({ cloudflare: c }) => (c?.source && c?.accountId
+        desc: 'Visits, page views, top pages, referrers and countries from Cloudflare Web Analytics.',
+        status: ({ cloudflare: c }) => (c?.source
           ? { on: !c.error, text: c.error || via(c.source, 'API token'), warn: Boolean(c.error) }
-          : { on: false, text: 'Needs an API token and account ID' }),
+          : { on: false, text: 'Not connected' }),
       },
     ],
   },
@@ -75,14 +76,14 @@ const GROUPS = [
         desc: 'Deployments and Web Analytics for projects hosted on Vercel.',
         status: ({ vercel: v }) => (v.source
           ? { on: !v.error, text: v.error || (v.login ? `Signed in as ${v.login}` : via(v.source, 'token')), warn: Boolean(v.error) }
-          : { on: false, text: 'Needs an access token' }),
+          : { on: false, text: 'Not connected' }),
       },
       {
         key: 'netlify', brand: 'netlify', name: 'Netlify', icon: 'rocket', panel: 'netlify',
         desc: 'Production deploys in each site’s Trends, including the ones that failed.',
         status: ({ netlify: n }) => (n?.source
           ? { on: !n.error, text: n.error || (n.login ? `Signed in as ${n.login}` : via(n.source, 'token')), warn: Boolean(n.error) }
-          : { on: false, text: 'Needs a personal access token' }),
+          : { on: false, text: 'Not connected' }),
       },
       {
         key: 'fly', brand: 'fly', name: 'Fly.io', icon: 'rocket', panel: 'fly',
@@ -193,7 +194,7 @@ const HERO = {
   vercel: { tagline: 'Deployments and Web Analytics for projects hosted on Vercel.', link: { label: 'Vercel dashboard', href: 'https://vercel.com/dashboard' } },
   plausible: { tagline: 'Visitors, pageviews, bounce rate and goals from Plausible, hosted or self-hosted.', link: { label: 'Plausible API keys', href: 'https://plausible.io/settings/api-keys' } },
   posthog: { tagline: 'Product & traffic analytics: visitors, pageviews, sessions, bounce rate, top pages, referrers and conversions.', link: { label: 'PostHog API keys', href: 'https://us.posthog.com/settings/user-api-keys' } },
-  cloudflare: { tagline: 'Visits, pageviews, top pages, referrers and countries from Cloudflare Web Analytics, no cookies needed.', link: { label: 'Cloudflare API tokens', href: 'https://dash.cloudflare.com/profile/api-tokens' } },
+  cloudflare: { tagline: 'Visits, page views, top pages, referrers and countries from Cloudflare Web Analytics, no cookies needed.', link: { label: 'Cloudflare API tokens', href: 'https://dash.cloudflare.com/profile/api-tokens' } },
   appstore: { tagline: 'Daily downloads by country, updates and sales from Apple’s own reports.', link: { label: 'App Store Connect', href: 'https://appstoreconnect.apple.com' } },
   bing: { tagline: 'Bing search clicks, queries and crawl health. Bing also feeds DuckDuckGo, Copilot and ChatGPT search.', link: { label: 'Bing Webmaster Tools', href: 'https://www.bing.com/webmasters' } },
   anthropic: { tagline: 'Asks Claude, with live web search, the questions your customers ask, and tracks whether the answers name and cite you.', link: { label: 'Claude Console', href: 'https://console.anthropic.com/settings/keys' } },

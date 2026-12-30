@@ -1,5 +1,6 @@
 import { githubStatus } from './github.mjs';
 import { idList } from './host-links.mjs';
+import { VISITS_FROM } from './visits.mjs';
 
 // How often each source syncs in the background (the timers in calendar-store,
 // bing, github-sync, cws and firebase), so the Jobs page can say when it runs next.
@@ -25,6 +26,13 @@ export function createTimelineSources({ store, history, auth, github, githubSour
       id: 'analytics', label: 'Google Analytics', output: 'Visits, people, page views, landing pages and traffic sources',
       status: googleState || (sync?.error ? 'Sync needs attention' : sync?.ga_at ? 'Synced' : 'Waiting for first sync'),
       lastSync: sync?.ga_at, settings: googleState ? '#/account?i=google' : `${edit}&part=analytics`, timeline: { m: 'sessions' },
+    });
+    const via = site.propertyId ? null : await history.via?.(site);
+    const kept = via && history.status().sites.find((row) => row.site === siteId);
+    if (via) rows.push({
+      id: via.key, label: VISITS_FROM[via.key], output: `Visits, ${via.key === 'cloudflare' ? '' : 'people, '}page views, landing pages and traffic sources`,
+      status: kept?.error ? 'Sync needs attention' : kept?.ga_at ? 'Synced' : 'Waiting for first sync',
+      lastSync: kept?.ga_at, settings: `#/account?i=${via.key}`, timeline: { m: 'sessions' },
     });
     if (site.searchSite) rows.push({
       id: 'search', label: 'Google Search Console', output: 'Search clicks and queries',

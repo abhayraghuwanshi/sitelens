@@ -9,6 +9,8 @@
 //  - Breakdowns (sessions by source and landing page, clicks by query): fetched
 //    per day on first use and kept, the top 100 rows per day. The daily sync
 //    adds the past week's, so history builds up going forward.
+//  - A site without Google Analytics takes the same days and lists from Plausible,
+//    PostHog or Cloudflare (visits.mjs), whichever is connected and knows it.
 //  - A site whose property, host, subdomain setting or Search Console property
 //    changes starts over: rows from the old setup would mix two definitions.
 //
@@ -24,6 +26,7 @@ import { hostFilter } from '../shared/sitelens/reports.js';
 import { querySearchAnalytics, hostPageFilter } from '../shared/sitelens/gsc.js';
 import { normDate, localDay } from './alerts.mjs';
 import { markStale, wantsWait, detached } from './cache.mjs';
+import { VISITS_FROM } from './visits.mjs';
 
 const DAY = 86_400_000;
 export const HISTORY_DAYS = 425;
@@ -59,8 +62,9 @@ export function addDays(iso, n) {
 
 // What a site's stored rows depend on; any change invalidates them.
 export function fingerprint(site) {
-  return JSON.stringify([site.propertyId || '', site.host || '', Boolean(site.includeSubdomains), site.searchSite || '']);
+  return JSON.stringify([site.propertyId || '', site.host || '', Boolean(site.includeSubdomains), site.searchSite || '', ...(site.via ? [site.via] : [])]);
 }
+const viaIn = (fp) => (fp ? JSON.parse(fp)[4] || null : null);
 
 // Inclusive [from, to] split into spans of at most `size` days.
 export function chunks(from, to, size = CHUNK_DAYS) {
@@ -96,7 +100,7 @@ export function topPerDay(rows, limit = TOP) {
 
 /* ---------- The store ---------- */
 
-export function createCalendarStore({ dbPath, auth, report = runReport, search = querySearchAnalytics, store = null, now = () => Date.now(), log = console }) {
+export function createCalendarStore({ dbPath, auth, report = runReport, search = querySearchAnalytics, store = null, visits = null, now = () => Date.now(), log = console }) {
   let db = null;
   let timers = [];
   const running = new Map();
@@ -130,6 +134,15 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
     return p;
   }
 
+  // Who counts a site's visits when Google Analytics doesn't, as `via` on the site. A site that has it has been looked up.
+  const unknown = (site) => Boolean(visits) && !site.demo && !site.propertyId && site.via === undefined;
+  async function known(site) {
+    if (!unknown(site)) return site;
+    const last = viaIn(open().prepare('SELECT fingerprint FROM sync WHERE site = ?').get(site.id)?.fingerprint);
+    return { ...site, via: await visits.of(site, last).catch(() => last) };
+  }
+  const counted = (site) => Boolean(site.propertyId || site.via);
+
   function state(site) {
     const d = open();
     const fp = fingerprint(site);
@@ -150,6 +163,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
   /* --- fetchers --- */
 
   async function fetchTraffic(site, from, to) {
+    if (site.via) return (await visits.days(site.via, from, to)).filter((r) => r.sessions || r.users || r.views);
     const res = await report({
       token: await auth.token(),
       propertyId: site.propertyId,
@@ -180,6 +194,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
       const rows = await search({ token: await auth.token(), siteUrl: site.searchSite, body: searchBody(site, from, to, ['date', 'query'], 25_000) });
       return rows.map((r) => ({ date: r.keys[0], key: r.keys[1] || '', value: r.clicks || 0 }));
     }
+    if (site.via) return visits.by(site.via, dim, from, to);
     const res = await report({
       token: await auth.token(),
       propertyId: site.propertyId,
@@ -208,7 +223,8 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
 
   // Brings stored traffic up to date and back to `from`. Returns false when there's nothing to sync.
   function syncTraffic(site, { from = '', force = false } = {}) {
-    if (!site.propertyId || site.demo) return Promise.resolve(false);
+    if (unknown(site)) return known(site).then((s) => syncTraffic(s, { from, force }));
+    if (!counted(site) || site.demo) return Promise.resolve(false);
     return once(`ga:${site.id}`, async () => {
       const s = state(site);
       const today = localDay(now());
@@ -231,6 +247,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
 
   function syncSearch(site, { from = '', force = false } = {}) {
     if (!site.searchSite || site.demo) return Promise.resolve(false);
+    if (unknown(site)) return known(site).then((s) => syncSearch(s, { from, force }));
     return once(`sc:${site.id}`, async () => {
       const s = state(site);
       const today = localDay(now());
@@ -281,9 +298,10 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
 
   // The calendar's shape: { ga: Map date → {sessions, users, views} | null, sc: { values, last } | { error } | null }.
   // A failed sync still answers from stored rows when they cover the range.
-  async function series(site, from, to, { force = false } = {}) {
+  async function series(given, from, to, { force = false } = {}) {
+    const site = await known(given);
     let ga = null;
-    if (site.propertyId) {
+    if (counted(site)) {
       const stored = site.demo ? {} : state(site);
       if (!force && stored.ga_from && from >= stored.ga_from) {
         await behind(due(stored.ga_at), () => syncTraffic(site), (err) => {
@@ -324,7 +342,8 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
   function ensureBreakdown(site, dim, from, to) {
     const spec = DIMS[dim];
     if (!spec) throw new Error(`Unknown breakdown: ${dim}`);
-    if (site.demo || (spec.engine === 'gsc' ? !site.searchSite : !site.propertyId)) return Promise.resolve(false);
+    if (unknown(site)) return known(site).then((s) => ensureBreakdown(s, dim, from, to));
+    if (site.demo || (spec.engine === 'gsc' ? !site.searchSite : !counted(site))) return Promise.resolve(false);
     return once(`bd:${site.id}:${dim}:${from}:${to}`, async () => {
       state(site);
       const today = localDay(now());
@@ -348,9 +367,10 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
   }
 
   // Rows { date, key, value } for [from, to], fetching what isn't stored yet.
-  async function breakdown(site, dim, from, to) {
+  async function breakdown(given, dim, from, to) {
     const spec = DIMS[dim];
     if (!spec) throw new Error(`Unknown breakdown: ${dim}`);
+    const site = await known(given);
     if (!site.demo) state(site); // a changed setup drops its old rows first
     const today = localDay(now());
     const fetched = new Map(open().prepare('SELECT date, fetched_at FROM breakdown_days WHERE site = ? AND dim = ? AND date BETWEEN ? AND ?')
@@ -377,7 +397,8 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
     if (!store) return [];
     const results = [];
     const today = localDay(now());
-    for (const site of (await store.sites()).filter((s) => !s.demo)) {
+    for (const given of (await store.sites()).filter((s) => !s.demo)) {
+      const site = await known(given);
       const r = { id: site.id };
       try {
         await syncTraffic(site, { force: true });
@@ -400,11 +421,11 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
   }
 
   function status() {
-    const rows = open().prepare(`SELECT s.site, s.ga_from, s.ga_at, s.sc_from, s.sc_last, s.sc_at, s.error,
+    const rows = open().prepare(`SELECT s.site, s.fingerprint, s.ga_from, s.ga_at, s.sc_from, s.sc_last, s.sc_at, s.error,
       (SELECT COUNT(*) FROM days d WHERE d.site = s.site) AS days,
       (SELECT COUNT(*) FROM breakdown_days b WHERE b.site = s.site) AS breakdown_days
       FROM sync s`).all();
-    return { path: dbPath, sites: rows };
+    return { path: dbPath, sites: rows.map(({ fingerprint: fp, ...r }) => ({ ...r, from: VISITS_FROM[viaIn(fp)?.key] || '' })) };
   }
 
   // Sessions per hour for one day (0–23), from GA4. Not stored: settled days are
@@ -413,6 +434,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
   // The time zone a property counts its hours in, once an hourly report has said it.
   const zones = new Map();
   async function hours(site, date) {
+    if (!site.propertyId) return null; // the others only count by the day
     const key = `${site.id}:${date}`;
     const hit = hourCache.get(key);
     const settled = date < addDays(localDay(now()), -GA_SETTLE);
@@ -438,6 +460,8 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
 
   return {
     series,
+    // Whose visits are kept for this site: Google Analytics or another service.
+    via: async (site) => (await known(site)).via || null,
     breakdown,
     hours,
     timeZone: (site) => zones.get(site.id) || '',

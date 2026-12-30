@@ -70,6 +70,7 @@ import { createLinks, linkRoutes } from './links.mjs';
 import { setHomeRepo, showsOnHome } from './home-repos.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
 import { createPhoneLens } from './phone-lens.mjs';
+import { createVisits } from './visits.mjs';
 import { createPhoneTrend, phoneTrendRoutes } from './phone-trend.mjs';
 import { createPhoneNews, phoneNewsRoutes } from './phone-news.mjs';
 import { createPhoneHome, phoneHomeRoutes } from './phone-home.mjs';
@@ -234,7 +235,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const siteHealth = createSiteHealth({ pageReview, hub: searchHub, vitals });
   const pageJourney = createPageJourney({ engines, outcomes, store, auth, cacheDb });
   const setup = createProductSetup({ products, store, firebase, vercel, netlify, fly, journey, mentions, outcomes });
-  const history = createCalendarStore({ dbPath: join(store.dir, 'calendar.db'), store, auth });
+  const history = createCalendarStore({ dbPath: join(store.dir, 'calendar.db'), store, auth, visits: createVisits({ plausible, posthog, cloudflare: cloudflareAnalytics }) });
   const posts = createPosts({ dbPath: join(store.dir, 'posts.db'), store, mentions, auth, history, cacheDb, fetchImpl });
   annotations.registerSource('posts', (q) => posts.annotations(q));
   const aiSearch = createAiSearch({ dbPath: join(store.dir, 'ai-search.db'), store, auth, firebase, siteConfig, env });
@@ -283,7 +284,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       sync: () => github.sync(),
     },
   });
-  const phoneConnect = createPhoneConnect({ store, connect, env, metrics: customMetrics, vercel, netlify, fly, plausible, posthog, bing, appStore, posts });
+  const phoneConnect = createPhoneConnect({ store, connect, env, metrics: customMetrics, vercel, netlify, fly, plausible, posthog, cloudflare: cloudflareAnalytics, bing, appStore, posts });
   const phoneLens = createPhoneLens({ calendar, store, auth, links });
   const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
   const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
@@ -351,7 +352,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...appStoreRoutes({ appStore }),
     ...plausibleRoutes({ plausible, store, siteOr404, auth }),
     ...posthogRoutes({ posthog, store, siteOr404, auth }),
-    ...cloudflareRoutes({ cloudflareAnalytics, store, siteOr404, auth }),
+    ...cloudflareRoutes({ cloudflareAnalytics, store }),
     ...flyRoutes({ fly, store }),
     ...netlifyRoutes({ netlify, store }),
     ...firebaseRoutes({ firebase }),
@@ -477,7 +478,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         vercel: { source: vercelStatus.tokenSource, login: vercelStatus.login, error: vercelStatus.lastError },
         plausible: { source: plausibleStatus.keySource, baseUrl: plausibleStatus.baseUrl, error: plausibleStatus.lastError },
         posthog: { source: posthogStatus.keySource, projectId: posthogStatus.projectId || '', baseUrl: posthogStatus.baseUrl, error: posthogStatus.lastError || '' },
-        cloudflare: await cloudflareAnalytics.status().then((c) => ({ source: c.tokenSource, accountId: c.accountId || '', error: c.lastError || '' })).catch(() => ({ source: '' })),
+        cloudflare: await cloudflareAnalytics.status().then((c) => ({ source: c.tokenSource, error: c.lastError || '' })).catch(() => ({ source: '' })),
         fly: await fly.status().then((f) => ({ source: f.tokenSource, login: f.login, orgs: f.orgs.length, error: f.lastError })).catch(() => ({ source: '' })),
         netlify: await netlify.status().then((n) => ({ source: n.tokenSource, login: n.login, error: n.lastError })).catch(() => ({ source: '' })),
         appStore: await appStore.status(),
@@ -639,6 +640,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       posthog: connect.available('posthog'),
       plausible: connect.available('plausible'),
       netlify: connect.available('netlify'),
+      cloudflare: connect.available('cloudflare'),
       // Where to add or remove repos once GitHub is connected.
       githubRepos: githubReposUrl(),
     })],
@@ -879,7 +881,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         if (name === 'github') {
           github.reset();
           github.sync().catch(() => {});
-        } else ({ bing, vercel, posthog, plausible, netlify, supabase: databases })[name].reset();
+        } else ({ bing, vercel, posthog, plausible, netlify, cloudflare: cloudflareAnalytics, supabase: databases })[name].reset();
         // Supabase comes back to its list of projects, to pick from.
         res.writeHead(302, { Location: `${appUrl}#/${name === 'supabase' ? 'account?i=metrics&source=new&platform=supabase' : `settings?i=${name}`}` }).end();
       } catch (err) {

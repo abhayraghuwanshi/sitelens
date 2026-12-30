@@ -9,7 +9,7 @@ export const LINE_BACK = 90; // how far back the line at the top can be scrolled
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const range = (from, n) => Array.from({ length: n }, (_, i) => addDays(from, i));
 
-// Days after the last time Google answered are unknown, not zero, and so are those before a site's first visit.
+// Days after the last time Google (or whoever counts the visits) answered are unknown, not zero, and so are those before a site's first visit.
 export function siteDays({ got, heard = null, today }) {
   const yesterday = addDays(today, -1);
   const until = (at, back) => { const d = at ? addDays(localDay(at), -back) : yesterday; return d < yesterday ? d : yesterday; };
@@ -44,12 +44,17 @@ export function topOf(sites, { today, uptime, own }) {
   const n = measured.length;
   const yesterday = addDays(today, -1);
   const where = own ? '' : n === 1 ? `, to ${measured[0].label}` : counted.length === n ? `, to your ${inWords(n)} sites` : `, to ${inWords(counted.length)} of your ${inWords(n)} sites`;
-  const late = measured.some((s) => s.signIn) ? 'Google needs you to sign in again.' : day === yesterday ? '' : day < addDays(today, -3) ? `Google has sent nothing since ${dayName(day, today)}.` : 'Google hasn’t counted yesterday yet.';
+  const counters = [...new Set(measured.map((s) => s.from || 'Google'))];
+  const who = counters.length === 1 ? counters[0] : '';
+  const since = dayName(day, today);
+  const late = measured.some((s) => s.signIn) ? 'Google needs you to sign in again.' : day === yesterday ? ''
+    : day < addDays(today, -3) ? (who ? `${who} has sent nothing since ${since}.` : `Nothing has come in since ${since}.`)
+      : who ? `${who} hasn’t counted yesterday yet.` : 'Yesterday isn’t counted yet.';
   // Older days to scroll back to, from the first one anybody was counted on.
   const older = range(addDays(day, 1 - LINE_BACK), LINE_BACK - LINE).map(total);
   const first = older.findIndex((v) => v !== null);
   return {
-    value, label: value === 1 ? 'visit' : 'visits', text: `${onDay(day, today)}${where}.`, more: sentences(late, onlineText(sites, uptime)),
+    value, label: value === 1 ? 'visit' : 'visits', text: `${onDay(day, today)}${where}.`, more: sentences(late, onlineText(sites, uptime)), late: Boolean(late),
     days: range(addDays(day, 1 - LINE), LINE).map(total), before: first < 0 ? [] : older.slice(first), day, name: 'Last 28 days', open: openNumber(own ? measured[0].site : 'all', 'visits'),
   };
 }

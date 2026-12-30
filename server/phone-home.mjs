@@ -72,7 +72,7 @@ export function buildHome({ of = '', today, all, feed, sites = [], uptime = new 
 function quiet({ top, empty, errors, name, today }) {
   const say = errors.length ? ['Not everything is in yet', 'Some of it couldn’t be read just now.']
     : empty ? ['Nothing here yet', 'What people do with the things you make shows up here.']
-      : top?.more.startsWith('Google') ? ['Not everything is in yet', 'Google’s numbers are late, so this may not be all of it.'] : ['A quiet day', 'Nothing stands out right now.'];
+      : top?.late ? ['Not everything is in yet', 'The newest visits are late, so this may not be all of it.'] : ['A quiet day', 'Nothing stands out right now.'];
   return post({ id: 'quiet', name: name || 'Your products', when: dayName(today, today), title: say[0], text: say[1] });
 }
 
@@ -119,7 +119,7 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
       const read = await attempt(p.label, () => calendar.metrics({ site: p.site, from: addDays(last, -(LINE_BACK + 5)), to: today }), { days: [] });
       errors.push(...(read.errors || []).map((e) => `${e.site}: ${e.message}`));
       const saw = allSites.find((s) => s.id === p.site);
-      return { ...p, measured: Boolean(saw.demo || saw.propertyId || read.days.some((d) => Number.isFinite(d.sessions))), ...siteDays({ got: read, heard: heard.get(p.site), today }) };
+      return { ...p, measured: Boolean(saw.demo || saw.propertyId || read.days.some((d) => Number.isFinite(d.sessions))), from: heard.get(p.site)?.from || 'Google', ...siteDays({ got: read, heard: heard.get(p.site), today }) };
     }));
     const up = await attempt('Uptime', () => uptime?.(allSites.filter((s) => mine.some((p) => p.site === s.id))), new Map());
 

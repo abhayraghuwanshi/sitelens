@@ -240,7 +240,7 @@ export function createPostHog({
   async function matches(sitesToMatch, { fresh = false } = {}) {
     const cfg = await config();
     if (!cfg.token || !cfg.projectId) return matchSites(sitesToMatch, [], cfg.siteMap);
-    const available = await listSites({ fresh }).catch(() => []);
+    const available = await listSites({ fresh });
     return matchSites(sitesToMatch, available, cfg.siteMap);
   }
 
@@ -292,6 +292,26 @@ export function createPostHog({
     return { ok: true };
   }
 
+  // Visits by day, and by day and one more thing, for the calendar (visits.mjs). A visit is a session,
+  // on the day it began, and it came from wherever its first page did.
+  const DIMS = { source: '$referring_domain', page: '$pathname', country: '$geoip_country_name', device: '$device_type', browser: '$browser' };
+  const during = (from, to, host) => `event = '${PAGEVIEW}' AND toDate(timestamp) >= ${sqlString(from)} AND toDate(timestamp) <= ${sqlString(to)} ${hostFilterSql(host)}`;
+  const sessionsSql = (where) => `SELECT day, count() AS sessions, countIf(views <= 1) AS bounced FROM (SELECT properties.$session_id AS session, toDate(min(timestamp)) AS day, count() AS views FROM events WHERE ${where} AND properties.$session_id IS NOT NULL GROUP BY session) GROUP BY day ORDER BY day LIMIT 1000`;
+  const dailySql = (where) => `SELECT toDate(timestamp) AS day, count(DISTINCT person_id) AS visitors, count() AS pageviews FROM events WHERE ${where} GROUP BY day ORDER BY day LIMIT 1000`;
+
+  async function days(host, from, to) {
+    const ctx = await context();
+    const where = during(from, to, host);
+    const [people, visits] = (await Promise.all([hogql(ctx, dailySql(where)), hogql(ctx, sessionsSql(where))])).map(table);
+    const at = new Map(visits.map((r) => [dayOf(r.day), num(r.sessions)]));
+    return people.map((r) => ({ date: dayOf(r.day), sessions: at.get(dayOf(r.day)) || 0, users: num(r.visitors), views: num(r.pageviews) }));
+  }
+
+  async function by(host, dim, from, to) {
+    const rows = table(await hogql(await context(), `SELECT day, key, count() AS visits FROM (SELECT properties.$session_id AS session, toDate(min(timestamp)) AS day, argMin(properties.${DIMS[dim]}, timestamp) AS key FROM events WHERE ${during(from, to, host)} AND properties.$session_id IS NOT NULL GROUP BY session) GROUP BY day, key ORDER BY visits DESC LIMIT 10000`));
+    return rows.map((r) => ({ date: dayOf(r.day), key: r.key === '$direct' ? '(direct)' : String(r.key || '(not set)').replace(/^www\./, ''), value: num(r.visits) }));
+  }
+
   // Traffic for one PostHog `$host` over a history range (UTC days), shaped
   // like vercel.mjs `analytics`. `siteId` here is the matched `$host`.
   async function analytics(siteId, rangeKey = '28d', { fresh = false } = {}) {
@@ -305,16 +325,14 @@ export function createPostHog({
       const hostSql = hostFilterSql(host);
       const pageviewsOnly = `event = '${PAGEVIEW}'`;
 
-      const dailySql = `SELECT toDate(timestamp) AS day, count(DISTINCT person_id) AS visitors, count() AS pageviews FROM events WHERE ${pageviewsOnly} AND ${dayFilter} ${hostSql} GROUP BY day ORDER BY day`;
-      const sessionsSql = `SELECT properties.$session_id AS session, toDate(min(timestamp)) AS day, count() AS views FROM events WHERE ${pageviewsOnly} AND properties.$session_id IS NOT NULL AND ${dayFilter} ${hostSql} GROUP BY session ORDER BY day`;
       const totalsSql = `SELECT count(DISTINCT person_id) AS visitors, count() AS pageviews FROM events WHERE ${pageviewsOnly} AND ${dayFilter} ${hostSql}`;
       const pagesSql = `SELECT properties.$pathname AS path, count() AS views, count(DISTINCT person_id) AS visitors FROM events WHERE ${pageviewsOnly} AND ${dayFilter} ${hostSql} GROUP BY path ORDER BY views DESC LIMIT 10`;
       const referrersSql = `SELECT properties.$referring_domain AS host, count() AS views, count(DISTINCT person_id) AS visitors FROM events WHERE ${pageviewsOnly} AND ${dayFilter} ${hostSql} GROUP BY host ORDER BY views DESC LIMIT 10`;
       const goalsSql = `SELECT event AS goal, count() AS events, count(DISTINCT person_id) AS visitors FROM events WHERE event NOT LIKE '$%' AND ${dayFilter} ${hostSql} GROUP BY goal ORDER BY visitors DESC LIMIT 20`;
 
       const [dailyRes, sessionsRes, totalsRes, pagesRes, referrersRes, goalsRes] = await Promise.all([
-        hogql(ctx, dailySql),
-        hogql(ctx, sessionsSql),
+        hogql(ctx, dailySql(during(range.start, range.end, host))),
+        hogql(ctx, sessionsSql(during(range.start, range.end, host))),
         hogql(ctx, totalsSql),
         hogql(ctx, pagesSql),
         hogql(ctx, referrersSql),
@@ -326,21 +344,12 @@ export function createPostHog({
       const pageviews = align(dailyRows, dates, 'pageviews');
       const visitorsDaily = align(dailyRows, dates, 'visitors');
 
-      const sessionRows = table(sessionsRes).filter((r) => r.session);
-      const sessionsByDay = new Map();
-      const bouncedByDay = new Map();
-      for (const r of sessionRows) {
-        const d = dayOf(r.day);
-        sessionsByDay.set(d, (sessionsByDay.get(d) || 0) + 1);
-        if (num(r.views) <= 1) bouncedByDay.set(d, (bouncedByDay.get(d) || 0) + 1);
-      }
-      const sessions = dates.map((d) => sessionsByDay.get(d) || 0);
-      const bounceRate = dates.map((d) => {
-        const s = sessionsByDay.get(d) || 0;
-        return s ? ((bouncedByDay.get(d) || 0) / s) * 100 : 0;
-      });
-      const totalSessions = sessionRows.length;
-      const totalBounced = sessionRows.filter((r) => num(r.views) <= 1).length;
+      const sessionRows = table(sessionsRes);
+      const sessions = align(sessionRows, dates, 'sessions');
+      const bounced = align(sessionRows, dates, 'bounced');
+      const bounceRate = sessions.map((s, i) => (s ? (bounced[i] / s) * 100 : 0));
+      const totalSessions = sessions.reduce((a, v) => a + v, 0);
+      const totalBounced = bounced.reduce((a, v) => a + v, 0);
 
       const totalsRow = table(totalsRes)[0] || {};
       const totalVisitors = metric(totalsRow, 'visitors');
@@ -439,7 +448,7 @@ export function createPostHog({
     lastError = '';
   };
 
-  return { status, verify, save, reset, sites, listSites, matches, setMatch, query, hogql, analytics, analyticsForSite, compare };
+  return { status, verify, save, reset, sites, listSites, matches, setMatch, days, by, query, hogql, analytics, analyticsForSite, compare };
 }
 
 function referrerHost(host) {

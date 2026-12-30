@@ -7,6 +7,7 @@ import { clientDocument, createConnect, githubAccessToken, plausibleAccessToken,
 import { createBing } from '../server/bing.mjs';
 import { createVercel } from '../server/vercel.mjs';
 import { createNetlify } from '../server/netlify.mjs';
+import { createCloudflareAnalytics } from '../server/cloudflare-analytics.mjs';
 import { createPlausible } from '../server/plausible.mjs';
 import { createStore } from '../server/store.mjs';
 
@@ -295,4 +296,34 @@ test('Connect Netlify shows once it is registered, and its token works like a pa
   await connect.finish('netlify', new URLSearchParams({ code: 'c', state: start.get('state') }));
   assert.equal((await store.get()).sources.netlifyToken, 'nt');
   assert.equal((await createNetlify({ store, env, fetchImpl }).status()).tokenSource, 'oauth');
+}));
+
+test('Connect Cloudflare asks to read analytics and the list of sites, and its short token is refreshed', async () => withStore(async (store) => {
+  assert.equal(createConnect({ store, env: {}, baseUrl: 'https://x.test' }).available('cloudflare'), false);
+  const env = { CLOUDFLARE_CLIENT_ID: 'cid', CLOUDFLARE_CLIENT_SECRET: 'csec' };
+  const asked = [];
+  let at = Date.parse('2026-11-01T10:00:00Z');
+  const now = () => at;
+  const fetchImpl = async (url, init = {}) => {
+    if (String(url) === 'https://dash.cloudflare.com/oauth2/token') {
+      asked.push(Object.fromEntries(new URLSearchParams(init.body)));
+      return Response.json({ access_token: `at${asked.length}`, refresh_token: `rt${asked.length}`, expires_in: 3600 });
+    }
+    return Response.json({ result: String(url).includes('/rum/') ? [{ site_tag: 'a'.repeat(32), host: init.headers.Authorization }] : [{ id: 'acc' }] });
+  };
+  await store.update((s) => { s.sources = { cloudflareAnalyticsToken: 'pasted' }; });
+  const connect = createConnect({ store, env, baseUrl: 'https://x.test', fetchImpl, now });
+  const start = new URL(connect.startUrl('cloudflare'));
+  assert.equal(start.origin + start.pathname, 'https://dash.cloudflare.com/oauth2/auth');
+  assert.equal(start.searchParams.get('scope'), 'account-analytics.read account-settings.read offline_access');
+  await connect.finish('cloudflare', new URLSearchParams({ code: 'c', state: start.searchParams.get('state') }));
+  assert.equal((await store.get()).sources.cloudflareAnalyticsToken, undefined);
+  const cf = createCloudflareAnalytics({ store, env, fetchImpl, now });
+  assert.equal((await cf.status()).tokenSource, 'oauth');
+  assert.equal((await cf.sites())[0].name, 'Bearer at1');
+  at += 2 * 3600_000;
+  assert.equal((await cf.sites({ fresh: true }))[0].name, 'Bearer at2');
+  assert.deepEqual([asked[1].grant_type, asked[1].refresh_token, asked[1].client_id, asked[1].client_secret], ['refresh_token', 'rt1', 'cid', 'csec']);
+  await cf.save({ token: '' });
+  assert.equal((await store.get()).sources.cloudflareOAuth, undefined);
 }));

@@ -78,6 +78,25 @@ Copy the client ID and secret, then run:
 fly secrets set --app sitelens-studio SUPABASE_CLIENT_ID="…" SUPABASE_CLIENT_SECRET="…"
 ```
 
+**Netlify.** In [User settings → Applications](https://app.netlify.com/user/applications), under **OAuth**, press **New app**.
+- Name `Kauzl`, redirect URI `https://kauzl.com/auth/netlify/callback`
+
+Copy the client ID and secret, then run:
+```sh
+fly secrets set --app sitelens-studio NETLIFY_CLIENT_ID="…" NETLIFY_CLIENT_SECRET="…"
+```
+
+**Cloudflare** (Web Analytics). In the dashboard, open **Manage account → OAuth clients** and press **Create client**.
+- Name `Kauzl`, response type **Code**, grant types **Authorization Code** and **Refresh Token**, token authentication method **Client Secret POST**
+- Redirect URL: `https://kauzl.com/auth/cloudflare/callback`, client URL `https://kauzl.com`
+- Permission scopes, both **Read**: **Account Analytics** and **Account Settings**. `offline_access` keeps people signed in.
+
+Copy the client ID and secret (it's shown once), then run:
+```sh
+fly secrets set --app sitelens-studio CLOUDFLARE_CLIENT_ID="…" CLOUDFLARE_CLIENT_SECRET="…"
+```
+A new client is private: only members of the Cloudflare account that made it can sign in. Making it public needs a logo and a DNS record that proves the domain is yours, and can't be undone.
+
 ## The public tour
 
 `kauzl.com/tour/` (and the "Look inside" frame on the home page) is the design

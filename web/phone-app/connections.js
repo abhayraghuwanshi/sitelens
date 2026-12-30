@@ -11,6 +11,11 @@ export const SERVICES = {
     group: 'Visits', about: 'Visits, for websites that use PostHog', gives: 'See who visits your websites, where they come from and what they read, for websites without Google Analytics.', signIn: 'Continue with PostHog', after: 'PostHog asks which project Kauzl may read.',
     key: { steps: ['In PostHog, open Settings, then Personal API keys, and make one.', 'Your project ID is in Settings, under Project.'], href: 'https://us.posthog.com/settings/user-api-keys', open: 'Open PostHog', fields: [token('Personal API key', { hint: 'phx_…' }), { key: 'project', label: 'Project ID', hint: '12345', number: true }, { key: 'region', label: 'Where is your PostHog?', pick: [['us', 'US'], ['eu', 'EU']] }] },
   },
+  cloudflare: {
+    group: 'Visits', about: 'Visits, for websites on Cloudflare', gives: 'See how many visits your websites get, where they come from and what they read, for websites without Google Analytics. Web Analytics has to be on for them in Cloudflare.', signIn: 'Continue with Cloudflare', after: 'Cloudflare asks which account Kauzl may read.',
+    key: { steps: ['In Cloudflare, open My Profile, then API Tokens, and create a custom token.', 'Give it two permissions, both Read: Account Analytics and Account Settings.'], href: 'https://dash.cloudflare.com/profile/api-tokens', open: 'Open Cloudflare', fields: [token('API token')] },
+    none: 'Cloudflare isn’t counting visits for any website yet. In Cloudflare, open Web Analytics and add yours.',
+  },
   bing: {
     group: 'Search', about: 'Clicks and searches on Bing', gives: 'See what people search for on Bing before they reach you. ChatGPT search, Copilot and DuckDuckGo use Bing too.', signIn: 'Continue with Microsoft', after: 'Bing asks if Kauzl may read your websites.',
     key: { steps: ['In Bing Webmaster Tools, open Settings, then API access.', 'Choose API key, then Generate.'], href: 'https://www.bing.com/webmasters', open: 'Open Bing', fields: [token('API key')] },

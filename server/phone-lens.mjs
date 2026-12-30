@@ -216,7 +216,9 @@ export function createPhoneLens({ calendar, store, auth, report = runReport, sea
     if (!VISIT_LENSES.includes(by) || by === 'link' || !key) throw new ValidationError('Unknown row.');
     if (!DATE.test(to) || !['28', '90'].includes(String(days))) throw new ValidationError('Pass to as YYYY-MM-DD, and 28 or 90 days.');
     const from = addDays(to, -(Number(days) - 1));
-    const list = (await sitesFor(by === 'page' ? site : 'all')).filter((s) => s.demo || s.propertyId);
+    const asked = await sitesFor(by === 'page' ? site : 'all');
+    const counted = await Promise.all(asked.map((s) => calendar.counts(s)));
+    const list = asked.filter((s, i) => counted[i]);
     const got = await Promise.all(list.map((s) => calendar.breakdown({ site: s.id, by, key, from, to, daily: true, limit: 1 })
       .then((r) => ({ id: s.id, name: s.label || s.host, days: r.rows[0]?.days || r.dates.map(() => 0) })).catch(() => null)));
     const sites = got.filter(Boolean);

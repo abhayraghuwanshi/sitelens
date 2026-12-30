@@ -267,6 +267,16 @@ export function createPlausible({
     return ctx.signedIn ? ask(ctx.token, 'query_stats', body) : call('/api/v2/query', { ...ctx, method: 'POST', body });
   }
 
+  // Visits by day, and by day and one more thing, for the calendar (visits.mjs).
+  const DIMS = { source: 'visit:source', page: 'visit:entry_page', country: 'visit:country_name', device: 'visit:device', browser: 'visit:browser' };
+  const rowsOf = async (siteId, from, to, metrics, more = []) => (await query(await context(), {
+    site_id: siteId, date_range: [from, to], metrics, dimensions: ['time:day', ...more], pagination: { limit: 10_000 },
+  })).results || [];
+  const days = async (siteId, from, to) => (await rowsOf(siteId, from, to, ['visits', 'visitors', 'pageviews']))
+    .map((r) => ({ date: String(r.dimensions?.[0] || '').slice(0, 10), sessions: metric(r, 0), users: metric(r, 1), views: metric(r, 2) }));
+  const by = async (siteId, dim, from, to) => (await rowsOf(siteId, from, to, ['visits'], [DIMS[dim]]))
+    .map((r) => ({ date: String(r.dimensions?.[0] || '').slice(0, 10), key: r.dimensions?.[1] === 'Direct / None' ? '(direct)' : r.dimensions?.[1] || '(not set)', value: metric(r, 0) }));
+
   // Plausible traffic for one site over a history range (UTC days).
   async function analytics(siteId, rangeKey = '28d', { fresh = false } = {}) {
     if (!SITE_ID.test(String(siteId || ''))) throw new EngineError('That isn’t a Plausible site ID.', { kind: 'validation' });
@@ -364,7 +374,7 @@ export function createPlausible({
     lastError = '';
   };
 
-  return { status, save, reset, sites, matches, setMatch, analytics, analyticsForSite, compare };
+  return { status, save, reset, sites, matches, setMatch, days, by, analytics, analyticsForSite, compare };
 }
 
 export function plausibleRoutes({ plausible, store, siteOr404, auth }) {

@@ -93,6 +93,8 @@ export function shiftRows(current, previous, { key = (r) => r.key, scale = 1 } =
 
 const num = (v) => Math.round(Number(v) || 0).toLocaleString('en-US');
 const pct = (v) => `${Math.round(Math.abs(v) * 100)}%`;
+// Cloudflare counts visits, not people.
+const countsPeople = (ga) => [...ga.values()].some((v) => v.users);
 const signed = (v) => `${v >= 0 ? '+' : '−'}${num(Math.abs(v))}`;
 
 // The day as a few plain sentences. Every input is optional.
@@ -287,6 +289,9 @@ function timelineAlert({ id, title, detail, rule, direction, link, value, baseli
 /* ---------- The service ---------- */
 
 export function createCalendar({ store, history, annotations, extensions = null, githubDbPath = () => null, adDays = null, goalDays = null, customMetrics = null, citationDays = null, jobSeries = null, bingDays = null, ignoredMentions = null, now = () => Date.now() }) {
+  // Whether anything counts this site's visits: Google Analytics, or what history found.
+  const counts = async (site) => Boolean(site.demo || site.propertyId || (await history.via?.(site)));
+
   // Which sites, repos and extensions a view covers. 'all' = every real site
   // (the sample only when there's nothing else); a site adds its product's repos and extensions.
   async function scope(siteParam = 'all') {
@@ -401,6 +406,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     let searchLast = '';
     let hasSearch = false;
     let hasTraffic = false;
+    let hasUsers = false;
     if (days[0] <= today) {
       const results = await Promise.all(sc.sites.map(async (s) => {
         try {
@@ -413,6 +419,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
       for (const r of results.filter(Boolean)) {
         if (r.ga) {
           hasTraffic = true;
+          hasUsers ||= countsPeople(r.ga);
           for (const [d, v] of r.ga) {
             sessions.set(d, (sessions.get(d) || 0) + (v.sessions || 0));
             users.set(d, (users.get(d) || 0) + (v.users || 0));
@@ -442,7 +449,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
         future,
         partial: date === today,
         sessions: value,
-        users: future || !hasTraffic ? null : users.get(date) || 0,
+        users: future || !hasUsers ? null : users.get(date) || 0,
         baseline: baseline === null ? null : Math.round(baseline),
         change: t.change,
         tone: t.tone,
@@ -515,7 +522,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
       if (ga) {
         const series = new Map([...ga].map(([d, v]) => [d, v.sessions || 0]));
         out.sessions = series.get(date) || 0;
-        out.users = ga.get(date)?.users || 0;
+        out.users = countsPeople(ga) ? ga.get(date)?.users || 0 : null;
         out.baseline = weekdayBaseline(series, date, { start: from });
         out.trend = [...Array(29)].map((_, i) => addDays(date, i - 28)).map((d) => ({ date: d, sessions: series.get(d) || 0 }));
         if (detail && out.sessions + (out.baseline || 0) > 0) {
@@ -631,6 +638,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const add = (map, d, v) => map.set(d, (map.get(d) || 0) + (v || 0));
     const errors = [];
     let hasTraffic = false;
+    let hasUsers = false;
     let hasSearch = false;
     let searchLast = '';
     for (const s of sc.sites) {
@@ -638,6 +646,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
         const { ga, sc: search } = await siteSeries(s, lookback, r.to);
         if (ga) {
           hasTraffic = true;
+          hasUsers ||= countsPeople(ga);
           for (const [d, v] of ga) {
             add(sums.sessions, d, v.sessions);
             add(sums.users, d, v.users);
@@ -672,7 +681,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
         date: d,
         weekday: weekdayName(d),
         sessions,
-        users: hasTraffic ? sums.users.get(d) || 0 : null,
+        users: hasUsers ? sums.users.get(d) || 0 : null,
         views: hasTraffic ? sums.views.get(d) || 0 : null,
         baseline: baseline === null ? null : Math.round(baseline),
         change: t.change === null || !Number.isFinite(t.change) ? null : Math.round(t.change * 1000) / 1000,
@@ -720,7 +729,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const blocked = [];
     const citationDates = new Set();
     for (const s of sc.sites) {
-      if (!['goal', 'citation', 'metric', 'job', 'bing'].includes(by) && !s.demo && (by === 'query' ? !s.searchSite : !s.propertyId)) continue;
+      if (!['goal', 'citation', 'metric', 'job', 'bing'].includes(by) && !s.demo && (by === 'query' ? !s.searchSite : !(await counts(s)))) continue;
       try {
         let found;
         if (by === 'bing') {
@@ -852,7 +861,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     };
   }
 
-  return { month, day, metrics, breakdown: rangeBreakdown, events: rangeEvents };
+  return { month, day, metrics, breakdown: rangeBreakdown, events: rangeEvents, counts };
 }
 
 export function calendarRoutes({ calendar, history }) {

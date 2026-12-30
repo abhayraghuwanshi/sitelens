@@ -33,15 +33,14 @@ function fakePostHog() {
     if (sql.includes('properties.$host AS host')) {
       return json(200, { results: POSTHOG_SITES.map((s) => [s.host, s.views]), columns: ['host', 'views'] });
     }
-    // Per-session bounce rows.
+    // Sessions a day, and how many saw one page.
     if (sql.includes('GROUP BY session')) {
       return json(200, {
         results: [
-          ['a', '2026-10-28', 1],
-          ['b', '2026-10-30', 3],
-          ['c', '2026-10-30', 1],
+          ['2026-10-28', 1, 1],
+          ['2026-10-30', 2, 1],
         ],
-        columns: ['session', 'day', 'views'],
+        columns: ['day', 'sessions', 'bounced'],
       });
     }
     // Daily visitors + pageviews.

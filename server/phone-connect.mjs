@@ -20,7 +20,7 @@ const POSTHOG = { us: 'https://us.posthog.com', eu: 'https://eu.posthog.com' };
 
 // status → { source, who, error }, where source is '' (off), 'env' (set on the server) or how it was saved.
 // choices → what a website can be there; picked → site id → { ids, hand }.
-function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, bing, appStore }) {
+function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, cloudflare, bing, appStore }) {
   const bySite = (found, ids) => Object.fromEntries(Object.entries(found).map(([id, m]) => [id, { ids: ids(m).filter(Boolean), hand: Boolean(m.manual) }]));
   const said = (s) => ({ source: s.tokenSource ?? s.keySource ?? s.source ?? '', who: s.login || '', error: s.lastError || s.error || '' });
   return {
@@ -80,6 +80,14 @@ function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, bing
       choices: async (o) => (await posthog.sites(o)).map((s) => ({ id: s.host, name: s.host })),
       picked: async (sites) => bySite(await posthog.matches(sites), (m) => [m.siteId]),
       match: (site, id) => posthog.setMatch(site, id), always: true,
+    },
+    cloudflare: {
+      name: 'Cloudflare', needs: ['token'],
+      status: async () => said(await cloudflare.status()),
+      save: (v) => cloudflare.save({ token: v.token }), off: () => cloudflare.save({ token: '' }),
+      choices: async (o) => (await cloudflare.sites(o)).map((s) => ({ id: s.id, name: s.name })),
+      picked: async (sites) => bySite(await cloudflare.matches(sites), (m) => [m.siteId]),
+      match: (site, id) => cloudflare.setMatch(site, id),
     },
   };
 }

@@ -1,5 +1,5 @@
 // "Connect Bing", "Connect Vercel", "Connect GitHub", "Connect PostHog", "Connect Plausible",
-// "Connect Netlify" and "Connect Supabase": OAuth instead of pasting a key.
+// "Connect Netlify", "Connect Cloudflare" and "Connect Supabase": OAuth instead of pasting a key.
 //  - Bing Webmaster: authorization code → access token (1 h) + refresh token,
 //    scope webmaster.read. bing.mjs refreshes the access token as it expires.
 //  - Vercel: an Integration's install flow → a long-lived token for the
@@ -15,6 +15,8 @@
 //    works on plausible.io/mcp, so plausible.mjs asks there. Access token (1 h) +
 //    refresh token (30 days, new with every refresh).
 //  - Netlify: an OAuth app; its token lasts until the user takes it away.
+//  - Cloudflare: an OAuth client, for the accounts the user picks: their analytics and the list of
+//    their sites, read only. Access token (hours) + refresh token.
 //  - Supabase: an OAuth app, for one organization the user picks. What it may read is
 //    set on the app itself. Each organization is a sign-in of its own, so there can be
 //    several (sources.supabaseOAuth, by organization). Access token (hours) + refresh token.
@@ -67,6 +69,13 @@ export const PROVIDERS = {
     authUrl: 'https://app.netlify.com/authorize',
     tokenUrl: 'https://api.netlify.com/oauth/token',
   },
+  cloudflare: {
+    label: 'Cloudflare',
+    env: ['CLOUDFLARE_CLIENT_ID', 'CLOUDFLARE_CLIENT_SECRET'],
+    authUrl: 'https://dash.cloudflare.com/oauth2/auth',
+    tokenUrl: 'https://dash.cloudflare.com/oauth2/token',
+    connectAt: 'Settings → Integrations → Cloudflare Web Analytics → Connect Cloudflare.',
+  },
   supabase: {
     label: 'Supabase',
     env: ['SUPABASE_CLIENT_ID', 'SUPABASE_CLIENT_SECRET'],
@@ -116,6 +125,10 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
     }
     if (name === 'supabase') {
       return `${authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.SUPABASE_CLIENT_ID, redirect_uri: redirectUri('supabase'), ...proof(), state })}`;
+    }
+    if (name === 'cloudflare') {
+      // offline_access is what makes it send a refresh token.
+      return `${authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.CLOUDFLARE_CLIENT_ID, redirect_uri: redirectUri('cloudflare'), scope: 'account-analytics.read account-settings.read offline_access', ...proof(), state })}`;
     }
     if (name === 'netlify') {
       return `${PROVIDERS.netlify.authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.NETLIFY_CLIENT_ID, redirect_uri: redirectUri('netlify'), state })}`;
@@ -190,6 +203,14 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
       await store.update((s) => {
         s.sources = { ...(s.sources || {}), netlifyToken: t.access_token };
         s.netlify = { ...(s.netlify || {}), via: 'oauth' };
+      });
+      return;
+    }
+    if (name === 'cloudflare') {
+      const t = await exchange('cloudflare', { grant_type: 'authorization_code', client_id: env.CLOUDFLARE_CLIENT_ID, client_secret: env.CLOUDFLARE_CLIENT_SECRET, code, redirect_uri: redirectUri('cloudflare'), code_verifier: pending.verifier });
+      await store.update((s) => {
+        s.sources = { ...(s.sources || {}), cloudflareOAuth: keptTokens(t, now, env.CLOUDFLARE_CLIENT_ID) };
+        delete s.sources.cloudflareAnalyticsToken;
       });
       return;
     }
@@ -296,10 +317,11 @@ async function freshToken({ store, fetchImpl = fetch, now = Date.now }, { name, 
   }
   return running.get(id);
 }
-const signedInToken = (name, from) => freshToken(from, {
-  name, kept: (s) => s.sources?.[`${name}OAuth`], keep: (s, tokens) => { s.sources[`${name}OAuth`] = tokens; } });
+const signedInToken = (name, from, more) => freshToken(from, {
+  name, more, kept: (s) => s.sources?.[`${name}OAuth`], keep: (s, tokens) => { s.sources[`${name}OAuth`] = tokens; } });
 export const posthogAccessToken = (from) => signedInToken('posthog', from);
 export const plausibleAccessToken = (from) => signedInToken('plausible', from);
+export const cloudflareAccessToken = ({ env = process.env, ...from }) => signedInToken('cloudflare', from, { client_secret: env.CLOUDFLARE_CLIENT_SECRET || '' });
 
 // Which organization the user picked. It's asked for, since the answer to the sign-in doesn't say.
 async function supabaseOrg(token, fetchImpl) {

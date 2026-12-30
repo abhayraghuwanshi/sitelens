@@ -76,7 +76,7 @@ function Main({ setup, go, canSet }) {
               <ul>
                 <Row icon={<Mark name="analytics" />} name="Google Analytics" sub={google.connected ? google.email || 'Connected' : google.again ? 'Sign in again' : 'See who visits your websites'} onClick={() => go('google')} />
                 <Row icon={<Mark name="github" />} name="GitHub" sub={github.connected ? github.login || 'Connected' : github.again ? 'Connect it again' : 'Your stars, releases and issues'} onClick={() => go('github')} />
-                <Row icon={<span class="set-mark"><Glyph d={ICON.plus} size={20} width={2} /></span>} name="More" sub="Hosting, search, stores and databases" onClick={() => go('connections')} />
+                <Row icon={<span class="set-mark"><Glyph d={ICON.plus} size={20} width={2} /></span>} name="More" sub="Visits, search, hosting and databases" onClick={() => go('connections')} />
               </ul>
             )}
             <h2>You on other sites</h2>
