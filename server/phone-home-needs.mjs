@@ -7,7 +7,7 @@ import { brandOf, fromText, limitSaid } from '../shared/sitelens/news.js';
 import { addDays } from './calendar.mjs';
 import { dayName, daysBetween, firstWords, lasting, line, localDay, onDay, openHome, openItem, openUrl, post, sentences, some, thing } from './phone-home-words.mjs';
 
-const WAITING = 30; // days; after that it's no longer urgent, but still not answered
+export const WAITING = 30; // days; after that it's no longer urgent, but still not answered
 const FORGOTTEN = 365;
 const FAILED = 7;
 

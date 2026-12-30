@@ -43,13 +43,25 @@ test('an issue waits until you spoke last; a closed one and a merged pull reques
   assert.deepEqual(s.others.map((r) => r.number).sort(), [1, 3, 4]);
 });
 
-test('of all repos, those that need you come first and the still ones are only listed', () => {
+test('a bot’s update and what nobody touched for a month are kept apart, people first', () => {
+  const x = { issues: [issue(1), issue(2, { created: '2026-11-16T08:00:00Z' })], pulls: [issue(3, { title: 'Bump a', author: 'dependabot[bot]', created: '2026-12-28T08:00:00Z' }), issue(4, { author: 'tom', created: '2026-11-30T08:00:00Z' })] };
+  const s = tell({}, { x });
+  assert.deepEqual([s.waiting.title, s.waiting.rows.map((r) => r.number)], ['2 things wait for you', [1, 4]]);
+  assert.deepEqual([s.older.title, s.older.rows.map((r) => r.number)], ['Also open: 1 older request and 1 update from bots', [2, 3]]);
+  assert.match(s.older.rows[1].who, /^dependabot sent a change/);
+  assert.equal(tell().older, null);
+  const answered = tell({}, { x: { issues: [issue(1)] }, words: [{ repo: 'me/tidy', number: 1, by: 'stale[bot]', at: '2026-12-29' }] });
+  assert.deepEqual([answered.waiting.rows[0].who, answered.older], ['stale answered yesterday', null], 'somebody still waits when only a bot answered');
+});
+
+test('of all repos, those with news come first, then those somebody waits in; the still ones are only listed', () => {
   const r = (name, more) => ({ ...repo(more), name });
-  const all = repoStories({ range, repos: [r('me/still', { stars: 3 }), r('me/loved', { stars: 9 }), r('me/asked', { stars: 1 })], issues: [issue(1, { repo: 'me/asked' })], pulls: [] },
+  const all = repoStories({ range, repos: [r('me/still', { stars: 3 }), r('me/loved', { stars: 9 }), r('me/asked', { stars: 1 })], issues: [issue(1, { repo: 'me/asked' }), issue(2, { repo: 'me/still', author: 'renovate[bot]' })], pulls: [] },
     { starsBy: new Map([['me/still', [3, 3]], ['me/loved', [4, 9]], ['me/asked', [1, 1]]]), people: [{ repo: 'me/loved', login: 'ada', at: '2026-12-29' }], words: [], login: 'me', today: TODAY });
-  assert.deepEqual(all.repos.map((x) => x.name), ['asked', 'loved']);
+  assert.deepEqual(all.repos.map((x) => x.name), ['loved', 'asked']);
   assert.deepEqual(all.quiet, [{ id: 'me/still', name: 'still', stars: 3 }]);
-  assert.deepEqual([all.repos[0].waits, all.repos[0].foot], [1, []]);
+  assert.deepEqual([all.repos[1].waits, all.repos[1].foot], [1, []]);
+  assert.equal(all.older.title, 'Also open: 1 update from bots');
 });
 
 test('the period before is as long and ends the day before', () => {

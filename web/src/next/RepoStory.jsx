@@ -37,6 +37,16 @@ function Asked({ rows, repo = false }) {
   );
 }
 
+// What a bot sent or nobody touched for a month: one line until you want it.
+function Older({ title, text, rows, repo }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Part title={title} text={text}>
+      {open ? <Asked rows={rows} repo={repo} /> : <button type="button" class="link-btn" onClick={() => setOpen(true)}>Show {rows.length === 1 ? 'it' : 'them'}</button>}
+    </Part>
+  );
+}
+
 // When Kauzl last looked, and looking again.
 function Synced({ sync, onSynced }) {
   const [busy, setBusy] = useState(false);
@@ -62,7 +72,7 @@ export function Repos({ range, site, sync }) {
   const data = useAsync(() => api.get(`/github/stories${qs({ range, site })}`), [range, site]);
   if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
   if (!data.data) return <Loading height={360} />;
-  const { repos, quiet, waiting, scope, blocked } = data.data;
+  const { repos, quiet, waiting, older, scope, blocked } = data.data;
   if (site && repos.length === 1 && !quiet.length) return <Repo name={repos[0].id} range={range} site={site} sync={sync} />;
   const href = (id) => `#/github${qs({ repo: id, site })}`;
   const pick = scope && `#/settings?tab=sites&edit=${scope.siteId}`;
@@ -88,6 +98,7 @@ export function Repos({ range, site, sync }) {
       <Cards>
         {repos.map((r) => <Glance key={r.id} href={href(r.id)} icon={<Mark />} name={r.name} place={r.place} title={r.head.title} text={r.head.text} art={r.head.art} say={r.head.say} foot={r.foot.join(' · ')} />)}
       </Cards>
+      {older && <Older {...older} repo />}
     </Story>
   );
 }
@@ -114,6 +125,7 @@ export function Repo({ name, range, site, sync }) {
       {s.ask && <Ask {...s.ask} />}
       {s.parts.map(({ graph, ...p }) => <Part key={p.kind} {...p}>{line(graph, false)}</Part>)}
       <Released versions={s.versions} />
+      {s.older && <Older key={s.id} {...s.older} />}
       {s.others.length > 0 && <Part title="Answered, merged or closed"><Asked rows={s.others} /></Part>}
     </Story>
   );
