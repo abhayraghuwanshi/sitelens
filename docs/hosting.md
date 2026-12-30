@@ -97,7 +97,7 @@ Copy the client ID and secret (it's shown once), then run:
 ```sh
 fly secrets set --app sitelens-studio CLOUDFLARE_CLIENT_ID="…" CLOUDFLARE_CLIENT_SECRET="…"
 ```
-A new client is private: only members of the Cloudflare account that made it can sign in. Making it public needs a logo and a DNS record that proves the domain is yours, and can't be undone.
+A new client is private: only members of the Cloudflare account that made it can sign in. Making it public needs a logo (`https://kauzl.com/phone-icon.png`) and a DNS record that proves the domain is yours, and can't be undone.
 
 ## The public tour
 

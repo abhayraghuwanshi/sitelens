@@ -120,6 +120,7 @@ const PUBLIC_CSP = [
   "form-action 'self'",
 ].join('; ');
 const TOOLS_PASS_HEADERS = ['content-type', 'etag', 'last-modified'];
+let logo = null; // Kauzl's own, read once
 const STATIC_PREFIX = /^\/(tools|guides)(\/|$)/;
 
 export function robotsTxt(origin, { tools = false } = {}) {
@@ -691,6 +692,11 @@ export function createGateway({
     // Who Kauzl is, for the services that read it when someone signs in to them (server/connect.mjs).
     if (url.pathname === '/oauth/client.json') {
       return res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).end(JSON.stringify(clientDocument(origin)));
+    }
+    // And its logo: they fetch it themselves, signed in to nothing.
+    if (url.pathname === '/phone-icon.png') {
+      logo ||= readFileSync(new URL('../web/dist/phone-icon.png', import.meta.url));
+      return res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' }).end(logo);
     }
     if (url.pathname === '/robots.txt') {
       return res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).end(robotsTxt(origin, { tools: Boolean(toolsOrigin) }));

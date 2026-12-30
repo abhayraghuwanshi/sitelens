@@ -227,6 +227,8 @@ test('connecting a service from the iPhone app’s browser signs in first, then 
 test('the document PostHog reads about Kauzl is public', async () => {
   const doc = JSON.parse((await call('/oauth/client.json')).body);
   assert.equal(doc.client_id, `https://${HOST}/oauth/client.json`);
+  const logo = await call(new URL(doc.logo_uri).pathname);
+  assert.deepEqual([logo.status, logo.headers['content-type']], [200, 'image/png'], 'its logo opens without signing in');
   assert.ok(doc.redirect_uris.includes(`https://${HOST}/auth/posthog/callback`));
 });
 
