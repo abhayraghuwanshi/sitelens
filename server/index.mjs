@@ -629,9 +629,10 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }],
     // One repo told in full.
     ['GET', /^\/api\/github\/story$/, async ({ query }) => {
-      const [path, name] = [githubDb(), query.get('name') || ''];
-      const x = githubRepo(path, name, query.get('range') || '28d');
+      const path = githubDb();
+      const x = githubRepo(path, query.get('name') || '', query.get('range') || '28d');
       const { range, repo } = x;
+      const { name } = repo;
       const { repos: [stars], people } = githubStarDays(path, [name], [addDays(range.start, -1), ...range.dates]);
       const { login, issues } = githubLastWords(path);
       const earlier = periodBefore(range);
