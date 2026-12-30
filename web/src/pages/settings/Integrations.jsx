@@ -109,7 +109,7 @@ const GROUPS = [
         key: 'github', brand: 'github', name: 'GitHub', icon: 'github', panel: 'github',
         desc: 'Repo traffic, stars, clones and release downloads, synced hourly.',
         status: ({ github: g }) => (g.source
-          ? { on: !g.lastError, text: g.lastError || `${g.repos} repos · ${via(g.source, 'token')}`, warn: Boolean(g.lastError) }
+          ? { on: !g.lastError, text: g.lastError || `${g.repos} ${g.repos === 1 ? 'repo' : 'repos'}${g.source === 'oauth' ? '' : ` · ${via(g.source, 'token')}`}`, warn: Boolean(g.lastError) }
           : { on: false, text: 'Not connected' }),
       },
     ],
@@ -198,7 +198,7 @@ const HERO = {
   appstore: { tagline: 'Daily downloads by country, updates and sales from Apple’s own reports.', link: { label: 'App Store Connect', href: 'https://appstoreconnect.apple.com' } },
   bing: { tagline: 'Bing search clicks, queries and crawl health. Bing also feeds DuckDuckGo, Copilot and ChatGPT search.', link: { label: 'Bing Webmaster Tools', href: 'https://www.bing.com/webmasters' } },
   anthropic: { tagline: 'Asks Claude, with live web search, the questions your customers ask, and tracks whether the answers name and cite you.', link: { label: 'Claude Console', href: 'https://console.anthropic.com/settings/keys' } },
-  openrouter: { tagline: 'One sign-in to ask the same questions in ChatGPT, Gemini, Perplexity and Grok.', link: { label: 'OpenRouter', href: 'https://openrouter.ai/keys' } },
+  openrouter: { name: 'OpenRouter', tagline: 'One sign-in to ask the same questions in ChatGPT, Gemini, Perplexity and Grok.', link: { label: 'OpenRouter', href: 'https://openrouter.ai/keys' } },
   mentions: { name: 'Mentions', brand: 'hn', tagline: 'Hacker News, Reddit and Product Hunt posts that mention your sites, repos and extensions.' },
   pagespeed: { tagline: 'Lighthouse runs and Core Web Vitals history for each site’s health.', link: { label: 'PageSpeed Insights', href: 'https://pagespeed.web.dev' } },
 };

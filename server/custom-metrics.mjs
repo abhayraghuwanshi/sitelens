@@ -81,16 +81,36 @@ export function bindWindow(sql, { from, to }, marker = () => '?') {
 
 // One read-only statement. Comments and string literals are blanked first so
 // a `;` or keyword inside them doesn't count.
-export function checkSelect(sql) {
+export function checkSelect(sql, { empty = 'Write a query that returns day and value columns.', only = 'Only SELECT queries can feed a metric.' } = {}) {
   const body = String(sql || '').trim().replace(/;\s*$/, '');
-  if (!body) throw new EngineError('Write a query that returns day and value columns.', { kind: 'validation' });
+  if (!body) throw new EngineError(empty, { kind: 'validation' });
   const bare = body.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""');
   if (bare.includes(';')) throw new EngineError('Use a single statement.', { kind: 'validation' });
-  if (!/^\s*(select|with)\b/i.test(bare)) throw new EngineError('Only SELECT queries can feed a metric.', { kind: 'validation' });
+  if (!/^\s*(select|with)\b/i.test(bare)) throw new EngineError(only, { kind: 'validation' });
   if (/\b(insert|update|delete|drop|alter|create|attach|detach|pragma|vacuum|reindex)\b|\breplace\s+into\b/i.test(bare)) {
     throw new EngineError('The query may only read: no INSERT, UPDATE, DELETE, PRAGMA or schema changes.', { kind: 'validation' });
   }
   return body;
+}
+
+// ---------- any query, as a table (the Databases page's query runner) ----------
+
+const SHOWN_ROWS = 200;
+const MAX_SQL = 8000;
+const CELL = 500;
+
+// Asks the database for the first rows only, so a big table is never read into memory.
+export const firstRows = (sql, n) => `SELECT * FROM (\n${sql}\n) AS kauzl_rows LIMIT ${n}`;
+
+// A value the browser can show: long text cut, bytes by their size, dates and JSON as text.
+export function showCell(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number' || typeof v === 'boolean') return v;
+  if (typeof v === 'bigint') return String(v);
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString().replace(/T00:00:00\.000Z$/, '').replace(/\.000Z$/, 'Z');
+  if (ArrayBuffer.isView(v)) return `${v.byteLength} bytes`;
+  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return s.length > CELL ? `${s.slice(0, CELL)}…` : s;
 }
 
 // ---------- rows → series ----------
@@ -194,7 +214,7 @@ export function normalizeMetric(input = {}, siteIds = [], dataSourceIds = []) {
     unit: text(input.unit, 24),
     summary: SUMMARIES.includes(input.summary) ? input.summary : 'sum',
     source,
-    sql: checkSelect(text(input.sql, 8000)),
+    sql: checkSelect(text(input.sql, MAX_SQL)),
   };
 }
 
@@ -344,6 +364,25 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     return { tables: await cache.wrap(`tables:${id}`, TTL, false, () => listTables(ds, runOpts)) };
   }
 
+  // Any read-only query, as a table of its first rows. Nothing is saved.
+  async function runQuery(id, input) {
+    const ds = (await dataSources()).find((d) => d.id === id);
+    if (!ds) throw new EngineError('That database is gone.', { status: 404, kind: 'notfound' });
+    const sql = checkSelect(input, { empty: 'Write a query first.', only: 'Kauzl only reads, so a query starts with SELECT or WITH.' });
+    if (sql.length > MAX_SQL) throw new EngineError('That query is too long.', { kind: 'validation' });
+    const range = metricRange('28d', now());
+    const bound = bindWindow(firstRows(sql, SHOWN_ROWS + 1), { from: range.start, to: range.end }, KINDS[ds.kind].marker);
+    const at = performance.now();
+    const rows = await runOn(ds, bound.sql, bound.params, runOpts);
+    const columns = Object.keys(rows[0] || {});
+    return {
+      columns,
+      rows: rows.slice(0, SHOWN_ROWS).map((r) => columns.map((c) => showCell(r[c]))),
+      more: rows.length > SHOWN_ROWS,
+      ms: Math.round(performance.now() - at),
+    };
+  }
+
   // ----- metrics -----
 
   // Checks a definition without saving it (a Trends job keeps its own query).
@@ -420,7 +459,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     };
   }
 
-  return { status, list, define, save, remove, preview, forSite, run, dataSources, saveDataSource, removeDataSource, testDataSource, tables };
+  return { status, list, define, save, remove, preview, forSite, run, dataSources, saveDataSource, removeDataSource, testDataSource, tables, runQuery };
 }
 
 export function customMetricRoutes({ metrics, siteOr404 }) {
@@ -431,6 +470,7 @@ export function customMetricRoutes({ metrics, siteOr404 }) {
     ['POST', /^\/api\/data-sources$/, async ({ body }) => metrics.saveDataSource(body)],
     ['POST', /^\/api\/data-sources\/test$/, async ({ body }) => metrics.testDataSource(body)],
     ['GET', /^\/api\/data-sources\/([a-z0-9]{8})\/tables$/, async ({ match }) => metrics.tables(match[1])],
+    ['POST', /^\/api\/data-sources\/([a-z0-9]{8})\/query$/, async ({ match, body }) => metrics.runQuery(match[1], body.sql)],
     ['DELETE', /^\/api\/data-sources\/([a-z0-9]{8})$/, async ({ match }) => metrics.removeDataSource(match[1])],
     ['DELETE', /^\/api\/metrics\/([a-z0-9]{8})$/, async ({ match }) => metrics.remove(match[1])],
     ['GET', /^\/api\/sites\/([\w-]+)\/metrics$/, async ({ match, query }) =>

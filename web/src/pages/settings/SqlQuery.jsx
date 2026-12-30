@@ -4,9 +4,9 @@ import { useAsync } from '../../hooks.js';
 
 // Counting a table's rows per day, in the database's own SQL.
 const DAY_OF = { postgres: (c) => `${c}::date`, mysql: (c) => `DATE(${c})`, sqlite: (c) => `date(${c})` };
-const dialect = (kinds, ds) => (ds?.kind === 'mysql' ? 'mysql' : kinds[ds?.kind]?.placeholders === 'postgres' ? 'postgres' : 'sqlite');
-const quote = (name, kind) => name.split('.').map((part) => (/^[a-z_][a-z0-9_]*$/.test(part) ? part : kind === 'mysql' ? `\`${part}\`` : `"${part}"`)).join('.');
-function countSql(kind, table, column) {
+export const dialect = (kinds, ds) => (ds?.kind === 'mysql' ? 'mysql' : kinds[ds?.kind]?.placeholders === 'postgres' ? 'postgres' : 'sqlite');
+export const quote = (name, kind) => name.split('.').map((part) => (/^[a-z_][a-z0-9_]*$/.test(part) ? part : kind === 'mysql' ? `\`${part}\`` : `"${part}"`)).join('.');
+export function countSql(kind, table, column) {
   const c = quote(column, kind);
   return `SELECT ${DAY_OF[kind](c)} AS day,\n       count(*) AS value\nFROM ${quote(table, kind)}\nWHERE ${c} >= {{start}} AND ${c} < {{end}}\nGROUP BY 1`;
 }
@@ -16,7 +16,7 @@ export const exampleFor = (kinds, ds) => countSql(dialect(kinds, ds), ds?.kind =
 
 // Columns that hold a day: by type, or by name where dates are kept as text (SQLite).
 const isDate = (c) => /date|time/.test(c.type) || (/text|char/.test(c.type) && /(_at|date|day|time)$/i.test(c.name));
-const datesOf = (table) => table.columns.filter(isDate).sort((a, b) => /^created/i.test(b.name) - /^created/i.test(a.name));
+export const datesOf = (table) => table.columns.filter(isDate).sort((a, b) => /^created/i.test(b.name) - /^created/i.test(a.name));
 
 // A query beside its database's tables. Picking a table writes the query for you;
 // writing your own always works. `ds` is the database, or null for an older setup.
@@ -62,26 +62,34 @@ export function SqlQuery({ ds, kinds, sql, onSql, rows = 8, inline = false }) {
             {' '}<code>{'{{start}}'}</code> and <code>{'{{end}}'}</code> are the dates to read (end not included). If your dates are numbers, use <code>{'{{start_ms}}'}</code> or <code>{'{{start_s}}'}</code>.
           </small>
         </label>
-        <aside class="ds-tables" aria-label="Tables">
-          <h3 class="nx-label-sm">Tables</h3>
-          {!ds ? <p class="small muted m-0">{inline ? 'Not listed for older setups.' : 'Pick a database.'}</p>
-            : tables.error ? <p class="small text-bad m-0">{tables.error.message}</p>
-              : !tables.data ? <p class="small muted m-0">Loading…</p>
-                : !all.length ? <p class="small muted m-0">No tables found.</p>
-                  : (
-                    <ul class="ds-table-list">
-                      {all.map((t) => (
-                        <li key={t.name}>
-                          <details>
-                            <summary class="mono">{t.name}</summary>
-                            <ul>{t.columns.map((c) => <li key={c.name} class="mono small"><span>{c.name}</span> <span class="muted">{c.type}</span></li>)}</ul>
-                          </details>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-        </aside>
+        <Tables tables={tables} none={!ds && (inline ? 'Not listed for older setups.' : 'Pick a database.')} />
       </div>
     </div>
+  );
+}
+
+// A database's tables, each opening to its columns. `tables` is the loading list; `none` says why there's no list.
+export function Tables({ tables, none = '' }) {
+  const all = tables.data?.tables || [];
+  return (
+    <aside class="ds-tables" aria-label="Tables">
+      <h3 class="nx-label-sm">Tables</h3>
+      {none ? <p class="small muted m-0">{none}</p>
+        : tables.error ? <p class="small text-bad m-0">{tables.error.message}</p>
+          : !tables.data ? <p class="small muted m-0">Loading…</p>
+            : !all.length ? <p class="small muted m-0">No tables found.</p>
+              : (
+                <ul class="ds-table-list">
+                  {all.map((t) => (
+                    <li key={t.name}>
+                      <details>
+                        <summary class="mono">{t.name}</summary>
+                        <ul>{t.columns.map((c) => <li key={c.name} class="mono small"><span>{c.name}</span> <span class="muted">{c.type}</span></li>)}</ul>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+              )}
+    </aside>
   );
 }

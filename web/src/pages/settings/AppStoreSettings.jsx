@@ -3,7 +3,7 @@ import { formatRelative } from '@shared/format.js';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { dayLabel } from '../GitHub.jsx';
-import { CHANGED, Section, Gets, Facts } from './ConnectionKit.jsx';
+import { Access, CHANGED, Facts, Section } from './ConnectionKit.jsx';
 
 const AGAIN = 4000; // how often to ask while reports are being read
 
@@ -62,17 +62,7 @@ export function AppStoreSettings() {
 
   return (
     <>
-      <Section title="What you get">
-        <Gets items={[
-          'New downloads per day, with the past year filled in',
-          'Downloads by country, updates and sales',
-          'Downloads as a goal on Trends and Home',
-        ]} />
-      </Section>
-
-      {connected && <Found apps={s.found || []} looking={s.syncing} have={s.apps} onAdded={status.reload} />}
-
-      <Section title="Your key" sub="Apple has no sign-in for this, so it takes three things. Ratings and versions need no key.">
+      <Access keyed={connected} keySub="Apple has no sign-in for this, so it takes three things. Ratings and versions need no key." error={!msg && s.error}>
         <form class="cx-key-form" onSubmit={(e) => { e.preventDefault(); act(() => api.post('/app-store/connect', { issuerId: value('issuerId'), keyId: value('keyId'), vendor: value('vendor'), key }), 'Connected. Kauzl is reading Apple’s reports now.'); }}>
           <div class="stack" style={{ gap: '5px' }}>
             <span class="small">Private key</span>
@@ -104,8 +94,9 @@ export function AppStoreSettings() {
           </div>
         </form>
         {msg && <p class={`small m-0 ${msg.ok ? 'text-good' : 'text-bad'}`} role="status">{msg.text}</p>}
-        {!msg && s.error && <p class="small text-bad m-0">{s.error}</p>}
-      </Section>
+      </Access>
+
+      {connected && <Found apps={s.found || []} looking={s.syncing} have={s.apps} onAdded={status.reload} />}
 
       {connected && (
         <Section title="What’s been read">

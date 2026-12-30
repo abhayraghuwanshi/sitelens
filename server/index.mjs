@@ -650,6 +650,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       netlify: connect.available('netlify'),
       cloudflare: connect.available('cloudflare'),
       openrouter: connect.available('openrouter'),
+      supabase: connect.available('supabase'),
       // Where to add or remove repos once GitHub is connected.
       githubRepos: githubReposUrl(),
     })],

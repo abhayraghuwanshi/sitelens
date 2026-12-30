@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DOCS } from '../docs/docs.jsx';
+import { DOCS } from '@shared/docs.js';
 import { Icon } from '../components/icons.jsx';
 import { SECTIONS, hrefFor, viewsFor, hasWarehouse } from './nav.js';
 
@@ -25,6 +25,7 @@ export function Jump({ sites, scope, onClose, viewer }) {
     ...DOCS.map((d) => ({ t: d.title, m: 'Guide', href: `#/docs?d=${d.key}`, i: 'layers' })),
     ...(viewer ? [] : [
       { t: 'Account', m: 'Sites, sign-ins, keys', href: '#/account', i: 'settings' },
+      { t: 'Run a query', m: 'Databases', href: '#/databases?query=any', i: 'database' },
       { t: 'Connect Claude (MCP)', m: 'Account', href: '#/account?tab=mcp', i: 'terminal' },
       { t: 'Add a site', m: 'Account', href: '#/account?tab=sites&edit=new', i: 'plus' },
     ]),

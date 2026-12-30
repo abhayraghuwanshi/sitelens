@@ -7,6 +7,7 @@ import { Icon } from '../components/icons.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { LineChart } from '../charts/LineChart.jsx';
 import { SqlQuery, exampleFor } from '../pages/settings/SqlQuery.jsx';
+import { sentQuery } from './RunQuery.jsx';
 import { Page } from './Page.jsx';
 
 export const GITHUB_METRICS = { views: 'Repository views', pulls: 'Open pull requests', issues: 'Open issues', releases: 'Releases' };
@@ -40,7 +41,7 @@ export function NewJob({ site, params }) {
           : type && !data.data ? <Loading height={240} />
             : type && (
               <Card>
-                <JobForm key={type} type={type} site={site} url={url} lists={data.data} db={params.get('db')}
+                <JobForm key={type} type={type} site={site} url={url} lists={data.data} db={params.get('db')} query={params.has('sent') ? sentQuery(params.get('db')) : ''}
                   onCancel={() => { location.hash = back; }} onSaved={(job) => { location.hash = `${back}?job=${encodeURIComponent(`job:${job.id}`)}`; }} />
               </Card>
             )}
@@ -56,12 +57,12 @@ function hostOf(url) {
 }
 
 // A new job, or a saved one's settings (`job`). `lists` has the repos and saved queries to pick from.
-export function JobForm({ type, site, url, lists, job = null, db = '', onSaved, onCancel, onChange }) {
+export function JobForm({ type, site, url, lists, job = null, db = '', query = '', onSaved, onCancel, onChange }) {
   const [form, setForm] = useState(() => ({
     type, label: job?.label || '', schedule: job?.schedule || 'daily',
     githubMetric: job ? job.githubMetric || 'releases' : 'views', repo: job?.repo || lists.repos[0] || '',
     url: job?.url || '', path: job?.path || '', token: '', clearToken: false,
-    metricId: job?.metricId || '', dataSource: job?.dataSource || db || '', sql: job?.sql || '', summary: job?.summary || 'sum',
+    metricId: job?.metricId || '', dataSource: job?.dataSource || db || '', sql: job?.sql || query, summary: job?.summary || 'sum',
   }));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState(null);

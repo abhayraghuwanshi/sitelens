@@ -67,7 +67,7 @@ const CONNECTIONS = [
   ],
 ];
 
-function mark(key) {
+export function mark(key) {
   const logo = HOME_LOGOS[key] || `<svg viewBox="0 0 24 24">${BRAND_MARKS[key]}</svg>`;
   return `<span class="lg" aria-hidden="true">${logo}</span>`;
 }
@@ -89,7 +89,8 @@ const fontFaces = readFileSync(new URL(fontSheet), 'utf8').match(/@font-face \{[
   return path;
 });
 
-const CSS = `
+// What every public page starts from: the font, colours, owl, buttons and header (docs-pages.mjs too).
+export const SITE_CSS = `
 ${fontFaces}
 /* Keep the masthead and the sample feed on the app's warm neutrals. */
 :root { color-scheme: light; --ink: #121211; --ink-2: #1a1a19; --ink-line: #2d2d2a; --ink-text: #c3c2b7; --paper: #f0efec;
@@ -129,8 +130,10 @@ svg.owl .eyes { transform-box: fill-box; transform-origin: center; animation: bl
 .word { font: 700 26px/1 var(--font); letter-spacing: -0.045em; }
 nav.links { display: flex; gap: 22px; margin-left: auto; font-size: 15px; }
 nav.links a { color: var(--ink-text); text-decoration: none; }
-nav.links a:hover { color: #fff; }
+nav.links a:hover, nav.links a[aria-current] { color: #fff; }
+`;
 
+const CSS = `${SITE_CSS}
 .hero, .showcase { background: var(--ink); color: var(--paper); }
 .hero { padding-block: clamp(38px, 4vw, 60px) 36px; text-align: center; }
 .hero h1 { margin: 0; font-size: clamp(46px, 6.8vw, 86px); font-weight: 700; line-height: 1.05; letter-spacing: -.032em; text-wrap: balance; }
@@ -283,7 +286,7 @@ export function homePage({ signedIn = false, tools = false, ga = '', v = '' } = 
 <body data-page="home:">
 <header class="top"><div class="wrap">
   <a class="brand" href="/home" aria-label="Kauzl home">${owl(30, { variant: 'paper' })}<span class="word">kauzl</span></a>
-  <nav class="links" aria-label="Sections"><a href="#inside">Feed demo</a><a href="#how">How it works</a><a href="#connects">Connections</a>${toolsLink('<a class="keep" href="/tools/">Free tools</a><a href="/guides/">Blog</a>')}</nav>
+  <nav class="links" aria-label="Sections"><a href="#inside">Feed demo</a><a href="#how">How it works</a><a href="#connects">Connections</a><a class="keep" href="/docs">Docs</a>${toolsLink('<a class="keep" href="/tools/">Free tools</a><a href="/guides/">Blog</a>')}</nav>
   <a class="btn ghost small" href="${enter}">Open Kauzl</a>
 </div></header>
 
@@ -372,7 +375,7 @@ export function homePage({ signedIn = false, tools = false, ga = '', v = '' } = 
 
 <footer><div class="wrap">
   <div class="foot-brand">${owl(40)}<div><p class="word">kauzl</p><p>A news feed for your product.</p><p class="foot-why"><b>Why an owl</b> · <em>Kauz</em> is German for a small owl, and Kauzl sounds like “causal”. Its left eye is before you shipped, the right one after.</p></div></div>
-  <nav class="foot-col" aria-label="Kauzl"><h2>Kauzl</h2><ul><li><a href="#inside">Try the demo</a></li><li><a href="#features">Traffic and sign-ups</a></li><li><a href="#how">How it works</a></li><li><a href="#faq">FAQ</a></li><li><a href="${enter}">Open Kauzl</a></li><li><a href="/privacy">Privacy policy</a></li><li><a href="/terms">Terms of service</a></li></ul></nav>
+  <nav class="foot-col" aria-label="Kauzl"><h2>Kauzl</h2><ul><li><a href="#inside">Try the demo</a></li><li><a href="#features">Traffic and sign-ups</a></li><li><a href="#how">How it works</a></li><li><a href="#faq">FAQ</a></li><li><a href="/docs">Docs</a></li><li><a href="${enter}">Open Kauzl</a></li><li><a href="/privacy">Privacy policy</a></li><li><a href="/terms">Terms of service</a></li></ul></nav>
 ${tools ? `  <nav class="foot-col" aria-label="Free tools"><h2>Free tools</h2><ul>${FREE_TOOLS.map(([slug, name]) => `<li><a href="/tools/${slug}/">${name}</a></li>`).join('')}<li><a href="/tools/">All tools →</a></li></ul></nav>
   <nav class="foot-col" aria-label="Blog"><h2>Blog</h2><ul>${MODULES.flatMap(m => m.lessons).slice(0, 4).map(post => `<li><a href="/guides/${post.slug}/">${post.name}</a></li>`).join('')}<li><a href="/guides/">All articles →</a></li></ul></nav>
 ` : ''}</div></footer>

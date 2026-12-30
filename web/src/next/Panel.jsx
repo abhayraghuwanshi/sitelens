@@ -6,7 +6,8 @@ import { GitHubItem, ghOf } from './GitHubItem.jsx';
 import { LinkItem, linkOf } from './LinkItem.jsx';
 import { AskPost, postDay, postName } from './AskPost.jsx';
 import { DayBody } from './DayBody.jsx';
-import { DocBody, docOf } from '../docs/docs.jsx';
+import { docOf } from '@shared/docs.js';
+import { DocBody } from '../docs/docs.jsx';
 
 // One side panel for the whole app (docs/redesign/prototype.html → places and one panel).
 // Only the sidebar changes the place; a post, a day or a page clicked anywhere opens

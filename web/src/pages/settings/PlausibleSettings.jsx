@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { CHANGED, Section, Gets, Facts, SecretField, SignInRow } from './ConnectionKit.jsx';
+import { Access, CHANGED, SecretField, SiteMatches } from './ConnectionKit.jsx';
+import { useSignIns } from '../../docs/docs.jsx';
 
 const DEFAULT_BASE = 'https://plausible.io';
 
@@ -10,7 +11,7 @@ const DEFAULT_BASE = 'https://plausible.io';
 export function PlausibleSettings() {
   const status = useAsync(() => api.get('/plausible/status'), []);
   const list = useAsync(() => api.get('/plausible/sites').catch(() => null), []);
-  const connect = useAsync(() => api.get('/connect').catch(() => ({})), []);
+  const can = useSignIns();
   const s = status.data || {};
   const signedIn = s.keySource === 'oauth';
   const connected = Boolean(s.keySource);
@@ -56,56 +57,19 @@ export function PlausibleSettings() {
 
   return (
     <>
-      <Section title="What you get">
-        <Gets items={[
-          'Daily visitors, pageviews, visits and bounce rate for each site',
-          'Top pages, the sources that sent people, and goal conversions',
-          'Traffic alerts when a site has no GA4 property',
-        ]} />
-      </Section>
-
-      {(connect.data?.plausible || signedIn) && (
-        <Section title="Account">
-          <SignInRow to="plausible" name="Plausible" on={signedIn} onDisconnect={disconnect}
-            title={signedIn ? 'Connected to Plausible' : 'Sign in with Plausible'} sub={signedIn ? 'Connect again to pick another team.' : 'The quickest way: no key to copy. Kauzl can only read your sites and their numbers.'} />
-          {failed && <p class="small text-bad m-0">{failed}</p>}
-        </Section>
-      )}
-
-      <Section title={signedIn ? 'Or use a key instead' : 'API key'} sub={signedIn ? '' : 'For a self-hosted Plausible, or if you’d rather not sign in.'}>
+      <Access keyed={connected && !signedIn} keySub="For your own Plausible server, or if you’d rather not sign in." error={failed || s.lastError}
+        signIn={can && (can.plausible || signedIn ? {
+          to: 'plausible', name: 'Plausible', on: signedIn, onDisconnect: disconnect,
+          title: signedIn ? 'You’re signed in' : 'Sign in with Plausible',
+          sub: signedIn ? 'Connect again to pick another team.' : 'No key to copy, on any plan. Plausible asks which team Kauzl may read.',
+        } : null)}>
         <SecretField label="Plausible Stats API key" placeholder="Paste the key" source={signedIn ? '' : s.keySource || ''} envName="PLAUSIBLE_API_KEY"
           extra={baseField} onSave={saveKey} onRemove={remove} />
-        {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
-      </Section>
-
-      {connected && (
-        <Section title="Server">
-          <Facts items={[
-            { label: 'Plausible URL', value: <span class="mono">{s.baseUrl}</span> },
-            { label: 'API key', value: s.keySource === 'env' ? 'From .env' : signedIn ? 'Signed in, none needed' : 'Saved in Kauzl' },
-          ]} />
-        </Section>
-      )}
+      </Access>
 
       {connected && list.data && (
-        <Section title="Your sites in Plausible" sub="Matched by domain, ignoring www. Pick the Plausible site by hand if it guessed wrong.">
-          {list.data.matches?.length ? (
-            <div class="cx-list">
-              {list.data.matches.map((m) => (
-                <div key={m.id} class="cx-list-row">
-                  <span class="cx-list-name">
-                    <b>{m.label}</b>
-                    <span class="small muted">{m.host || 'no address'}{m.manual ? ' · picked by hand' : m.siteId ? ' · matched by domain' : ''}</span>
-                  </span>
-                  <select value={m.siteId} aria-label={`Plausible site for ${m.label}`} onChange={(e) => match(m.id, e.currentTarget.value)}>
-                    <option value="">Not in Plausible</option>
-                    {list.data.sites.map((x) => <option key={x.domain} value={x.domain}>{x.domain}</option>)}
-                  </select>
-                </div>
-              ))}
-            </div>
-          ) : <p class="muted m-0">Add a site in Settings → Sites & products first.</p>}
-        </Section>
+        <SiteMatches service="Plausible" rows={list.data.matches.map((m) => ({ ...m, value: m.siteId }))}
+          options={list.data.sites.map((x) => ({ value: x.domain, label: x.domain }))} onPick={match} />
       )}
     </>
   );

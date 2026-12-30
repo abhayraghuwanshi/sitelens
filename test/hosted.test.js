@@ -142,6 +142,23 @@ test('the privacy policy and terms are public, linked from the home page, and th
   assert.match(home, /href="\/terms"/);
 });
 
+test('the guides are public, at one address each, and linked from the home page', async () => {
+  const list = await call('/docs');
+  assert.equal(list.status, 200);
+  assert.match(list.body, /href="\/docs\/github"/);
+  const guide = await call('/docs/github');
+  assert.equal(guide.status, 200);
+  assert.match(guide.body, /<link rel="canonical" href="https:\/\/kauzl\.com\/docs\/github">/);
+  assert.match(guide.body, /href="\/start#\/account\?tab=integrations&i=github"/);
+  assert.equal((await call('/docs/google')).headers.location, '/docs/google-analytics'); // a guide's key
+  assert.equal((await call('/docs/')).headers.location, '/docs');
+  const gone = await call('/docs/nope');
+  assert.equal(gone.status, 404);
+  assert.match(gone.body, /noindex/);
+  assert.equal((await call('/docs/%2e%2e/admin')).headers.location, '/login');
+  assert.match((await call('/home')).body, /href="\/docs"/);
+});
+
 test('without a session: / is the home page, other pages go to sign-in, the API says 401', async () => {
   const home = await call('/');
   assert.equal(home.status, 200);

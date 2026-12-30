@@ -7,7 +7,7 @@ import { BrandIcon } from '../components/BrandIcon.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { ProductForm, ProductStages, productFormState, useFocusStage, hostsOf, projectNames, HOST_BRAND } from './settings/Products.jsx';
-import { BingSettings, KeyForm } from './settings/BingSettings.jsx';
+import { BingSettings } from './settings/BingSettings.jsx';
 import { useOtherSources, OtherSourceFields, saveSourcePicks } from './settings/SiteSources.jsx';
 import { GitHubRepos } from './settings/GitHubRepos.jsx';
 import { AnthropicSettings } from './settings/AnthropicSettings.jsx';
@@ -23,9 +23,11 @@ import { NetlifySettings } from './settings/NetlifySettings.jsx';
 import { FirebaseSettings } from './settings/FirebaseSettings.jsx';
 import { MentionsSettings } from './settings/MentionsSettings.jsx';
 import { Activity } from '../next/Activity.jsx';
+import { docOf } from '@shared/docs.js';
 import { WithGuide } from '../docs/DocsPage.jsx';
+import { WhatYouGet, WhatItSees, useSignIns } from '../docs/docs.jsx';
 import { IntegrationGrid, connectionHero } from './settings/Integrations.jsx';
-import { ConnectionHero, CHANGED as CONNECTION_CHANGED } from './settings/ConnectionKit.jsx';
+import { Access, AccessMore, ConnectionHero, Section, SecretField, CHANGED as CONNECTION_CHANGED } from './settings/ConnectionKit.jsx';
 import { McpSettings } from './settings/McpSettings.jsx';
 import { CustomMetricsSettings } from './settings/CustomMetrics.jsx';
 import { isApp } from '../../../shared/stores.js';
@@ -129,11 +131,18 @@ function ConnectionDetail({ panel, children }) {
     window.addEventListener(CONNECTION_CHANGED, data.reload);
     return () => window.removeEventListener(CONNECTION_CHANGED, data.reload);
   }, [data.reload]);
-  const hero = panel === 'metrics' || panel === 'netlify' ? null : connectionHero(panel, data.data);
+  const hero = panel === 'metrics' ? null : connectionHero(panel, data.data);
+  const doc = panel === 'metrics' ? null : docOf(panel);
+  const on = Boolean(hero?.status?.on);
   return (
-    <WithGuide guide={panel} back={<a class="back-link" href="#/account?tab=integrations">← All connections</a>}>
+    <WithGuide guide={panel} connected={on} back={<a class="back-link" href="#/account?tab=integrations">← All connections</a>}>
       {hero && <ConnectionHero {...hero} />}
-      <div class="cx-body">{children}</div>
+      <div class="cx-body">
+        {children}
+        {/* Once it's connected, the feed itself shows what you get. */}
+        {doc?.gets && data.data && !on && <Section title="What you get"><WhatYouGet doc={doc} /></Section>}
+        {doc?.sees && <Section title="What Kauzl can see"><WhatItSees doc={doc} /></Section>}
+      </div>
     </WithGuide>
   );
 }
@@ -465,12 +474,12 @@ function SiteSources({ site, product, setup, databases }) {
 
 function GitHubSettings({ state, sources, onChange }) {
   const gh = sources.github;
-  const connect = useAsync(() => api.get('/connect').catch(() => ({})), []);
-  const canConnect = Boolean(connect.data?.github);
-  const [token, setToken] = useState('');
+  const can = useSignIns();
+  const signedIn = gh.tokenSource === 'oauth';
   const [importPath, setImportPath] = useState('');
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState('');
+  const changed = () => { onChange(); window.dispatchEvent(new Event(CONNECTION_CHANGED)); };
 
   async function act(kind, fn, done) {
     setBusy(kind);
@@ -478,7 +487,7 @@ function GitHubSettings({ state, sources, onChange }) {
     try {
       const result = await fn();
       setMsg({ ok: true, text: done(result) });
-      onChange();
+      changed();
     } catch (err) {
       setMsg({ ok: false, text: err.message });
     } finally {
@@ -486,50 +495,37 @@ function GitHubSettings({ state, sources, onChange }) {
     }
   }
 
+  async function saveToken(token) {
+    const r = await api.post('/github/token', { token });
+    changed();
+    return token ? `Saved. Signed in as @${r.login}, and the first sync has started.` : 'Removed the saved token.';
+  }
+
   return (
-    <Card title="GitHub" sub={canConnect ? 'Traffic, stars and release downloads for the repos you choose' : 'Traffic, stars and release downloads for every repo the token can push to'}>
-      <div class="stack">
-        <div class="row small">
-          <span class={`dot${gh.tokenSource ? ' on' : ''}`} />
-          {gh.tokenSource
-            ? <>{gh.tokenSource === 'oauth' ? 'Connected to GitHub' : <>Token from {gh.tokenSource === 'env' ? <code>GITHUB_TOKEN</code> : 'Settings'}</>}{gh.login && <> · <b>@{gh.login}</b></>}
-                {gh.data.ok && <> · {gh.data.repos} repos stored</>}
-                {gh.lastError && <span class="text-bad"> · {gh.lastError}</span>}</>
-            : 'No token yet'}
-        </div>
-        {canConnect && (
-          <div class="row">
-            <a class="btn primary" href="/auth/github">{gh.tokenSource === 'oauth' ? 'Connect again' : 'Connect GitHub'}</a>
-            {gh.tokenSource === 'oauth' && <a class="btn" href={connect.data.githubRepos} target="_blank" rel="noreferrer">Choose repos</a>}
-            {gh.tokenSource === 'oauth' && <button class="btn" type="button" disabled={Boolean(busy)}
-              onClick={() => act('sync', () => api.post('/github/sync'), (r) => `Synced ${r.repos} repos${r.failures ? `, ${r.failures} failed` : ''}.`)}>
-              {busy === 'sync' ? 'Syncing…' : 'Sync now'}</button>}
-            {gh.tokenSource === 'oauth' && <button class="btn ghost danger" type="button" disabled={Boolean(busy)}
-              onClick={() => act('disconnect', () => api.post('/github/token', { token: '' }), () => 'Disconnected.')}>Disconnect</button>}
-          </div>
-        )}
-        <KeyForm open={!canConnect}>
-        <form class="row" onSubmit={(e) => {
-          e.preventDefault();
-          act('token', () => api.post('/github/token', { token }), (r) => `Saved — signed in as @${r.login}. First sync started.`);
-          setToken('');
-        }}>
-          <input type="password" autocomplete="off" style={{ flex: '1', minWidth: '260px' }} placeholder="github_pat_… or ghp_…" value={token}
-            onInput={(e) => setToken(e.currentTarget.value)} aria-label="GitHub token" />
-          <button class="btn primary" type="submit" disabled={!token.trim() || Boolean(busy)}>{busy === 'token' ? 'Checking…' : 'Save token'}</button>
-          {gh.tokenSource && <button class="btn" type="button" disabled={Boolean(busy)}
+    <>
+      <Access keyed={Boolean(gh.tokenSource) && !signedIn} keyName="an access token" error={gh.lastError}
+        keySub="A fine-grained token with Administration, Metadata, Issues and Pull requests, all Read."
+        signIn={can && (can.github || signedIn ? {
+          to: 'github', name: 'GitHub', on: signedIn, onDisconnect: () => act('disconnect', () => api.post('/github/token', { token: '' }), () => 'Disconnected.'),
+          title: signedIn ? `You’re signed in${gh.login ? ` as @${gh.login}` : ''}` : 'Sign in with GitHub',
+          sub: signedIn ? 'You choose the repos on GitHub, and can change them any time.' : 'No token to copy. GitHub asks which repos Kauzl may see.',
+        } : null)}>
+        <SecretField label="GitHub token" placeholder="github_pat_… or ghp_…" source={signedIn ? '' : gh.tokenSource || ''} envName="GITHUB_TOKEN"
+          onSave={saveToken} onRemove={() => saveToken('')} />
+      </Access>
+
+      {gh.tokenSource && (
+        <div class="row">
+          <button class="btn" type="button" disabled={Boolean(busy)}
             onClick={() => act('sync', () => api.post('/github/sync'), (r) => `Synced ${r.repos} repos${r.failures ? `, ${r.failures} failed` : ''}.`)}>
-            {busy === 'sync' ? 'Syncing…' : 'Sync now'}</button>}
-        </form>
-        </KeyForm>
-        <p class="note">
-          {canConnect
-            ? <>Connect asks GitHub which repos Kauzl may see; change them any time with Choose repos. Kauzl reads traffic and stars, and only writes when you open a pull request from the article editor.</>
-            : <>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">fine-grained token</a> with
-          repository access to your repos and <b>Administration: read</b> (traffic needs it) plus <b>Metadata</b>, <b>Issues</b> and <b>Pull requests: read</b> — or a classic token with <code>repo</code>.
-          It's stored in <code>.data/studio.json</code> (owner-only), or set <code>GITHUB_TOKEN</code> in <code>.env</code>. Kauzl syncs hourly into <code>.data/github.db</code>.</>}
-        </p>
-        {!state.hosted && <details class="advanced">
+            {busy === 'sync' ? 'Syncing…' : 'Sync now'}</button>
+          {signedIn && can?.githubRepos && <a class="btn ghost" href={can.githubRepos} target="_blank" rel="noreferrer">Choose repos on GitHub ↗</a>}
+          {gh.data.ok && <span class="muted small">{gh.data.repos} {gh.data.repos === 1 ? 'repo' : 'repos'} stored, synced hourly</span>}
+        </div>
+      )}
+      {msg && <p class={`small m-0 ${msg.ok ? 'text-good' : 'text-bad'}`} role="status">{msg.text}</p>}
+
+      {!state.hosted && <details class="advanced">
         <summary>Advanced: import older history</summary>
         <form class="stack" onSubmit={(e) => {
           e.preventDefault();
@@ -540,14 +536,12 @@ function GitHubSettings({ state, sources, onChange }) {
             GitHub only serves the last 14 days of traffic. If you ran ghstats before, copy its history in once — Kauzl keeps no link to that file afterwards.
           </p>
           <div class="row">
-            <input style={{ flex: '1', minWidth: '260px' }} placeholder="/path/to/ghstats/data/ghstats.db" value={importPath} onInput={(e) => setImportPath(e.currentTarget.value)} aria-label="ghstats database to import" />
+            <input placeholder="/path/to/ghstats/data/ghstats.db" value={importPath} onInput={(e) => setImportPath(e.currentTarget.value)} aria-label="ghstats database to import" />
             <button class="btn" type="submit" disabled={!importPath.trim() || Boolean(busy)}>{busy === 'import' ? 'Importing…' : 'Import once'}</button>
           </div>
         </form>
-        </details>}
-        {msg && <p class={`small m-0 ${msg.ok ? 'text-good' : 'text-bad'}`}>{msg.text}</p>}
-      </div>
-    </Card>
+      </details>}
+    </>
   );
 }
 
@@ -607,10 +601,13 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
   const extra = (on, key, label) => (on ? <span class="chip">✓ {label}</span>
     : auth.mode === 'oauth' ? <a class="chip" href={googleHref(key)} title={`Ask Google for ${label} too`}>+ Allow {label}</a>
     : <span class="chip">✗ {label}</span>);
+  const signOut = async () => { await api.post('/auth/signout'); onChange(); window.dispatchEvent(new Event(CONNECTION_CHANGED)); };
   const tokenForm = (
-    <form class="stack" onSubmit={paste}>
-      <input type="password" placeholder="ya29.…" value={token} onInput={(e) => setToken(e.currentTarget.value)} aria-label="Access token" autocomplete="off" />
-      <p class="note">
+    <form class="cx-key-form" onSubmit={paste}>
+      <label class="field m-0">Access token
+        <input type="password" placeholder="ya29.…" value={token} onInput={(e) => setToken(e.currentTarget.value)} autocomplete="off" />
+      </label>
+      <p class="note m-0">
         From the <a href="https://developers.google.com/oauthplayground/" target="_blank" rel="noreferrer">OAuth Playground</a> with scopes
         <code> analytics.readonly webmasters.readonly bigquery logging.read</code>. Lasts about an hour — same as the extension.
       </p>
@@ -618,74 +615,86 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
       {error && <p class="small text-bad m-0">{error.message}</p>}
     </form>
   );
+  const keyForm = (
+    <form class="cx-key-form" onSubmit={useKey}>
+      <label class="field m-0">Service account key
+        <textarea rows="4" placeholder='{ "type": "service_account", … }' value={key} onInput={(e) => setKey(e.currentTarget.value)} autocomplete="off" spellcheck={false} />
+      </label>
+      <div class="row gap-6">
+        <button class="btn primary" type="submit" disabled={keyBusy || !key.trim()}>{keyBusy ? 'Checking…' : 'Use this key'}</button>
+        <label class="btn cx-file">Choose the key file<input type="file" accept="application/json,.json" onChange={readKeyFile} /></label>
+      </div>
+      {keyError && <p class="small text-bad m-0" role="alert">{keyError.message}</p>}
+    </form>
+  );
+  const keySub = 'A robot account that only sees what you share with it. Paste its key, or choose the file.';
+  const signedIn = auth.mode === 'oauth';
   return (
-    <Card title="Google account" sub={auth.connected ? (auth.mode === 'oauth' ? 'Signed in · refreshes automatically' : auth.mode === 'service' ? 'Connected with a service account key' : 'Pasted access token') : 'Not connected'}>
-      <div class="stack">
-        {auth.connected && (
-          <div class="row">
-            <span class={`dot${auth.expired ? '' : ' on'}`} />
+    <section class="cx-access" aria-label="Connection">
+      {auth.connected && (
+        <div class="cx-key-saved">
+          <div class="cx-key-text">
             <b>{auth.email || 'Connected'}</b>
-            <span class="chip">{has('analytics.readonly') ? '✓' : '✗'} Analytics</span>
-            <span class="chip">{has('webmasters.readonly') ? '✓' : '✗'} Search Console</span>
-            {extra(bq, 'bigquery', 'BigQuery')}
-            {extra(logs, 'logging', 'Cloud logs')}
-            {auth.expiresAt && <span class="muted small">{auth.expired ? 'expired' : `expires ${new Date(auth.expiresAt).toLocaleTimeString()}`}</span>}
-            <span class="grow" style={{ flex: 1 }} />
-            <button class="btn ghost danger" type="button" onClick={async () => { await api.post('/auth/signout'); onChange(); window.dispatchEvent(new Event(CONNECTION_CHANGED)); }}>{auth.mode === 'service' ? 'Remove key' : 'Sign out'}</button>
+            <span class="small muted">
+              {signedIn ? 'Signed in with Google' : auth.mode === 'service' ? 'A service account key' : 'A pasted access token'}
+              {auth.expiresAt && !signedIn && auth.mode !== 'service' ? (auth.expired ? ', expired' : `, until ${new Date(auth.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`) : ''}
+            </span>
+            <span class="row gap-6 cx-chips">
+              <span class="chip">{has('analytics.readonly') ? '✓' : '✗'} Analytics</span>
+              <span class="chip">{has('webmasters.readonly') ? '✓' : '✗'} Search Console</span>
+              {extra(bq, 'bigquery', 'BigQuery')}
+              {extra(logs, 'logging', 'Cloud logs')}
+            </span>
           </div>
-        )}
-        {auth.savedKey && <p class="note m-0">Your key for <code>{auth.savedKey}</code> is kept. Sign out and Kauzl uses it again.</p>}
-        {browser ? (
-          <div class="stack">
-            <b>Try the calendar with your Google data</b>
-            <p class="note m-0">In this browser, Google connects with a short-lived access token: paste one to see your own Analytics and Search Console on the calendar. It lasts about an hour; paste a new one when it runs out.</p>
-            {tokenForm}
+          <div class="row gap-6">
+            {signedIn && !browser && <a class="btn ghost" href={googleHref()}>Sign in again</a>}
+            <button class="btn ghost danger" type="button" onClick={signOut}>{auth.mode === 'service' ? 'Remove key' : 'Sign out'}</button>
           </div>
-        ) : <>
-        {auth.mode === 'service' && (
-          <p class="note m-0">
-            Add <code>{auth.email}</code> in GA4 (Admin → Property access management, Viewer) and in Search Console (Settings → Users and permissions, Restricted).
-            For BigQuery, grant Data Viewer on the export dataset and Job User on the billing project. For Firebase logs, grant Logs Viewer.
-          </p>
-        )}
-        <form class="stack" onSubmit={useKey}>
-          <b>Use a service account key, no sign-in</b>
-          <textarea rows="4" placeholder='{ "type": "service_account", … }' value={key} onInput={(e) => setKey(e.currentTarget.value)} aria-label="Service account key (JSON)" autocomplete="off" spellcheck={false} />
-          <input type="file" accept="application/json,.json" onChange={readKeyFile} aria-label="Or choose the key file" />
-          <button class="btn self-start" type="submit" disabled={keyBusy || !key.trim()}>{keyBusy ? 'Checking…' : 'Use this key'}</button>
-          {keyError && <p class="small text-bad m-0">{keyError.message}</p>}
-        </form>
-        <p class="note m-0">No key yet? <a href="#/docs?d=google">How to make one, step by step</a></p>
-        <div class="stack">
-          <div class="stack">
-            {hosted ? (
-              <details class="advanced">
-                <summary>Or sign in with Google instead</summary>
-                <div class="stack">
-                  <p class="note m-0">Asks to read your Analytics and Search Console. Google may warn you first, because it hasn’t reviewed Kauzl yet. You can allow BigQuery and Cloud logs afterwards, if you use them.</p>
-                  <a class="btn self-start" href={googleHref()}>{auth.mode === 'oauth' ? 'Sign in with Google again' : 'Sign in with Google'}</a>
-                </div>
-              </details>
-            ) : auth.oauthAvailable ? (
-              <>
-                <a class="btn primary self-start" href={googleHref()}>{auth.connected ? 'Sign in again' : 'Continue with Google'}</a>
-                <p class="note m-0">Asks for Analytics and Search Console. BigQuery and Cloud logs are asked for separately, once you allow them here.</p>
-              </>
-            ) : (
-              <p class="note">
-                Disabled. Create an OAuth client (type <b>Web application</b>, redirect URI <code>http://127.0.0.1:4318/auth/callback</code>) in Google Cloud,
+        </div>
+      )}
+      {auth.mode === 'service' && (
+        <p class="note m-0 cx-access-note">
+          Add <code>{auth.email}</code> in GA4 (Admin → Property access management, Viewer) and in Search Console (Settings → Users and permissions, Restricted).
+          For BigQuery, grant Data Viewer on the export dataset and Job User on the billing project. For Firebase logs, grant Logs Viewer.
+        </p>
+      )}
+      {auth.savedKey && <p class="note m-0 cx-access-note">Your key for <code>{auth.savedKey}</code> is kept. Sign out and Kauzl uses it again.</p>}
+
+      {browser ? (
+        <div class="cx-access-key">
+          <p class="small muted m-0">In this browser, Google connects with a short-lived access token. It lasts about an hour; paste a new one when it runs out.</p>
+          {tokenForm}
+        </div>
+      ) : (
+        <>
+          {!hosted && auth.oauthAvailable && !signedIn && (
+            <div class="cx-key-saved">
+              <div class="cx-key-text"><b>Sign in with Google</b><span class="small muted">Asks for Analytics and Search Console. You can allow BigQuery and Cloud logs afterwards.</span></div>
+              <a class="btn primary" href={googleHref()}>Continue with Google</a>
+            </div>
+          )}
+          {!auth.connected && (hosted || !auth.oauthAvailable) ? (
+            <div class="cx-access-key"><p class="small muted m-0">{keySub}</p>{keyForm}</div>
+          ) : (
+            <AccessMore label={auth.mode === 'service' ? 'Use another key' : 'Or use a service account key instead'} sub={keySub}>{keyForm}</AccessMore>
+          )}
+          {hosted && !signedIn && (
+            <AccessMore label="Or sign in with Google instead" sub="Asks to read your Analytics and Search Console. Google may warn you first, because it hasn’t reviewed Kauzl yet. You can allow BigQuery and Cloud logs afterwards, if you use them.">
+              <a class="btn self-start" href={googleHref()}>Sign in with Google</a>
+            </AccessMore>
+          )}
+          {!hosted && !auth.oauthAvailable && (
+            <AccessMore label="Or set up signing in with Google">
+              <p class="note m-0">
+                Create an OAuth client (type <b>Web application</b>, redirect URI <code>http://127.0.0.1:4318/auth/callback</code>) in Google Cloud,
                 then start Kauzl with <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>. Sign-in stores a refresh token locally so you stay connected.
               </p>
-            )}
-          </div>
-          <details class="advanced">
-          <summary>Advanced: paste an access token instead</summary>
-          {tokenForm}
-          </details>
-        </div>
-        </>}
-      </div>
-    </Card>
+            </AccessMore>
+          )}
+          <AccessMore label="Or paste an access token">{tokenForm}</AccessMore>
+        </>
+      )}
+    </section>
   );
 }
 

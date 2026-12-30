@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { checkPage, checkGuide, checkSite, describe } from './seo-rules.mjs';
 import { owl } from './assets/lib/owl.js';
 import { MODULES, moduleOf } from './course.mjs';
+import { DOCS, docUrl } from '../shared/sitelens/docs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Asset URLs carry a hash of the assets folder, so a deploy never pairs new
@@ -363,6 +364,8 @@ const entries = [
   [`${SITE}/`, today],
   [url(''), today], ...pages.map((p) => [url(p.slug), today]),
   [gurl(''), today], ...guides.map((g) => [gurl(g.slug), g.updated || g.published]),
+  // The app serves these itself (server/docs-pages.mjs).
+  [`${SITE}/docs`, today], ...DOCS.map((d) => [docUrl(d), today]),
 ];
 await writeFile(path.join(here, 'dist', 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -380,6 +383,10 @@ const llms = `# Kauzl
 All articles: ${gurl('')}
 
 ${guides.map(g => `- [${g.h1 || g.title}](${gurl(g.slug)}): ${g.description}`).join('\n')}
+
+## Docs
+
+${DOCS.map((d) => `- [${d.title}](${docUrl(d)}): ${d.intro}`).join('\n')}
 
 ## Free tools
 

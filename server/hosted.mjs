@@ -52,6 +52,7 @@ import { Agent } from 'undici';
 import { guardOutgoingFetch } from './net-guard.mjs';
 import { CAN_LINK, clientDocument } from './connect.mjs';
 import { homePage, HOME_FONTS, HOME_JS } from './home.mjs';
+import { docsIndexPage, docPage, docPath } from './docs-pages.mjs';
 import { privacyPage, termsPage } from './legal.mjs';
 import { loginPage, waitlistPage, adminPage, waitlistCsv, signedInPage } from './pages.mjs';
 import { siteRequest, viewerUrl, cleanEmail } from './sharing.mjs';
@@ -833,6 +834,14 @@ export function createGateway({
 
     // A signed-in account wins over this browser's no-sign-in folder.
     const user = sessionUser(req) || browserUser(req);
+    // The guides, public like the home page. A guide's key, or a slash at the end, goes to its address.
+    if (/^\/docs(\/|$)/.test(url.pathname)) {
+      if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      const to = docPath(url.pathname);
+      if (to && to !== url.pathname) return res.writeHead(308, { Location: to }).end();
+      const site = { signedIn: Boolean(user), tools: Boolean(toolsOrigin), ga: env.GOOGLE_TAG_ID, v: await assetVersion() };
+      return html(res, to ? 200 : 404, to === '/docs' || !to ? docsIndexPage({ ...site, missing: !to }) : docPage(to, site));
+    }
     // The public home page: at /home for everyone, at / for visitors without a session.
     if (url.pathname === '/home' || (!user && url.pathname === '/')) {
       if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405, { Allow: 'GET, HEAD' }).end();

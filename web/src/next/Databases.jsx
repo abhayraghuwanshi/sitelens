@@ -3,8 +3,10 @@ import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Empty, Loading, ErrorState } from '../components/ui.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
+import { Icon } from '../components/icons.jsx';
 import { Bento } from '../components/Bento.jsx';
 import { ProductPage } from '../components/ProductPage.jsx';
+import { RunQuery } from './RunQuery.jsx';
 
 const dayLabel = (iso) => formatDate(iso.replaceAll('-', ''));
 const KB = 1024;
@@ -18,11 +20,20 @@ const share = (n) => (n.of ? n.value / n.of : 0);
 const percent = (n) => (share(n) > 0 && share(n) < 0.01 ? 'under 1%' : `${Math.floor(share(n) * 100)}%`);
 export const TROUBLE = { paused: 'Paused', spent: 'Commands used up', down: 'Not answering', locked: 'Can’t sign in', error: 'Couldn’t check' };
 
+// Upstash is keys and values, with nothing to SELECT from.
+const canQuery = (db) => db.key !== 'upstash';
 const formLink = (query) => `#/account?${new URLSearchParams({ i: 'metrics', ...query })}`;
 
 // Your databases. Each has the same page as a host, an app or a repo: how full it is, what it's
 // used for, and its biggest tables. From a site, only the ones that site uses.
+// ?query=<database>, or ?query=any for the first: write a query and see its rows.
 export function Databases({ range, params }) {
+  return params.get('query') ? <RunQuery picked={params.get('query')} site={params.get('site') || ''} /> : <Numbers range={range} params={params} />;
+}
+
+export const queryLink = (site, item = 'any') => `#/${site ? `site/${encodeURIComponent(site)}/` : ''}databases?query=${encodeURIComponent(item)}`;
+
+function Numbers({ range, params }) {
   const site = params.get('site') || '';
   const data = useAsync(() => api.get(`/databases${site ? `/${site}` : ''}${qs({ range })}`), [site, range]);
   if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
@@ -45,12 +56,12 @@ export function Databases({ range, params }) {
   if (one) {
     return (
       <>
-        <DatabasePage key={one.item} db={one} range={data.data.range} />
+        <DatabasePage key={one.item} db={one} range={data.data.range} site={site} />
         {!item && <p class="note"><a href="#/databases">All databases</a></p>}
       </>
     );
   }
-  return <List databases={databases} range={data.data.range} sites={!site} add={add} href={(d) => `#/${site ? `site/${site}/` : ''}databases?item=${encodeURIComponent(d.item)}`} />;
+  return <List databases={databases} range={data.data.range} sites={!site} add={add} query={databases.some(canQuery) && queryLink(site)} href={(d) => `#/${site ? `site/${site}/` : ''}databases?item=${encodeURIComponent(d.item)}`} />;
 }
 
 // What's wrong with it, or the limit it's close to. Nothing to say is said by staying quiet.
@@ -60,7 +71,7 @@ function statusOf(db, tight) {
 }
 
 // All of them at once, each with every number it has. The big one is what it's closest to running out of.
-function List({ databases, range, sites, add, href }) {
+function List({ databases, range, sites, add, query, href }) {
   const tiles = databases.map((d) => {
     const tight = d.numbers.filter((n) => share(n) >= TIGHT).sort((a, b) => share(b) - share(a))[0];
     const main = tight || d.numbers.find((n) => n.key === 'size') || d.numbers[0];
@@ -76,10 +87,10 @@ function List({ databases, range, sites, add, href }) {
       say: TROUBLE[d.state.key] ? d.state.message : '', facts, tags: sites ? d.sites.map((s) => s.label) : [],
     };
   });
-  return <Bento label={databases.length === 1 ? 'database' : 'databases'} tiles={tiles} actions={<a class="btn" href={add}>Add a database</a>} />;
+  return <Bento label={databases.length === 1 ? 'database' : 'databases'} tiles={tiles} actions={<div class="row gap-8">{query && <a class="btn" href={query}><Icon name="play" size={13} /> Run a query</a>}<a class="btn" href={add}>Add a database</a></div>} />;
 }
 
-function DatabasePage({ db, range }) {
+function DatabasePage({ db, range, site }) {
   const { cost, state } = db;
   const numbers = db.numbers.map((n) => {
     const bytes = n.unit === 'bytes';
@@ -104,7 +115,7 @@ function DatabasePage({ db, range }) {
     <>
       {trouble && <p class="nx-note-line bad m-0" role="status">{state.message || trouble}{state.since && Date.now() - state.since > 3_600_000 ? ` Since ${dayLabel(new Date(state.since).toISOString().slice(0, 10))}.` : ''}</p>}
       <ProductPage icon={<BrandIcon name={db.key} small />} name={db.name} sub={[db.platform, db.plan && `${db.plan} plan`, db.sites.map((s) => s.label).join(', ')].filter(Boolean).join(' · ')}
-        actions={<a class="btn ghost" href={edit}>Edit</a>}
+        actions={<>{canQuery(db) && <a class="btn" href={queryLink(site, db.item)}><Icon name="play" size={13} /> Run a query</a>}<a class="btn ghost" href={edit}>Edit</a></>}
         numbers={numbers} dates={range.dates} labels={range.dates.map(dayLabel)} lists={lists}
         blocked={!numbers.length && <p class="note">{trouble ? 'Its numbers come back once it answers again.' : 'It answered, but shared no numbers.'}</p>}
         empty="Kauzl saves one reading a day, so the chart starts tomorrow."

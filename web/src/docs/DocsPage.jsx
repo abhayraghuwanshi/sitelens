@@ -3,7 +3,8 @@ import { usePersistent } from '../hooks.js';
 import { Page } from '../next/Page.jsx';
 import { pushPanel } from '../next/Panel.jsx';
 import { Icon } from '../components/icons.jsx';
-import { DOCS, DOC_GROUPS, DocBody, DocMark, docOf } from './docs.jsx';
+import { DOCS, DOC_GROUPS, docOf } from '@shared/docs.js';
+import { DocBody, DocMark, GuideBody } from './docs.jsx';
 
 // #/docs lists every guide; #/docs?d=<key> opens one beside the list.
 export function DocsPage({ params }) {
@@ -46,9 +47,9 @@ function useWide(query) {
 
 // A connection with its guide beside it, so the steps stay in view while you fetch a key.
 // With no room for two columns, the guide opens in the side panel instead.
-export function WithGuide({ guide, back, children }) {
+export function WithGuide({ guide, back, connected = false, children }) {
   const doc = docOf(guide);
-  const wide = useWide('(min-width: 1180px)');
+  const wide = useWide('(min-width: 1040px)');
   const [open, setOpen] = usePersistent('guide-open', true);
   const beside = Boolean(doc) && wide && open;
   return (
@@ -58,18 +59,18 @@ export function WithGuide({ guide, back, children }) {
           {back || <span />}
           {doc && !beside && (wide
             ? <button type="button" class="btn ghost" onClick={() => setOpen(true)}><Icon name="panelRight" size={14} /> Show the guide</button>
-            : <a class="btn ghost" href={pushPanel({ kind: 'doc', key: doc.key })}>How to connect</a>)}
+            : <a class="btn ghost" href={pushPanel({ kind: 'doc', key: doc.key })}>{connected ? 'Guide' : 'How to connect'}</a>)}
         </div>
         {children}
       </div>
       {beside && (
         <aside class="cx-guide card card-plain" aria-label={`Guide: ${doc.title}`}>
           <header>
-            <h2>How to connect</h2>
+            <h2>{connected ? 'Guide' : 'How to connect'}</h2>
             <a class="nx-icon-btn" href={`#/docs?d=${doc.key}`} aria-label="Open in Docs" title="Open in Docs"><Icon name="external" size={13} /></a>
             <button type="button" class="nx-icon-btn" aria-label="Hide the guide" title="Hide the guide" onClick={() => setOpen(false)}><Icon name="x" size={14} /></button>
           </header>
-          <DocBody doc={doc} />
+          <GuideBody key={`${doc.key}${connected}`} doc={doc} connected={connected} />
         </aside>
       )}
     </div>

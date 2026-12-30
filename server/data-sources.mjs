@@ -108,7 +108,8 @@ export const KINDS = {
       try {
         return await db.begin('read only', async (tx) => {
           await tx.unsafe(`SET LOCAL statement_timeout = ${TIMEOUT_MS}`);
-          const rows = await tx.unsafe(sql, params);
+          // Never the simple protocol: it takes several statements, and a COMMIT would end the read-only transaction.
+          const rows = await tx.unsafe(sql, params, { simple: false });
           return [...rows];
         });
       } catch (err) {

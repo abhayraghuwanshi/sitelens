@@ -2,13 +2,13 @@ import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { ErrorState, Loading } from '../../components/ui.jsx';
-import { Section, Gets, Facts, SecretField, SignInRow } from './ConnectionKit.jsx';
+import { Access, SecretField, Section } from './ConnectionKit.jsx';
+import { useSignIns } from '../../docs/docs.jsx';
 import { HostProjects } from './HostProjects.jsx';
 
 export function VercelSettings() {
   const status = useAsync(() => api.get('/vercel/status'), []);
-  const connect = useAsync(() => api.get('/connect').catch(() => ({})), []);
-  const canConnect = Boolean(connect.data?.vercel);
+  const can = useSignIns();
   const [teamId, setTeamId] = useState(null);
   const s = status.data || {};
   const signedIn = s.tokenSource === 'oauth';
@@ -36,38 +36,17 @@ export function VercelSettings() {
 
   return (
     <>
-      <Section title="What you get">
-        <Gets items={[
-          'Production deploys as moments in each site’s Trends',
-          'A deploy lined up with the traffic change that followed it',
-          'With an access token: visits from Web Analytics, and what each project was charged on paid plans',
-        ]} />
-      </Section>
-
-      {(canConnect || signedIn) && (
-        <Section title="Account">
-          <SignInRow to="vercel" name="Vercel" on={signedIn} onDisconnect={remove}
-            title={signedIn ? `Connected${s.login ? ` as ${s.login}` : ''}` : 'Sign in with Vercel'}
-            sub={signedIn ? 'Shows your deploys.' : s.tokenSource === 'settings' ? 'Replaces your saved token, and shows deploys only.' : 'The quickest way to see your deploys: no token to copy.'} />
-        </Section>
-      )}
-
-      <Section title={canConnect && !hasToken ? 'Or use a token instead' : 'Access token'} sub="It shows visits and charges too. Vercel doesn’t share those with a sign-in.">
+      <Access keyed={hasToken} keyName="an access token" keySub="It shows visits and charges too. Vercel doesn’t share those with a sign-in." error={s.lastError}
+        signIn={can && (can.vercel || signedIn ? {
+          to: 'vercel', name: 'Vercel', on: signedIn, onDisconnect: remove,
+          title: signedIn ? `You’re signed in${s.login ? ` as ${s.login}` : ''}` : hasToken ? 'Or sign in with Vercel' : 'Sign in with Vercel',
+          sub: signedIn ? 'Shows your deploys.' : hasToken ? 'Replaces your saved token, and shows deploys only.' : 'No token to copy. Shows your deploys.',
+        } : null)}>
         <SecretField label="Vercel access token" placeholder="Paste the token" source={hasToken ? s.tokenSource : ''} envName="VERCEL_TOKEN"
           extra={teamField} onSave={saveToken} onRemove={remove} />
-        {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
-      </Section>
+      </Access>
 
       {s.tokenSource && <VercelProjects key={s.tokenSource + s.teamId} />}
-
-      {s.tokenSource && (
-        <Section title="Signed in">
-          <Facts items={[
-            { label: 'Signed in as', value: s.login },
-            { label: 'Team', value: s.teamId && <span class="mono">{s.teamId}</span> },
-          ]} />
-        </Section>
-      )}
     </>
   );
 }

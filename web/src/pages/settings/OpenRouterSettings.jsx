@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { CHANGED, Section, Gets, Facts, SecretField, SignInRow } from './ConnectionKit.jsx';
+import { Access, CHANGED, SecretField, Section } from './ConnectionKit.jsx';
 
 // OpenRouter: one sign-in, or a key, for the answer checks in ChatGPT, Gemini, Perplexity and
 // Grok, each with its provider's own web search. Claude keeps its own page.
@@ -33,25 +33,16 @@ export function OpenRouterSettings() {
 
   return (
     <>
-      <Section title="What you get">
-        <Gets items={[
-          'The same questions asked in ChatGPT, Gemini, Perplexity and Grok',
-          'Each one answers with its own web search, as your customers see it',
-          'Whether each assistant names you and cites your pages, side by side',
-        ]} />
-      </Section>
-
-      <Section title="Account">
-        <SignInRow to="openrouter" name="OpenRouter" on={signedIn} onDisconnect={disconnect}
-          title={signedIn ? 'Connected to OpenRouter' : 'Sign in with OpenRouter'}
-          sub={signedIn ? 'Questions are paid from your OpenRouter credits.' : 'The quickest way: no key to copy. OpenRouter lets you set a spending limit for Kauzl. Questions are paid from your credits there.'} />
-      </Section>
-
-      <Section title={signedIn ? 'Or use a key instead' : 'API key'}>
+      <Access keyed={Boolean(s.openrouter) && !signedIn}
+        signIn={{
+          to: 'openrouter', name: 'OpenRouter', on: signedIn, onDisconnect: disconnect,
+          title: signedIn ? 'You’re signed in' : 'Sign in with OpenRouter',
+          sub: signedIn ? 'Questions are paid from your OpenRouter credits.' : 'No key to copy, and you can set a spending limit there. Questions are paid from your credits.',
+        }}>
         <SecretField label="OpenRouter API key" placeholder="sk-or-…" source={signedIn ? '' : s.openrouter || ''} envName="OPENROUTER_API_KEY"
           onSave={async (openrouterKey) => { await save({ openrouterKey }); return 'Saved.'; }}
           onRemove={async () => { await save({ openrouterKey: '' }); return 'Removed the saved key.'; }} />
-      </Section>
+      </Access>
 
       {engines.length > 0 && (
         <Section title="Assistants" sub="Each uses the newest model OpenRouter lists for it, unless you pin one.">
@@ -73,13 +64,6 @@ export function OpenRouterSettings() {
           {msg && <p class={`small m-0 ${msg.ok ? 'text-good' : 'text-bad'}`}>{msg.text}</p>}
         </Section>
       )}
-
-      <Section title="Good to know">
-        <Facts items={[
-          { label: 'Cost', value: 'About $0.01–0.05 per question per assistant (tokens, plus about $0.005–0.015 per web search)' },
-          { label: 'Runs', value: 'When you press Run, or weekly if it’s on in Claude’s page' },
-        ]} />
-      </Section>
     </>
   );
 }
