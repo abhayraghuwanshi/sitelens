@@ -2679,12 +2679,13 @@ table.data.site-table th:first-child { width: 42%; }
 .ag-row-head { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 14px 16px; }
 .ag-row-name { display: grid; gap: 2px; min-width: 0; }
 .ag-row-body { display: grid; gap: 10px; padding: 0 16px 16px 58px; }
+.ag-steps { display: grid; gap: 6px; margin: 0; padding-left: 20px; font-size: var(--text-sm); }
 .ag-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; }
 .ag-group { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 14px 16px; }
 .ag-group-h { margin: 0 0 10px; display: flex; justify-content: space-between; font-size: var(--text-sm); font-weight: 650; }
 .ag-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .ag-group li { display: grid; gap: 2px; }
-.ag-tool-top { display: flex; align-items: center; gap: 8px; }
+.ag-tool-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
 .ag-tool-top code { font-size: var(--text-sm); }
 @media (max-width: 640px) {
   .ag-row-head { grid-template-columns: 28px minmax(0, 1fr) auto; }

@@ -38,9 +38,10 @@ test('initialize, tools/list and unknown methods', async () => {
   const list = await mcp.handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
   assert.deepEqual(list.result.tools.map((t) => t.name), TOOLS.map((t) => t.name));
   assert.ok(list.result.tools.every((t) => t.inputSchema.type === 'object'));
-  // Only the comment tools and the site's config write; delete is the one destructive tool.
+  // Only the comment tools and the site's config write; all but a new post replace or delete something.
   assert.deepEqual(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['add_comment', 'edit_comment', 'delete_comment', 'save_site_config']);
-  assert.equal(list.result.tools.find((t) => t.name === 'delete_comment').annotations.destructiveHint, true);
+  assert.deepEqual(list.result.tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ['edit_comment', 'delete_comment', 'save_site_config']);
+  assert.ok(list.result.tools.every((t) => t.title && t.title === t.annotations.title && typeof t.annotations.openWorldHint === 'boolean'));
   assert.equal((await mcp.handle({ jsonrpc: '2.0', id: 4, method: 'nope' })).error.code, -32601);
   assert.equal((await mcp.handle({ id: 5 })).error.code, -32600);
 });

@@ -58,7 +58,7 @@ const PANELS = {
   bing: { title: 'Bing Webmaster Tools', render: () => <BingSettings /> },
   anthropic: { title: 'Claude', render: () => <AnthropicSettings /> },
   openrouter: { title: 'OpenRouter', render: () => <OpenRouterSettings /> },
-  mcp: { title: 'Claude Code & Claude Desktop', render: ({ state }) => <McpSettings hosted={state.hosted} /> },
+  mcp: { title: 'Claude & agents', render: ({ state }) => <McpSettings hosted={state.hosted} /> },
 };
 
 // Settings: #/settings?tab=<tab> · #/settings?i=<integration> opens one integration's panel.

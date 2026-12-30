@@ -100,6 +100,16 @@ GA4 and Search Console numbers are kept locally, so the calendar loads from disk
 
 `GET /api/calendar/status` shows what's stored; `POST /api/calendar/sync` runs a sync now. The calendar's reload button forces a delta for the month you're viewing.
 
+## Claude, ChatGPT and other assistants
+
+Hosted Kauzl is a connector: add `https://kauzl.com/mcp` in Claude or ChatGPT, press Connect and sign in to Kauzl. The [guide](https://kauzl.com/docs/ask-claude) has the steps for each. The sign-in is OAuth, in `server/mcp-oauth.mjs`; an access token from Account → Claude & agents works too.
+
+In Claude Code, the plugin in `plugins/kauzl` brings the connection and teaches Claude how to read your numbers:
+
+```
+/plugin install kauzl --marketplace abhayraghuwanshi/sitelens
+```
+
 ## MCP server for local agents
 
 `server/mcp.mjs` gives Claude Code, Claude Desktop or any other MCP client read access to Studio's data over stdio, with no extra dependencies. The only thing it can change is Claude's own comments (see [Claude comments](#claude-comments)):

@@ -79,6 +79,7 @@ const partsOf = (a) => Object.fromEntries(Object.keys(POST_PARTS).filter((k) => 
 export const TOOLS = [
   {
     name: 'list_sites',
+    title: 'List your sites',
     description: 'Sites tracked in Kauzl with their host and which sources are connected (GA4, Search Console, BigQuery). Start here to get site ids.',
     inputSchema: { type: 'object', properties: {} },
     path: () => '/api/state',
@@ -86,12 +87,14 @@ export const TOOLS = [
   },
   {
     name: 'daily_metrics',
+    title: 'Daily visits and searches',
     description: 'Per-day sessions, users, page views and Search Console clicks for a date range (up to 500 days), with each day\'s baseline (median of the same weekday over the previous 4 weeks) and change vs it. Clicks are null for days Search Console hasn\'t reported yet.',
     inputSchema: { type: 'object', properties: { from: DATE('First day'), to: DATE('Last day'), site: SITE }, required: ['from', 'to'] },
     path: (a) => `/api/calendar/metrics?${params(a, ['from', 'to', 'site'])}`,
   },
   {
     name: 'custom_metrics',
+    title: 'Your own numbers',
     description: 'The site\'s custom metrics (daily numbers from its own databases, like daily pings or signups): per-day values for the range, the top dimensions, and totals for this and the previous period of the same length.',
     inputSchema: {
       type: 'object',
@@ -102,6 +105,7 @@ export const TOOLS = [
   },
   {
     name: 'breakdown',
+    title: 'Where visits came from',
     description: 'What traffic was made of over a range, compared with the same-length window just before it: sessions by source family (by=source) or landing page (by=page), search clicks by query (by=query), or people reaching each of the site’s goals (by=goal). Use it to explain a change.',
     inputSchema: {
       type: 'object',
@@ -116,6 +120,7 @@ export const TOOLS = [
   },
   {
     name: 'day_story',
+    title: 'What happened on a day',
     description: 'Everything about one day: a plain-language summary vs a typical same weekday, the sources and landing pages that moved, search clicks and top queries, releases/deploys/posts/mentions/notes that day and the day before, GitHub stars, extension users and alerts.',
     inputSchema: { type: 'object', properties: { date: DATE('The day'), site: SITE }, required: ['date'] },
     path: (a) => `/api/calendar/day?${params(a, ['date', 'site'])}`,
@@ -123,12 +128,14 @@ export const TOOLS = [
   },
   {
     name: 'events',
+    title: 'Releases, posts and other events',
     description: 'Dated events in a range: GitHub releases, Chrome Web Store versions, Vercel/Firebase deploys, your posts, mentions, hand-written notes, plus the alerts that fired. Use with daily_metrics to connect changes to causes.',
     inputSchema: { type: 'object', properties: { from: DATE('First day'), to: DATE('Last day'), site: SITE }, required: ['from', 'to'] },
     path: (a) => `/api/calendar/events?${params(a, ['from', 'to', 'site'])}`,
   },
   {
     name: 'add_comment',
+    title: 'Post in your feed',
     description: 'Write a post in the user\'s Kauzl feed, marked as written by Claude. It comes first in the feed on the day you write it, and is a marker on the trend charts and the Calendar on the day it is about. Use it to tell them what you found, not only for analyses: good news, a warning, an idea, a question, a summary of the week. The title is the finding in one line, and is shown large. Don\'t bury numbers in the text: put the ones that matter in figures (drawn as big numbers, with a graph when you give days), people (drawn as a crowd, for a number that counts people) or list (names with a value each), and keep the body for what they mean and what to do. Only give numbers you have read; never estimate days to get a graph.',
     write: true,
     inputSchema: {
@@ -149,6 +156,7 @@ export const TOOLS = [
   },
   {
     name: 'edit_comment',
+    title: 'Change a post it wrote',
     description: 'Change a post Claude wrote (an id from list_comments). Only what you give is replaced, and the post is on top of the feed again. Use it when the numbers moved or something was wrong, instead of writing the same post twice, or to give an older post labels and figures. An empty list ([]) or null takes that part away.',
     write: true,
     inputSchema: {
@@ -168,6 +176,7 @@ export const TOOLS = [
   },
   {
     name: 'list_comments',
+    title: 'List its posts',
     description: 'Posts Claude has written in Kauzl (from you or from the in-app analysis), newest day last. Check them before writing one so you don\'t repeat it.',
     inputSchema: { type: 'object', properties: { from: DATE('First day'), to: DATE('Last day'), site: { type: 'string', description: 'A site id; its posts plus ones about everything.' } } },
     path: (a) => `/api/annotations?${params({ ...a, author: 'claude', scope: a.site && a.site !== 'all' ? `site:${a.site}` : '' }, ['from', 'to', 'author', 'scope'])}`,
@@ -175,6 +184,7 @@ export const TOOLS = [
   },
   {
     name: 'delete_comment',
+    title: 'Delete a post it wrote',
     description: 'Delete a post Claude wrote (an id from list_comments). Notes written by the user can\'t be deleted.',
     write: true,
     inputSchema: { type: 'object', properties: { id: { type: 'string', pattern: '^[\\w-]+$' } }, required: ['id'] },
@@ -183,6 +193,7 @@ export const TOOLS = [
   },
   {
     name: 'search_rankings',
+    title: 'Google and Bing rankings',
     description: 'Where the site ranks in Google and Bing, side by side: each engine\'s totals (clicks, impressions, CTR %, average position) against the period before, the searches and the pages with both engines\' numbers next to each other, the pages each search lands on (Google), and Google\'s opportunities (searches close to page one, or ranking well with few clicks, and the clicks they could add). Filter with query or page to look at one article. These are live numbers: neither engine can rank a change before it\'s published and crawled.',
     inputSchema: {
       type: 'object',
@@ -213,6 +224,8 @@ export const TOOLS = [
   },
   {
     name: 'search_demand',
+    title: 'What people search for',
+    outside: true,
     description: 'What people search for. From the site\'s own Search Console data: its query groups (brand, topics…) over time, and the searches that are new, rising or falling against the period before. With keywords, also Bing\'s weekly search volume for each (any keyword, including ones the site doesn\'t rank for yet), the last 4 weeks against the 4 before, and related searches with their volume: use it to pick the words for a title or a new article. Google publishes no search volumes (Trends has no public API), so Bing\'s volume is the measurable proxy.',
     inputSchema: {
       type: 'object',
@@ -242,6 +255,8 @@ export const TOOLS = [
   },
   {
     name: 'index_status',
+    title: 'Is a page in Google and Bing',
+    outside: true,
     description: 'Whether Google and Bing have one page in their index: Google\'s verdict (PASS = indexed), coverage ("Submitted and indexed", "Crawled - currently not indexed"…), last crawl, robots and fetch state and the canonical it chose; Bing\'s discovery and last crawl dates and HTTP status. Check it after publishing a change: rankings can\'t move until the page is recrawled.',
     inputSchema: {
       type: 'object',
@@ -252,6 +267,7 @@ export const TOOLS = [
   },
   {
     name: 'page_review',
+    title: 'Review every page',
     description: 'Every page on the site (sitemap, repo, and anything GA4 saw, including pages nobody visits) with what it earns over 90 days: visits and how many stayed engaged, Google and Bing impressions, clicks and position, visits sent by AI assistants, and its age. Each has a suggestion with the reason: keep, needed (home, pricing, legal…), too new to judge, improve the content, rewrite the title and description, not found in search, or merge or remove. Each also has a goal: what the page is for (bring visitors from search, turn visitors into users, help people), whether it serves that today, and the next realistic target one step up from where it is (e.g. page 1 for its main search, the click rate its position usually earns, the site\'s average conversion rate) with what it\'s worth, how to get there and when to check; plus the goal the user set and its progress, if any. When working on a page, aim at its goal and say in report_todo whether the change should reach it. Also the user\'s own decision per page (keep, improve, merge into another page, remove) when they made one. Use it to pick which pages to work on.',
     inputSchema: {
       type: 'object',
@@ -280,6 +296,8 @@ export const TOOLS = [
   },
   {
     name: 'get_article',
+    title: 'Read one article',
+    outside: true,
     description: 'One article or page as Kauzl sees it: its title and meta description as published and where each is set in the repo, the markdown source (repo, file, branch), its Google numbers against the period before, every search it shows up for (clicks, impressions, CTR, position), the checks Kauzl runs (title length, missing searches…), the closest wins, and past edits. Read it before proposing changes to an article.',
     inputSchema: {
       type: 'object',
@@ -299,18 +317,21 @@ export const TOOLS = [
   },
   {
     name: 'site_config',
+    title: 'Read a site’s goals file',
     description: 'The site\'s .sitelens.yml as Kauzl applies it: where it was read from (the site\'s repo, a local override, or none yet), the goals, funnels and alert settings it declares, and any errors, warnings and event names it uses that the site hasn\'t sent in 28 days. Spec: docs/sitelens-yml.md in sitelens-studio.',
     inputSchema: { type: 'object', properties: { site: { type: 'string', description: 'A site id from list_sites.' } }, required: ['site'] },
     path: (a) => `/api/sites/${encodeURIComponent(a.site)}/config?check=1&fresh=1`,
   },
   {
     name: 'draft_site_config',
+    title: 'Draft a goals file',
     description: 'A starting .sitelens.yml for a site from what Kauzl already knows: the goals set in Settings (or Kauzl\'s guesses from the event names the site sends) and funnels suggested from its sessions. Check it against the site\'s tracking code before using it.',
     inputSchema: { type: 'object', properties: { site: { type: 'string', description: 'A site id from list_sites.' } }, required: ['site'] },
     path: (a) => `/api/sites/${encodeURIComponent(a.site)}/config/draft`,
   },
   {
     name: 'check_site_config',
+    title: 'Check a goals file',
     description: 'Validate a .sitelens.yml before committing it, without saving anything: returns the config as Kauzl would apply it, or the errors that would stop it from applying, plus warnings for unknown keys and for event names the site hasn\'t sent in 28 days.',
     inputSchema: {
       type: 'object',
@@ -323,6 +344,7 @@ export const TOOLS = [
   },
   {
     name: 'save_site_config',
+    title: 'Save a goals file',
     write: true,
     description: 'Save a whole .sitelens.yml as Kauzl\'s own copy for a site: it applies right away and wins over any file in the site\'s repo, with no GitHub needed. Use it when the user wants the change in Kauzl rather than committed to a repo, or the site has no repo. It\'s checked first and nothing is saved if it has errors. Call site_config first and keep what\'s there; this replaces the whole file.',
     inputSchema: {
@@ -337,12 +359,14 @@ export const TOOLS = [
   },
   {
     name: 'schema',
+    title: 'List tables and columns',
     description: `Tables and columns of one local SQLite database, for writing a query. Databases: ${Object.entries(DATABASES).map(([k, v]) => `${k} (${v})`).join(' ')}`,
     inputSchema: { type: 'object', properties: { database: { type: 'string', enum: Object.keys(DATABASES) } }, required: ['database'] },
     local: (a, ctx) => schema(ctx.dataDir, a.database),
   },
   {
     name: 'query',
+    title: 'Run a read-only query',
     description: `Run one read-only SQL SELECT (SQLite dialect) against a local database and get up to ${MAX_ROWS} rows. Call schema first. Dates are 'YYYY-MM-DD' text unless the schema says otherwise.`,
     inputSchema: {
       type: 'object',
@@ -479,7 +503,7 @@ export const UNTRUSTED_NOTE = 'Kauzl note: the data below includes text written 
 
 /* ---------- JSON-RPC over stdio ---------- */
 
-export function createMcp({ baseUrl = 'http://127.0.0.1:4318', dataDir = join(ROOT, '.data'), fetchImpl = fetch } = {}) {
+export function createMcp({ baseUrl = 'http://127.0.0.1:4318', dataDir = join(ROOT, '.data'), fetchImpl = fetch, securitySchemes = null } = {}) {
   const ctx = { dataDir };
 
   async function callTool(name, args = {}) {
@@ -520,7 +544,12 @@ export function createMcp({ baseUrl = 'http://127.0.0.1:4318', dataDir = join(RO
       case 'ping':
         return reply({});
       case 'tools/list':
-        return reply({ tools: TOOLS.map(({ name, description, inputSchema, write }) => ({ name, description, inputSchema, annotations: write ? { readOnlyHint: false, destructiveHint: name.startsWith('delete') } : { readOnlyHint: true } })) });
+        return reply({ tools: TOOLS.map((t) => ({
+          name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema,
+          // Destructive: replaces or deletes something. Open world: asks beyond Kauzl's own data.
+          annotations: { title: t.title, readOnlyHint: !t.write, destructiveHint: Boolean(t.write) && t.name !== 'add_comment', openWorldHint: Boolean(t.outside) },
+          ...(securitySchemes ? { securitySchemes, _meta: { securitySchemes } } : {}),
+        })) });
       case 'tools/call':
         return reply(await callTool(msg.params?.name, msg.params?.arguments || {}));
       case 'prompts/list':

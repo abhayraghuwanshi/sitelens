@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "kauzl": { "type": "http", "url": "https://kauzl.com/mcp" }
+  }
+}

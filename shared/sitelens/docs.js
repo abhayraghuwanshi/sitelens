@@ -582,15 +582,55 @@ export const DOCS = [
     ],
   },
   {
-    key: 'mcp', slug: 'ask-claude', group: 'Search and AI', brand: 'claude', title: 'Ask Claude about your sites',
-    intro: 'Connect Claude Code, Claude Desktop or another assistant to your Kauzl data.',
-    steps: [
-      { title: 'Create an access token in Kauzl', body: 'Account → Claude & agents. Make one per computer, so you can cancel one without the others.' },
-      { title: 'Run the command it gives you', body: 'In a terminal for Claude Code, or in Claude Desktop’s config file.' },
-      { title: 'Ask a question', body: 'Try “Why did traffic drop last Tuesday?”' },
-      { title: 'Have it post what it finds', body: 'Say “post that in Kauzl”. It comes first in your feed, with labels like Good news or Problem, big numbers, graphs and people.' },
+    key: 'mcp', slug: 'ask-claude', group: 'Search and AI', brand: 'claude', title: 'Claude and ChatGPT',
+    intro: 'Ask about your sites where you already chat, and have the answer posted in your Kauzl feed.',
+    gets: [
+      'Answers from your own numbers: “Why did traffic drop last Tuesday?”',
+      'Posts in your feed, with labels like Good news or Problem, big numbers, graphs and people',
+      'Help setting up goals: it reads your site’s code and writes them for you',
     ],
-    notes: [{ title: 'What can it change?', text: 'It can write posts in your feed, change or delete its own, and update a site’s goals file in Kauzl. It can’t touch your accounts elsewhere.' }],
+    sample: { title: 'Your guide brought 3 times the visits', text: 'Claude looked at the week and posted what it found, with the numbers drawn.' },
+    ways: [
+      {
+        title: 'Claude, on the web, computer or phone', sub: 'About a minute. Needs an invited Kauzl account.',
+        steps: [
+          { title: 'Add a custom connector', body: 'In Claude, open Connectors and press Add custom connector.', href: 'https://claude.ai/customize/connectors', cta: 'Claude’s connectors' },
+          { title: 'Paste Kauzl’s address', body: '`https://kauzl.com/mcp`' },
+          { title: 'Press Connect and sign in', body: 'Kauzl shows who’s asking and what it could do. Press Allow.' },
+        ],
+      },
+      {
+        title: 'Claude Code', sub: 'One command.',
+        steps: [
+          { title: 'Run this in a terminal', body: '`claude mcp add --transport http kauzl https://kauzl.com/mcp -s user`' },
+          { title: 'Sign in', body: 'Type `/mcp` in Claude Code, pick kauzl, and press Allow in the page that opens.' },
+        ],
+      },
+      {
+        title: 'ChatGPT', sub: 'On the web. Which plans can add one is up to OpenAI.',
+        steps: [
+          { title: 'Create an MCP app', body: 'In ChatGPT, open Plugins, press Add, then Create MCP App.', href: 'https://chatgpt.com/plugins', cta: 'ChatGPT’s plugins' },
+          { title: 'Paste Kauzl’s address', body: '`https://kauzl.com/mcp`, with OAuth as the way to sign in.' },
+          { title: 'Sign in', body: 'Press Allow on Kauzl’s page.' },
+        ],
+      },
+      {
+        title: 'Anything else, with an access token', sub: 'For an assistant that can’t sign in, like Cursor.',
+        steps: [
+          { title: 'Create an access token in Kauzl', body: 'Account → Claude & agents. Make one per computer, so you can cancel one without the others.' },
+          { title: 'Paste it in the assistant', body: 'As the header `Authorization: Bearer <your token>`, with the address `https://kauzl.com/mcp`.' },
+        ],
+      },
+    ],
+    sees: [
+      { title: 'It can read', text: 'Your products, their numbers, your posts and notes. Never your keys.' },
+      { title: 'It can change', text: 'Posts in your feed that it wrote, and a site’s goals file in Kauzl. It can’t touch your accounts elsewhere.' },
+      { title: 'To stop it', text: 'Press Disconnect next to it in Account → Claude & agents. It stops at once.' },
+    ],
+    fixes: [
+      { title: 'It asks me to sign in again', text: 'That happens after 60 days without using it, or when you disconnected it.' },
+      { title: 'It says my account can only look', text: 'Someone shared a site with you, and you have no Kauzl account of your own yet. Ask for early access.' },
+    ],
   },
   {
     key: 'mentions', slug: 'reddit-and-product-hunt', group: 'Everything else', brand: 'reddit', title: 'Reddit and Product Hunt',

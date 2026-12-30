@@ -13,6 +13,7 @@ The hosted version is invite-only and serves `https://kauzl.com`. The gateway, `
 - **No internal fetches.** Every outgoing fetch is refused if the address is private, loopback, link-local or on Fly's internal network. This holds for redirects and DNS answers too.
 - **Browser protections.** Requests must use our domain as the Host. Writes must come from our own Origin and also carry the app's `X-Studio` header. Every response gets HSTS, CSP, `X-Frame-Options: DENY` and `nosniff`. Sign-in is limited to 20 attempts per IP every 10 minutes.
 - **Desktop-only routes are off.** MCP setup and desktop notifications don't run in hosted mode.
+- **Assistants sign in.** Claude, ChatGPT and others connect to `/mcp` by signing in (`server/mcp-oauth.mjs`): nothing to register or set. To list Kauzl in ChatGPT, OpenAI checks the domain with a token it gives you: set it with `fly secrets set OPENAI_APPS_CHALLENGE=…` and Kauzl answers with it at `/.well-known/openai-apps-challenge`.
 
 `test/hosted.test.js` checks all of this. That includes calling every GET route with fake secrets saved and checking that none of them comes back.
 

@@ -548,7 +548,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }],
     // What Claude can do over MCP: each tool's name, what it says it does, and whether it changes anything.
     ['GET', /^\/api\/mcp\/tools$/, async () => ({
-      tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description, writes: Boolean(t.write) })),
+      tools: MCP_TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, writes: Boolean(t.write) })),
       prompts: MCP_PROMPTS.map((p) => ({ name: p.name, description: p.description })),
     })],
     // What an MCP client needs to launch server/mcp.mjs with this install's

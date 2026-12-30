@@ -1,0 +1,8 @@
+{
+  "name": "kauzl",
+  "version": "0.1.0",
+  "description": "Ask why your traffic, downloads or searches moved, and have the answer posted in your Kauzl feed.",
+  "author": { "name": "Kauzl", "url": "https://kauzl.com" },
+  "homepage": "https://kauzl.com/docs/ask-claude",
+  "keywords": ["analytics", "search", "app store", "github", "indie"]
+}

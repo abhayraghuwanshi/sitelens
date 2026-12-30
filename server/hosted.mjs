@@ -17,9 +17,10 @@
 //    email-only Google sign-in), and their requests about that site go to the
 //    owner's app — reads only, by the allowlist in sharing.mjs. Everything else
 //    they do stays in their own app, which can't connect anything or write.
-//  - /mcp speaks MCP over HTTP to Claude Code and Claude Desktop. A personal
-//    access token (slk_…, made in Account → Claude; only its hash is kept)
-//    picks the user, and the tools run against that user's app and folder.
+//  - /mcp speaks MCP over HTTP to Claude, ChatGPT and other assistants. They connect
+//    by signing in here (mcp-oauth.mjs) or with a personal access token (slk_…, made
+//    in Account → Claude; only its hash is kept). Either picks the user, and the
+//    tools run against that user's app and folder.
 //  - No sign-in needed: /start gives this browser a random 256-bit secret in an
 //    HttpOnly cookie. Its folder, /data/users/b-<hash>/, is sealed with a key
 //    derived from that secret, so the keys and tokens it holds open only while
@@ -46,6 +47,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { createApp, selfFetch } from './index.mjs';
 import { createMcp } from './mcp.mjs';
+import { createMcpOAuth, OAuthError } from './mcp-oauth.mjs';
 import { createStore } from './store.mjs';
 import { scopesFor, EXTRA_SCOPES, keepKey } from './auth.mjs';
 import { Agent } from 'undici';
@@ -54,7 +56,7 @@ import { CAN_LINK, clientDocument } from './connect.mjs';
 import { homePage, HOME_FONTS, HOME_JS } from './home.mjs';
 import { docsIndexPage, docPage, docPath } from './docs-pages.mjs';
 import { privacyPage, termsPage } from './legal.mjs';
-import { loginPage, waitlistPage, adminPage, waitlistCsv, signedInPage } from './pages.mjs';
+import { loginPage, waitlistPage, adminPage, waitlistCsv, signedInPage, connectAppPage } from './pages.mjs';
 import { siteRequest, viewerUrl, cleanEmail } from './sharing.mjs';
 
 const COOKIE = '__Host-sitelens';
@@ -74,6 +76,7 @@ const APP_CODE_MS = 2 * 60_000;
 // what a token copied out of someone's Claude config is good for.
 export const TOKEN_DAYS = [30, 90, 365, 0];
 const DEFAULT_TOKEN_DAYS = 90;
+const AGENT_API = /^\/api\/mcp\/(tokens|apps)(\/|$)/;
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
@@ -120,12 +123,17 @@ const PUBLIC_CSP = [
   "base-uri 'none'",
   "form-action 'self'",
 ].join('; ');
+// The page that asks "connect this app?": its answer goes on to the app's own address,
+// which browsers count as part of the form.
+const CONNECT_CSP = PUBLIC_CSP.replace("form-action 'self'", "form-action 'self' https: http://localhost:* http://127.0.0.1:*");
+// A page to come back to after signing in: only the one that asks to connect an app.
+const connectPath = (value) => (/^\/oauth\/authorize\?[^\s\\#]{1,6000}$/.test(value || '') ? value : '');
 const TOOLS_PASS_HEADERS = ['content-type', 'etag', 'last-modified'];
 let logo = null; // Kauzl's own, read once
 const STATIC_PREFIX = /^\/(tools|guides)(\/|$)/;
 
 export function robotsTxt(origin, { tools = false } = {}) {
-  return `User-agent: *\nDisallow: /api/\nDisallow: /login\nDisallow: /mcp\nDisallow: /admin\n${tools ? `\nSitemap: ${origin}/sitemap.xml\n` : ''}`;
+  return `User-agent: *\nDisallow: /api/\nDisallow: /login\nDisallow: /mcp\nDisallow: /oauth/\nDisallow: /admin\n${tools ? `\nSitemap: ${origin}/sitemap.xml\n` : ''}`;
 }
 
 export function parseMasterKey(value) {
@@ -215,6 +223,12 @@ export function createGateway({
   const appCodes = new Map(); // hash of the iPhone app's one-time code → { email, challenge, expires }
   const attempts = new Map(); // client ip → { count, resetAt }
   const mcps = new Map(); // user id → MCP server over that user's app
+
+  // Apps that connect to /mcp by signing in.
+  const oauth = createMcpOAuth({
+    db, origin, masterKey, fetchImpl, now,
+    stillInvited: (id) => allowedEmails.has(db.prepare('SELECT email FROM users WHERE id = ?').get(id)?.email),
+  });
 
   const browserSeen = new Map(); // browser user id → last request
   function appFor(user) {
@@ -400,13 +414,18 @@ export function createGateway({
     if (!mcp) {
       const app = appFor(user);
       // The tools' API calls stay in-process, inside this user's app.
-      mcp = createMcp({ baseUrl: `http://127.0.0.1:${port}`, dataDir: app.store.dir, fetchImpl: (url, init) => selfFetch(app.handle, url, init) });
+      mcp = createMcp({ baseUrl: `http://127.0.0.1:${port}`, dataDir: app.store.dir, fetchImpl: (url, init) => selfFetch(app.handle, url, init), securitySchemes: oauth.securitySchemes });
       mcps.set(user.id, mcp);
     }
     return mcp;
   }
 
   function tokenUser(req) {
+    const app = String(req.headers.authorization || '').match(/^Bearer (koa_[A-Za-z0-9_-]{43})$/);
+    if (app) {
+      const user = db.prepare('SELECT id, email FROM users WHERE id = ?').get(oauth.userIdFor(app[1]));
+      return user && allowedEmails.has(user.email) ? { id: user.id, email: user.email } : null;
+    }
     const match = String(req.headers.authorization || '').match(/^Bearer (slk_[A-Za-z0-9_-]{20,100})$/);
     if (!match) return null;
     const row = db.prepare('SELECT t.id AS token_id, t.expires_at, u.id, u.email FROM mcp_tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ?').get(sha256(match[1]));
@@ -421,11 +440,14 @@ export function createGateway({
     // A browser page on another site must not drive it (the spec's DNS-rebinding advice).
     if (req.headers.origin && req.headers.origin !== origin) return json(403, { error: 'Cross-site request refused.' });
     if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
-    if (limitedFailures(req)) return json(429, { error: 'Too many failed attempts. Wait a few minutes.' });
+    // Only pasted tokens count as attempts. Everyone's Claude asks from the same few
+    // addresses, and starts with no token, or with one that just ran out.
+    const pasted = Boolean(req.headers.authorization) && !/^Bearer koa_/.test(req.headers.authorization);
+    if (pasted && limitedFailures(req)) return json(429, { error: 'Too many failed attempts. Wait a few minutes.' });
     const user = tokenUser(req);
     if (!user) {
-      failed(req);
-      return json(401, { error: 'A valid Kauzl access token is required: Account → Claude Code & Claude Desktop.' }, { 'WWW-Authenticate': 'Bearer realm="sitelens"' });
+      if (pasted) failed(req);
+      return json(401, { error: 'Sign in to Kauzl from your assistant, or use an access token from Account → Claude & agents.' }, { 'WWW-Authenticate': oauth.challenge(Boolean(req.headers.authorization)) });
     }
     let body;
     try {
@@ -445,13 +467,56 @@ export function createGateway({
     return json(200, Array.isArray(body) ? replies : replies[0]);
   }
 
-  // Tokens a signed-in user makes, lists and revokes for their agents.
+  /* ---------- Signing in to Kauzl from Claude, ChatGPT… ---------- */
+
+  // What the apps themselves call: no session, no page of ours to come from.
+  async function oauthCall(req, res, path) {
+    if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
+    const answer = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(body && JSON.stringify(body));
+    try {
+      const raw = await readBody(req, 10_000);
+      if (path === '/oauth/register') {
+        let doc = null;
+        try { doc = JSON.parse(raw); } catch { /* register says what to send */ }
+        return answer(201, oauth.register(doc));
+      }
+      const form = new URLSearchParams(raw);
+      if (path === '/oauth/token') return answer(200, oauth.token(form));
+      oauth.revoke(form);
+      return answer(200);
+    } catch (err) {
+      if (!(err instanceof OAuthError)) throw err;
+      return answer(err.status, { error: err.code, error_description: err.message });
+    }
+  }
+
+  // The page that asks: which app, what it can do, Allow or Cancel.
+  async function connectApp(req, res, url) {
+    if (!['GET', 'HEAD', 'POST'].includes(req.method)) return res.writeHead(405, { Allow: 'GET, HEAD, POST' }).end();
+    const page = (status, props) => res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': CONNECT_CSP }).end(connectAppPage(props));
+    const user = sessionUser(req);
+    const here = connectPath(`${url.pathname}${url.search}`);
+    if (!here) return page(400, { error: 'That link is missing something. Try connecting again from the app.' });
+    if (!user) return page(200, { signIn: `/login/google?${new URLSearchParams({ back: here })}` });
+    if (!allowedEmails.has(user.email)) return page(403, { email: user.email, error: 'This account can only look at sites shared with it, so it has nothing to connect.' });
+    let ask;
+    try {
+      ask = await oauth.readAsk(url.searchParams);
+    } catch (err) {
+      if (!(err instanceof OAuthError)) throw err;
+      return page(err.status, { error: err.message });
+    }
+    if (req.method !== 'POST') return page(200, { email: user.email, app: ask.client.name, place: ask.place, action: here, switchTo: `/login/google?${new URLSearchParams({ back: here })}` });
+    return seeOther(res, (await formBody(req)).get('answer') === 'allow' ? oauth.allow(ask, user) : oauth.deny(ask));
+  }
+
+  // Tokens a signed-in user makes, lists and revokes for their agents, and the apps that signed in.
   function tokenRoutes(req, res, url, user) {
     const json = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
     if (req.method !== 'GET' && req.headers['x-studio'] !== '1') return json(403, { error: 'Missing X-Studio header.' });
     if (url.pathname === '/api/mcp/tokens' && req.method === 'GET') {
       const tokens = db.prepare('SELECT id, label, created_at AS createdAt, last_used AS lastUsed, expires_at AS expiresAt FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC').all(user.id);
-      return json(200, { url: `${origin}/mcp`, days: TOKEN_DAYS, defaultDays: DEFAULT_TOKEN_DAYS, tokens: tokens.map((t) => ({ ...t, expired: t.expiresAt !== null && t.expiresAt <= now() })) });
+      return json(200, { url: `${origin}/mcp`, days: TOKEN_DAYS, defaultDays: DEFAULT_TOKEN_DAYS, tokens: tokens.map((t) => ({ ...t, expired: t.expiresAt !== null && t.expiresAt <= now() })), apps: oauth.list(user.id) });
     }
     if (url.pathname === '/api/mcp/tokens' && req.method === 'POST') {
       return readBody(req, 10_000).then((raw) => {
@@ -475,6 +540,11 @@ export function createGateway({
     const revoke = url.pathname.match(/^\/api\/mcp\/tokens\/([a-f0-9]{12})$/);
     if (revoke && req.method === 'DELETE') {
       db.prepare('DELETE FROM mcp_tokens WHERE id = ? AND user_id = ?').run(revoke[1], user.id);
+      return json(200, { ok: true });
+    }
+    const app = url.pathname.match(/^\/api\/mcp\/apps\/([a-f0-9]{12})$/);
+    if (app && req.method === 'DELETE') {
+      oauth.remove(app[1], user.id);
       return json(200, { ok: true });
     }
     return json(404, { error: 'Not found' });
@@ -599,7 +669,7 @@ export function createGateway({
     const infoRes = await fetchImpl(USERINFO_URL, { headers: { Authorization: `Bearer ${token.access_token}` } });
     const info = await infoRes.json().catch(() => ({}));
     if (!infoRes.ok || !info.email || info.email_verified !== true) throw new Error('Google did not confirm an email address.');
-    return { email: String(info.email).toLowerCase(), token, consented: pending.consent, viewer: pending.viewer, connect: pending.connect, then: pending.then, extras: pending.extras || [] };
+    return { email: String(info.email).toLowerCase(), token, consented: pending.consent, viewer: pending.viewer, connect: pending.connect, then: pending.then, back: pending.back, extras: pending.extras || [] };
   }
 
   // "Sign in with Google" on the Google card (?connect=1): the sign-in also connects
@@ -705,8 +775,16 @@ export function createGateway({
     // The free tools, the guides, the sitemap and llms.txt for all of kauzl.com come from the static host.
     if (toolsOrigin && (STATIC_PREFIX.test(url.pathname) || url.pathname === '/sitemap.xml' || url.pathname === '/llms.txt')) return proxyTools(req, res, url);
 
+    // How an assistant finds out where to sign in, and OpenAI's check that this domain is ours.
+    if (url.pathname.startsWith('/.well-known/')) {
+      const doc = oauth.wellKnown(url.pathname);
+      if (doc) return res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' }).end(JSON.stringify(doc));
+      const proof = url.pathname === '/.well-known/openai-apps-challenge' && String(env.OPENAI_APPS_CHALLENGE || '').trim();
+      return res.writeHead(proof ? 200 : 404, { 'Content-Type': 'text/plain' }).end(proof || 'Not found');
+    }
     // Agents, not browsers: a token instead of a session (checked inside).
     if (url.pathname === '/mcp') return handleMcp(req, res);
+    if (['/oauth/register', '/oauth/token', '/oauth/revoke'].includes(url.pathname)) return oauthCall(req, res, url.pathname);
 
     // The iPhone app, not a page: no Origin to check. Another site can't send this
     // header without asking first, and nothing here says yes.
@@ -717,6 +795,7 @@ export function createGateway({
       return res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Cross-site request refused.');
     }
 
+    if (url.pathname === '/oauth/authorize') return connectApp(req, res, url);
     if (url.pathname === '/waitlist') return waitlistRoutes(req, res, url);
     // Use Kauzl in this browser, no sign-in.
     if (url.pathname === '/start') {
@@ -751,7 +830,7 @@ export function createGateway({
       // the optional other way: sign in with Google for the data too (?add=bigquery,logging).
       const connect = url.searchParams.has('connect') && !viewer && !challenge;
       const extras = String(url.searchParams.get('add') || '').split(',').filter((k) => Object.hasOwn(EXTRA_SCOPES, k));
-      loginStates.set(state, { expires: now() + 10 * 60_000, consent, viewer, connect, extras, challenge, then });
+      loginStates.set(state, { expires: now() + 10 * 60_000, consent, viewer, connect, extras, challenge, then, back: connectPath(url.searchParams.get('back')) });
       const params = new URLSearchParams(!connect ? {
         client_id: env.GOOGLE_CLIENT_ID,
         redirect_uri: `${origin}/login/callback`,
@@ -776,7 +855,7 @@ export function createGateway({
       const challenge = loginStates.get(url.searchParams.get('state'))?.challenge;
       try {
         if (url.searchParams.get('error')) throw new Error('Sign-in was cancelled.');
-        const { email, token, consented, viewer, connect, extras, then } = await finishLogin(url.searchParams.get('code'), url.searchParams.get('state'));
+        const { email, token, consented, viewer, connect, extras, then, back } = await finishLogin(url.searchParams.get('code'), url.searchParams.get('state'));
         if (!mayEnter(email)) {
           // They told us who they are, so they're on the waitlist now.
           if (!waitlistBusy()) joinWaitlist(email, 'sign-in');
@@ -792,6 +871,7 @@ export function createGateway({
         const done = connect && allowedEmails.has(email) ? await connectGoogle(user, email, token, consented) : true;
         if (!done) return res.writeHead(302, { Location: `/login/google?connect=1&consent=1${extras.length ? `&add=${extras.join(',')}` : ''}` }).end();
         if (connect) return res.writeHead(302, { Location: '/#/account?i=google' }).end();
+        if (back) return res.writeHead(302, { Location: back }).end();
         if (then && allowedEmails.has(email)) return res.writeHead(302, { Location: `/auth/${then}` }).end();
         // With kauzl.com's analytics on, pass through a page that records the sign-in.
         return res.writeHead(302, { Location: tagId ? `/signed-in?e=${firstTime ? 'sign_up' : 'login'}` : '/' }).end();
@@ -864,7 +944,7 @@ export function createGateway({
     // In this browser, no sign-in: their own app, everything it does, nothing tied to an account.
     if (user.browser) {
       if (url.pathname === '/api/me') return jsonOut(res, 200, { email: '', hosted: true, viewer: false, browser: true });
-      if (url.pathname === '/api/shares' || url.pathname === '/api/mcp/tokens' || url.pathname.startsWith('/api/mcp/tokens/')) {
+      if (url.pathname === '/api/shares' || AGENT_API.test(url.pathname)) {
         return jsonOut(res, 403, { error: 'Sign in with an invited account to share sites or connect Claude.', kind: 'browser-only' });
       }
       if (url.pathname === '/api/state' && req.method === 'GET') {
@@ -882,7 +962,7 @@ export function createGateway({
       const from = new Date(now() - 371 * 864e5).toISOString().slice(0, 10);
       return jsonOut(res, 200, { today: new Date(now()).toISOString().slice(0, 10), days: db.prepare('SELECT day FROM activity WHERE user_id = ? AND day >= ? ORDER BY day').all(user.id, from).map((r) => r.day) });
     }
-    if (invited && (url.pathname === '/api/mcp/tokens' || url.pathname.startsWith('/api/mcp/tokens/'))) return tokenRoutes(req, res, url, user);
+    if (invited && AGENT_API.test(url.pathname)) return tokenRoutes(req, res, url, user);
     if (invited && url.pathname === '/api/shares') return shareRoutes(req, res, url, user);
 
     // A site shared with this person: its reads go to the owner's app.
