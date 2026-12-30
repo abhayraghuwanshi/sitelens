@@ -11,8 +11,9 @@
 // Google keeps a store listing's Analytics property to the people who publish the
 // extension, so a service account can't be added to it.
 
-import { randomBytes, createSign, createPrivateKey } from 'node:crypto';
+import { createSign, createPrivateKey } from 'node:crypto';
 import { cleanToken } from '../shared/sitelens/ga4.js';
+import { createStartedSignIns } from './started-sign-ins.mjs';
 
 // What signing in with Google asks for every time.
 export const BASE_SCOPES = [
@@ -87,7 +88,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
   const clientId = env.GOOGLE_CLIENT_ID || '';
   const clientSecret = env.GOOGLE_CLIENT_SECRET || '';
   const redirectUri = env.GOOGLE_REDIRECT_URI || `http://127.0.0.1:${port}/auth/callback`;
-  const pendingStates = new Map();
+  const started = createStartedSignIns(store);
   let refreshing = null;
   let refreshingInstalls = null;
 
@@ -251,10 +252,9 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
     // extras: names from EXTRA_SCOPES to ask for on top of the base. Ones granted
     // before stay granted (include_granted_scopes), so signing in again loses nothing.
     // installs: the second sign-in, for extension installs only.
-    startUrl(extras = [], { installs = false } = {}) {
+    async startUrl(extras = [], { installs = false } = {}) {
       if (!this.oauthAvailable) throw new AuthError('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable Google sign-in.');
-      const state = randomBytes(18).toString('base64url');
-      pendingStates.set(state, { expires: Date.now() + 10 * 60_000, installs });
+      const state = await started.add({ provider: 'google', installs }, 10);
       const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -269,9 +269,8 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
     },
 
     async finish({ code, state }) {
-      const pending = pendingStates.get(state);
-      pendingStates.delete(state);
-      if (!pending || pending.expires < Date.now()) throw new AuthError('Sign-in link expired or was not started here. Try again.');
+      const pending = await started.take(state);
+      if (pending?.provider !== 'google') throw new AuthError('Sign-in link expired or was not started here. Try again.');
       const res = await fetchImpl(TOKEN_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

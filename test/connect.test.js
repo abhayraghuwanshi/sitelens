@@ -22,11 +22,27 @@ async function withStore(fn) {
   }
 }
 
-test('connect buttons stay hidden until the server has client credentials', () => {
+test('connect buttons stay hidden until the server has client credentials', async () => {
   const connect = createConnect({ store: null, env: {}, baseUrl: 'https://x.test' });
   assert.equal(connect.available('bing'), false);
-  assert.throws(() => connect.startUrl('vercel'), /isn’t set up/);
+  await assert.rejects(connect.startUrl('vercel'), /isn’t set up/);
 });
+
+test('a sign-in under way survives a restart, and its link works once and not for long', async () => withStore(async (store) => {
+  let clock = 1_000_000;
+  const server = () => createConnect({ store: createStore(store.dir), env: ENV, baseUrl: 'https://x.test', fetchImpl: async () => Response.json({ access_token: 'at', refresh_token: 'rt', expires_in: 3599 }), now: () => clock });
+  const start = async () => new URLSearchParams({ code: 'c', state: new URL(await server().startUrl('bing')).searchParams.get('state') });
+  const back = await start();
+  await assert.rejects(server().finish('vercel', await start()), /was not started here/, 'started for another service');
+  await server().finish('bing', back);
+  assert.equal((await createStore(store.dir).get()).sources.bingOAuth.accessToken, 'at');
+  await assert.rejects(server().finish('bing', back), /was not started here/, 'used');
+  const late = await start();
+  clock += 16 * 60_000;
+  await assert.rejects(server().finish('bing', late), /expired/);
+  for (let i = 0; i < 25; i++) await start();
+  assert.equal(Object.keys((await createStore(store.dir).get()).startedSignIns).length, 20);
+}));
 
 test('Connect Bing: code for tokens, then API calls carry a Bearer token and refresh it', async () => withStore(async (store) => {
   const calls = [];
@@ -47,7 +63,7 @@ test('Connect Bing: code for tokens, then API calls carry a Bearer token and ref
     throw new Error(`unexpected ${u}`);
   };
   const connect = createConnect({ store, env: ENV, baseUrl: 'https://x.test', fetchImpl, now: () => clock });
-  const start = new URL(connect.startUrl('bing'));
+  const start = new URL(await connect.startUrl('bing'));
   assert.equal(start.searchParams.get('scope'), 'webmaster.read');
   await assert.rejects(connect.finish('bing', new URLSearchParams({ code: 'c', state: 'forged' })), /expired or was not started here/);
   await connect.finish('bing', new URLSearchParams({ code: 'c', state: start.searchParams.get('state') }));
@@ -82,7 +98,7 @@ test('Connect Vercel: the install hands back a token for its team', async () => 
     throw new Error(`unexpected ${u}`);
   };
   const connect = createConnect({ store, env: ENV, baseUrl: 'https://x.test', fetchImpl });
-  const start = new URL(connect.startUrl('vercel'));
+  const start = new URL(await connect.startUrl('vercel'));
   assert.equal(start.pathname, '/integrations/sitelens/new');
   await connect.finish('vercel', new URLSearchParams({ code: 'c', state: start.searchParams.get('state'), teamId: 'team_abcdef123' }));
   const vercel = createVercel({ store, env: {}, fetchImpl });
@@ -122,7 +138,7 @@ test('Connect GitHub: signs in, sends a first-timer on to install, and refreshes
     throw new Error(`unexpected ${u}`);
   };
   const connect = createConnect({ store, env: ENV, baseUrl: 'https://x.test', fetchImpl, now: () => clock });
-  const start = new URL(connect.startUrl('github'));
+  const start = new URL(await connect.startUrl('github'));
   assert.equal(start.origin + start.pathname, 'https://github.com/login/oauth/authorize');
 
   // No installation yet: on to GitHub's install page, whose return is accepted.
@@ -165,7 +181,7 @@ test('Connect PostHog needs nothing set up: the document says who asks, and the 
   const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl, now: () => clock });
   assert.equal(connect.available('posthog'), true);
   const doc = clientDocument('https://x.test');
-  const start = new URL(connect.startUrl('posthog')).searchParams;
+  const start = new URL(await connect.startUrl('posthog')).searchParams;
   assert.equal(start.get('client_id'), doc.client_id);
   assert.ok(doc.redirect_uris.includes(start.get('redirect_uri')));
   assert.equal(start.get('code_challenge_method'), 'S256');
@@ -214,7 +230,7 @@ test('Connect Plausible needs nothing set up, and a pasted key and server make w
   const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl });
   assert.equal(connect.available('plausible'), true);
   const doc = clientDocument('https://x.test');
-  const link = new URL(connect.startUrl('plausible'));
+  const link = new URL(await connect.startUrl('plausible'));
   const start = link.searchParams;
   assert.equal(link.origin + link.pathname, 'https://plausible.io/login/oauth/authorize');
   assert.equal(start.get('client_id'), doc.client_id);
@@ -233,7 +249,7 @@ test('an answer that doesn’t say it’s from Plausible is refused before its c
   const { seen, fetchImpl } = fakePlausibleSignIn();
   const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl });
   for (const iss of [undefined, 'https://evil.example']) {
-    const state = new URL(connect.startUrl('plausible')).searchParams.get('state');
+    const state = new URL(await connect.startUrl('plausible')).searchParams.get('state');
     await assert.rejects(connect.finish('plausible', new URLSearchParams({ code: 'c', state, ...(iss ? { iss } : {}) })), /didn’t come from Plausible/);
   }
   assert.equal(seen.tokens.length, 0);
@@ -243,7 +259,7 @@ async function signedIn(store, options, clock = { at: Date.parse('2026-10-30T12:
   const fake = fakePlausibleSignIn(options);
   const now = () => clock.at;
   const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl: fake.fetchImpl, now });
-  await connect.finish('plausible', new URLSearchParams({ ...BACK, state: new URL(connect.startUrl('plausible')).searchParams.get('state') }));
+  await connect.finish('plausible', new URLSearchParams({ ...BACK, state: new URL(await connect.startUrl('plausible')).searchParams.get('state') }));
   return { ...fake, clock, now, plausible: createPlausible({ store, env: { PLAUSIBLE_API_KEY: 'from-env' }, fetchImpl: fake.fetchImpl, now }) };
 }
 
@@ -292,7 +308,7 @@ test('Connect Netlify shows once it is registered, and its token works like a pa
     return Response.json([]);
   };
   const connect = createConnect({ store, env, baseUrl: 'https://x.test', fetchImpl });
-  const start = new URL(connect.startUrl('netlify')).searchParams;
+  const start = new URL(await connect.startUrl('netlify')).searchParams;
   await connect.finish('netlify', new URLSearchParams({ code: 'c', state: start.get('state') }));
   assert.equal((await store.get()).sources.netlifyToken, 'nt');
   assert.equal((await createNetlify({ store, env, fetchImpl }).status()).tokenSource, 'oauth');
@@ -313,7 +329,7 @@ test('Connect Cloudflare asks to read analytics and the list of sites, and its s
   };
   await store.update((s) => { s.sources = { cloudflareAnalyticsToken: 'pasted' }; });
   const connect = createConnect({ store, env, baseUrl: 'https://x.test', fetchImpl, now });
-  const start = new URL(connect.startUrl('cloudflare'));
+  const start = new URL(await connect.startUrl('cloudflare'));
   assert.equal(start.origin + start.pathname, 'https://dash.cloudflare.com/oauth2/auth');
   assert.equal(start.searchParams.get('scope'), 'account-analytics.read account-settings.read offline_access');
   await connect.finish('cloudflare', new URLSearchParams({ code: 'c', state: start.searchParams.get('state') }));

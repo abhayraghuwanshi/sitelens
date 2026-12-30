@@ -853,7 +853,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     if (url.pathname === '/auth/google') {
       try {
         // ?add=bigquery,logging asks for those permissions too; ?for=installs is the second sign-in.
-        res.writeHead(302, { Location: auth.startUrl(String(url.searchParams.get('add') || '').split(','), { installs: url.searchParams.get('for') === 'installs' }) }).end();
+        res.writeHead(302, { Location: await auth.startUrl(String(url.searchParams.get('add') || '').split(','), { installs: url.searchParams.get('for') === 'installs' }) }).end();
       } catch (err) {
         redirectWithError(res, appUrl, err.message);
       }
@@ -875,7 +875,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     if (linking) {
       const [, name, callback] = linking;
       try {
-        if (!callback) return res.writeHead(302, { Location: connect.startUrl(name) }).end();
+        if (!callback) return res.writeHead(302, { Location: await connect.startUrl(name) }).end();
         const result = await connect.finish(name, url.searchParams);
         if (result?.next) return res.writeHead(302, { Location: result.next }).end();
         if (name === 'github') {

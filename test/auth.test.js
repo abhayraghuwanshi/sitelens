@@ -76,15 +76,15 @@ test('a bad service account key is refused before anything is saved', async () =
   assert.equal(state.auth, null);
 });
 
-test('Google sign-in asks for Analytics and Search Console; BigQuery and logs only when added', () => {
+test('Google sign-in asks for Analytics and Search Console; BigQuery and logs only when added', async () => {
   const auth = createAuth({ store: memoryStore({ auth: null }), port: 1, env, fetchImpl: async () => new Response('{}') });
-  const scope = (extras) => new URL(auth.startUrl(extras)).searchParams.get('scope');
-  assert.match(scope(), /analytics\.readonly/);
-  assert.match(scope(), /webmasters\.readonly/);
-  assert.doesNotMatch(scope(), /bigquery|logging/);
-  assert.match(scope(['bigquery']), /auth\/bigquery/);
-  assert.doesNotMatch(scope(['bigquery', 'nope']), /logging|nope/);
-  assert.match(scope(['logging']), /logging\.read/);
+  const scope = async (extras) => new URL(await auth.startUrl(extras)).searchParams.get('scope');
+  assert.match(await scope(), /analytics\.readonly/);
+  assert.match(await scope(), /webmasters\.readonly/);
+  assert.doesNotMatch(await scope(), /bigquery|logging/);
+  assert.match(await scope(['bigquery']), /auth\/bigquery/);
+  assert.doesNotMatch(await scope(['bigquery', 'nope']), /logging|nope/);
+  assert.match(await scope(['logging']), /logging\.read/);
   // A service account still gets every data scope: there's no consent screen to verify.
   assert.ok(SERVICE_SCOPES.some((s) => s.endsWith('/bigquery')) && SERVICE_SCOPES.some((s) => s.endsWith('logging.read')));
 });
@@ -100,8 +100,8 @@ test('a second sign-in reads extension installs, and the service account keeps t
   };
   const auth = createAuth({ store: memoryStore(state), port: 1, env, fetchImpl });
   assert.equal(await auth.installsToken(), 'sa', 'the main connection until there is a second one');
-  const begin = () => new URL(auth.startUrl([], { installs: true })).searchParams;
-  const asked = begin();
+  const begin = async () => new URL(await auth.startUrl([], { installs: true })).searchParams;
+  const asked = await begin();
   assert.equal(asked.get('scope'), scope);
   assert.deepEqual(await auth.finish({ code: 'c', state: asked.get('state') }), { installs: true });
   assert.equal(state.auth.mode, 'service');
@@ -119,7 +119,7 @@ test('a second sign-in reads extension installs, and the service account keeps t
   await auth.signOutInstalls();
   assert.equal(await auth.installsToken(), 'sa');
   scope = 'openid email';
-  await assert.rejects(auth.finish({ code: 'c', state: begin().get('state') }), /tick the Google Analytics box/);
+  await assert.rejects(auth.finish({ code: 'c', state: (await begin()).get('state') }), /tick the Google Analytics box/);
   assert.equal(state.installsAuth, null);
 });
 
@@ -128,7 +128,7 @@ test('signing in with Google keeps the key it replaces, and signing out brings i
   const fetchImpl = async (url, init) => (String(url).includes('tokeninfo') ? Response.json({ email: 'me@x.com', scope: 'openid', expires_in: 3600 })
     : Response.json({ access_token: new URLSearchParams(String(init.body)).get('grant_type') === 'authorization_code' ? 'mine' : 'sa', refresh_token: 'r', expires_in: 3600 }));
   const auth = createAuth({ store: memoryStore(state), port: 1, env, fetchImpl });
-  const signIn = async () => auth.finish({ code: 'c', state: new URL(auth.startUrl()).searchParams.get('state') });
+  const signIn = async () => auth.finish({ code: 'c', state: new URL(await auth.startUrl()).searchParams.get('state') });
   const { email } = await auth.useServiceAccount(keyFile);
   await signIn();
   await signIn(); // twice: the key stays kept

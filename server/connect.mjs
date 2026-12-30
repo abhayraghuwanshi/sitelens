@@ -25,6 +25,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { EngineError } from './engines.mjs';
+import { createStartedSignIns } from './started-sign-ins.mjs';
 
 export const PLAUSIBLE_MCP = 'https://plausible.io/mcp';
 export const SUPABASE_API = 'https://api.supabase.com';
@@ -102,33 +103,29 @@ export const clientDocument = (baseUrl) => ({
 });
 
 export function createConnect({ store, env = process.env, baseUrl, fetchImpl = fetch, now = Date.now }) {
-  const states = new Map(); // state → { provider, expires }
+  const started = createStartedSignIns(store, now);
   const redirectUri = (name) => `${baseUrl}/auth/${name}/callback`;
 
   function available(name) {
     return Boolean(PROVIDERS[name]?.env.every((k) => env[k]));
   }
 
-  function startUrl(name) {
+  async function startUrl(name) {
     if (!available(name)) throw new EngineError(`Connecting ${PROVIDERS[name].label} isn’t set up on this server. Paste a key instead.`, { status: 409 });
-    const state = randomBytes(18).toString('base64url');
-    const pending = { provider: name, expires: now() + 15 * 60_000 };
-    states.set(state, pending);
     const { authUrl, asks, resource } = PROVIDERS[name];
-    const proof = () => {
-      pending.verifier = randomBytes(32).toString('base64url');
-      return { code_challenge: createHash('sha256').update(pending.verifier).digest('base64url'), code_challenge_method: 'S256' };
-    };
+    const verifier = randomBytes(32).toString('base64url');
+    const state = await started.add({ provider: name, verifier }, 15);
+    const proof = { code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' };
     if (asks) {
       return `${authUrl}?${new URLSearchParams({
-        response_type: 'code', client_id: documentUrl(baseUrl), redirect_uri: redirectUri(name), ...asks, ...(resource ? { resource } : {}), ...proof(), state })}`;
+        response_type: 'code', client_id: documentUrl(baseUrl), redirect_uri: redirectUri(name), ...asks, ...(resource ? { resource } : {}), ...proof, state })}`;
     }
     if (name === 'supabase') {
-      return `${authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.SUPABASE_CLIENT_ID, redirect_uri: redirectUri('supabase'), ...proof(), state })}`;
+      return `${authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.SUPABASE_CLIENT_ID, redirect_uri: redirectUri('supabase'), ...proof, state })}`;
     }
     if (name === 'cloudflare') {
       // offline_access is what makes it send a refresh token.
-      return `${authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.CLOUDFLARE_CLIENT_ID, redirect_uri: redirectUri('cloudflare'), scope: 'account-analytics.read account-settings.read offline_access', ...proof(), state })}`;
+      return `${authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.CLOUDFLARE_CLIENT_ID, redirect_uri: redirectUri('cloudflare'), scope: 'account-analytics.read account-settings.read offline_access', ...proof, state })}`;
     }
     if (name === 'netlify') {
       return `${PROVIDERS.netlify.authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.NETLIFY_CLIENT_ID, redirect_uri: redirectUri('netlify'), state })}`;
@@ -157,11 +154,10 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
   async function finish(name, query) {
     if (query.get('error')) throw new EngineError(`${PROVIDERS[name].label} sign-in was cancelled.`);
     const state = query.get('state');
-    const pending = states.get(state);
-    states.delete(state);
+    const pending = state ? await started.take(state) : null;
     // Vercel and a GitHub install only hand back the state when they started here.
     if (state || !['vercel', 'github'].includes(name)) {
-      if (!pending || pending.provider !== name || pending.expires < now()) throw new EngineError('That link expired or was not started here. Try again.');
+      if (pending?.provider !== name) throw new EngineError('That link expired or was not started here. Try again.');
     }
     const { asks, issuer, resource } = PROVIDERS[name];
     if (issuer && query.get('iss') !== issuer) throw new EngineError(`That answer didn’t come from ${PROVIDERS[name].label}. Try again.`);
@@ -181,8 +177,7 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
       });
       const installs = res.ok ? await res.json() : null;
       if (installs && !installs.total_count) {
-        const next = randomBytes(18).toString('base64url');
-        states.set(next, { provider: 'github', expires: now() + 15 * 60_000 });
+        const next = await started.add({ provider: 'github' }, 15);
         return { next: `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new?${new URLSearchParams({ state: next })}` };
       }
       return {};

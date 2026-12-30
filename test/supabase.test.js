@@ -79,7 +79,7 @@ async function setup(fn) {
     const databases = createDatabases({ ...base, metrics });
     const supabase = createSupabase({ ...base, metrics, connect });
     const signIn = async () => {
-      const start = new URL(connect.startUrl('supabase'));
+      const start = new URL(await connect.startUrl('supabase'));
       state.challenge = start.searchParams.get('code_challenge');
       await connect.finish('supabase', new URLSearchParams({ code: 'c', state: start.searchParams.get('state') }));
       return start;
