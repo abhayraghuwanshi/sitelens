@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { tidyDeploy } from '@shared/deploy.js';
-import { SOURCES, aroundText, afterText, brandOf, figuresOf, isFrom, lookOf, newsLook, fromText, placeName, toneOf, whatText } from '@shared/news.js';
-import { BrandIcon as BrandTile, hasBrand } from '../components/BrandIcon.jsx';
+import { SOURCES, aroundText, afterText, brandOf, figuresOf, isFrom, lookOf, newsLook, placesOf, toneOf, whatText } from '@shared/news.js';
+import { BrandIcon as BrandTile, brandNames, hasBrand } from '../components/BrandIcon.jsx';
 import { LimitCard, NumberCard, PictureCard } from '../components/PostCards.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
@@ -85,12 +85,19 @@ export function Feed({ feed, own = false, children }) {
   );
 }
 
+// A post's first line: whose news it is, then where it came from. In one product's own feed its name would only
+// repeat, so the place stands there. What you or Claude wrote says so in its tag.
+function whoIs(product, entries, own) {
+  const [first = 'Kauzl', ...rest] = placesOf(entries, brandNames);
+  if (own) return [first, rest.join(', ')];
+  return [product.label, entries.every((e) => (e.via || []).every((h) => h === 'you' || h === 'claude')) ? '' : [first, ...rest].join(', ')];
+}
+
 // Nearly full: above the posts until it's fixed, and it opens the numbers behind it.
 function Warning({ w, own }) {
   const { product } = w;
-  const from = fromText([w]);
   const brand = brandOf([w]);
-  const [name, others] = own ? placeName(from) : [product.label, from];
+  const [name, others] = whoIs(product, [w], own);
   return (
     <article class="nx-fe k-warn">
       <a class="nx-fe-open" href={w.link} aria-label={`${product.label}: ${w.title}, ${w.app}`} />
@@ -107,15 +114,14 @@ function Warning({ w, own }) {
 const APP_LOOK = { first: ['First release', 'release'], users: ['In use', 'download'], version: ['Newest version', 'extension'], ratings: ['Ratings', 'star'], stars: ['Stars', 'star'] };
 function AppPost({ a, own }) {
   const [what, look] = APP_LOOK[a.about];
-  const from = fromText([a]);
-  const [name, others] = own ? placeName(from) : [a.product.label, from];
+  const [name, others] = whoIs(a.product, [a], own);
   return (
     <article class={`nx-fe k-app${a.url ? ' has-out' : ''}`}>
       <a class="nx-fe-open" href={a.link} aria-label={`${a.product.label}: ${a.title}`} />
       <Who product={a.product} brand={brandOf([a])} own={own} look={look} />
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>{a.when.charAt(0).toUpperCase() + a.when.slice(1)}</span><span class="nx-pill">{what}</span></span>
-        {a.figure ? <NumberCard figures={[{ ...a.figure, note: a.note }]} /> : <span class="nx-fe-line">{a.title}</span>}
+        {a.figure ? <NumberCard figures={[a.figure]} /> : <span class="nx-fe-line">{a.title}</span>}
         {a.quote && <span class="nx-fe-quote"><span>{a.quote}</span></span>}
         {a.text && <small>{a.text}</small>}
       </div>
@@ -171,8 +177,8 @@ function Entry({ item, own, when: [name, on] }) {
     : alert ? `#/inbox?tab=alerts&open=${encodeURIComponent(alert.alert)}` : pushPanel({ kind: 'ask', key: item.id });
   const tie = aroundText(item.around) || afterText(item.after);
   const what = whatText(kind, entries);
-  const from = fromText(entries);
-  const [who, others] = own ? placeName(from) : [product.label, from];
+  const [who, others] = whoIs(product, entries, own);
+  const from = placesOf(entries, brandNames).join(', ');
   const figures = figuresOf(kind, entries);
   const url = out(entries);
   return (

@@ -1,4 +1,5 @@
-// Who a piece of news in the feed came from, written like an account on a social site: @github, @reddit.
+// Who a piece of news in the feed came from, by a short key: github, reddit. The feed shows its logo and
+// its name (placesOf in shared/sitelens/news.js).
 // Only what the news itself says: its service, its link or its text. Nothing known, no name.
 
 const HOSTS = [

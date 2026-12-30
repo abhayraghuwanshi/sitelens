@@ -2,6 +2,7 @@
 // waiting for an answer, an update that didn't go live. Each is { who, card, sub }: `who` comes first
 // in the last line of the screen, `sub` is its small line when it's a row.
 import { tidyDeploy } from '../shared/sitelens/deploy.js';
+import { BRAND_NAMES } from '../shared/brand-marks.js';
 import { brandOf, fromText } from '../shared/sitelens/news.js';
 import { addDays } from './calendar.mjs';
 import { dayName, daysBetween, firstWords, lasting, line, localDay, onDay, openHome, openItem, openUrl, post, sentences, some, thing } from './phone-home-words.mjs';
@@ -24,7 +25,7 @@ export function downNeeds(sites, uptime) {
 
 // The object LimitSheet takes, as /api/phone/news gives it.
 const limitOf = ({ id, product, app, source, title, detail, figure, full, url, via }) => ({
-  id, key: product.key, product: product.label, site: product.site || '', host: product.host || '', demo: Boolean(product.demo), from: fromText([{ via }]), logo: brandOf([{ via }]), app, source, title, detail, figure, full, url,
+  id, key: product.key, product: product.label, site: product.site || '', host: product.host || '', demo: Boolean(product.demo), from: fromText([{ via }], BRAND_NAMES), logo: brandOf([{ via }]), app, source, title, detail, figure, full, url,
 });
 
 export function limitNeeds(warnings) {

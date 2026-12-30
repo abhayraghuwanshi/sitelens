@@ -25,20 +25,17 @@ export const newsLook = (name) => {
   return { icon, bg: HUES[hue][0], ink: HUES[hue][1], flip: name === 'down' };
 };
 
-// Who it came from, as "@github" (server/handles.mjs): each once, in the order they come.
-export const fromText = (entries) => [...new Set(entries.flatMap((e) => e.via || []))].map((h) => `@${h}`).join(' ');
-
 // The logo for where it came from: its name in BrandIcon.jsx, which may not have one (a newsletter).
 const LOGO = { googleanalytics: 'analytics', googlesearch: 'google', chromewebstore: 'extensions', edgeaddons: 'edge', firefoxaddons: 'firefox', hackernews: 'hn', redditads: 'reddit', xads: 'x', metaads: 'meta', linkedinads: 'linkedin', postgresql: 'postgres' };
 export const logosOf = (via) => (via || []).map((h) => LOGO[h] || h);
 export const brandOf = (entries) => logosOf(entries.flatMap((e) => e.via || []))[0] || '';
 
-// Who a post in one product's own feed is from: its first @name, then the others. The product's own
-// name would only repeat on every post.
-export function placeName(from) {
-  const [first = 'Kauzl', ...rest] = from.split(' ').filter(Boolean);
-  return [first, rest.join(' ')];
-}
+// Where it came from (server/handles.mjs), by the names people know: "Google Analytics", each once. `names` has
+// each logo's name (BrandIcon.jsx, brand-marks.js); a place without one is said as it is.
+const SAID = { googlesearch: 'Google Search', redditads: 'Reddit Ads', xads: 'X Ads', metaads: 'Meta Ads', linkedinads: 'LinkedIn Ads' };
+const nameOf = (h, names) => SAID[h] || names[LOGO[h] || h] || h.charAt(0).toUpperCase() + h.slice(1);
+export const placesOf = (entries, names) => [...new Set(entries.flatMap((e) => e.via || []).map((h) => nameOf(h, names)))];
+export const fromText = (entries, names) => placesOf(entries, names).join(', ');
 
 // What kind of news it is: the post's tag.
 const failed = (e) => e.type === 'deploy' && /^Failed /.test(e.text || '');

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFeed, createFeed, followed, mainResult, readChange } from '../server/feed.mjs';
-import { SOURCES, isFrom, logosOf, placeName, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
+import { SOURCES, isFrom, logosOf, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
 import { setHomeRepo, showsOnHome } from '../server/home-repos.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
 
@@ -195,7 +195,6 @@ test('what you note yourself is its own post, apart from the day’s alerts', ()
 });
 
 test('in one product’s feed a post is from the place it came from', () => {
-  assert.deepEqual([placeName('@supabase'), placeName('@github @reddit'), placeName('')], [['@supabase', ''], ['@github', '@reddit'], ['Kauzl', '']]);
   assert.deepEqual([logosOf(['googleanalytics', 'fly']), logosOf(undefined)], [['analytics', 'fly'], []]);
 });
 
@@ -209,7 +208,7 @@ test('an app you just added is in the feed from its first day, and nothing is to
   });
   const { apps } = await world().get();
   assert.deepEqual(apps.map((a) => [a.about, a.date, a.product.label, a.source, a.via[0]]), ['first', 'version', 'ratings'].map((x) => [x, '2026-12-26', 'Lab', 'app', 'appstore']));
-  assert.deepEqual([apps[1].quote, apps[2].figure, apps[2].note, apps[2].text], ['Dark mode', { value: '5', label: 'Out of 5, from 3 ratings' }, 'On the App Store', '']);
+  assert.deepEqual([apps[1].quote, apps[2].figure, apps[2].text], ['Dark mode', { value: '5', label: 'Out of 5, from 3 ratings' }, '']);
   assert.equal(apps[0].link, '#/extensions?item=own');
   // Its newest version is a post of its own already.
   const out = { id: 'cws-own-1.1', date: '2026-12-20', kind: 'extension', label: 'Lab v1.1', scope: 'ext:own' };

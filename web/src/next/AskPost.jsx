@@ -1,4 +1,5 @@
 import { fromText, ideasOf, postText, whatText } from '@shared/news.js';
+import { brandNames } from '../components/BrandIcon.jsx';
 import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { ErrorState, Loading } from '../components/ui.jsx';
@@ -36,9 +37,9 @@ export function AskPost({ id }) {
   const said = news.replace(`${whatText(kind, entries)}: `, '').replace(/^Your .+? post: /, '');
   return (
     <>
-      <p class="nx-ask-post"><small>{product.label} {fromText(entries)} · {dayOf(date)}</small>{said}</p>
+      <p class="nx-ask-post"><small>{[product.label, fromText(entries, brandNames), dayOf(date)].filter(Boolean).join(' · ')}</small>{said}</p>
       {product.site && <DayBody scope={product.site} site={{ id: product.site }} date={date} chat={false} />}
-      <Chat site={product.site} ideas={ideasOf(kind)} about={`${product.label}, ${date}, from ${fromText(entries) || 'Kauzl'}: ${news}`} />
+      <Chat site={product.site} ideas={ideasOf(kind)} about={`${product.label}, ${date}, from ${fromText(entries, brandNames) || 'Kauzl'}: ${news}`} />
     </>
   );
 }

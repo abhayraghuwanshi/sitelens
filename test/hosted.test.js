@@ -670,7 +670,8 @@ test('home offers the web and phone apps and the waitlist API rejects bad emails
   assert.match(home.body, /class="headline">I built a way to turn meeting notes into tasks/);
   assert.doesNotMatch(home.body, /Ask AI|Sample answer/);
   assert.match(home.body, /What did you do today/);
-  assert.match(home.body, /@googleanalytics/);
+  assert.match(home.body, /Google Analytics<\/span>/);
+  assert.doesNotMatch(home.body, />@\w/); // its logo and name, not a handle
   assert.match(home.body, /420 visits that day, usually 160/);
   for (const source of ['web', 'app', 'github', 'hosting', 'social']) {
     assert.ok(home.body.includes(`value="${source}" aria-pressed="false"`));

@@ -162,7 +162,7 @@ test('Fly nearly full: one alert at 80% and one when full, and it stays on top o
   for (const got of [home, one]) assert.deepEqual(got.warnings.map((w) => [w.product.label, w.app, w.title, w.full, w.via, w.source]), [['A', 'a-web', 'Disk is full', true, ['fly'], 'hosting']]);
   assert.deepEqual(home.items.flatMap((x) => x.entries.map((e) => e.text)), ['disk 86% used'], 'what’s on top isn’t a post as well');
   const phone = await createPhoneNews({ feed, calendar: { metrics: async () => null }, store: mem }).news();
-  assert.deepEqual(phone.warnings.map((w) => [w.key, w.from, w.logo, w.title]), [['site:s1', '@fly', 'fly', 'Disk is full']]);
+  assert.deepEqual(phone.warnings.map((w) => [w.key, w.from, w.logo, w.title]), [['site:s1', 'Fly.io', 'fly', 'Disk is full']]);
 
   assert.deepEqual((await hour(disk(3)))[1], [], 'gone once it’s fixed');
   await hour(disk(8.6));

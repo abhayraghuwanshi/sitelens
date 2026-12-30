@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { alertHandles, changeHandles, eventHandles, goalHandles, linkHandles } from '../server/handles.mjs';
 import { buildFeed } from '../server/feed.mjs';
 import { newsRow } from '../server/phone-news.mjs';
+import { BRAND_NAMES } from '../shared/brand-marks.js';
 import { fromText } from '../shared/sitelens/news.js';
 
 test('news is named after the service it came from', () => {
@@ -41,9 +42,11 @@ test('one post names each place once, on the web and the phone', () => {
   const shop = { key: 'site:s1', label: 'Shop', site: 's1' };
   const deploy = (source, n) => ({ date: '2026-12-28', kind: 'deploy', label: `Deploy v${n}`, source, scope: 'site:s1' });
   const [item] = buildFeed({ events: [deploy('vercel', 1), deploy('fly', 2), deploy('vercel', 3)], ownerOf: () => shop });
-  assert.equal(fromText(item.entries), '@vercel @fly');
-  assert.equal(newsRow(item).from, '@vercel @fly');
-  assert.equal(fromText([{ text: 'x' }]), '');
+  assert.equal(fromText(item.entries, BRAND_NAMES), 'Vercel, Fly.io');
+  assert.equal(newsRow(item).from, 'Vercel, Fly.io');
+  assert.equal(fromText([{ text: 'x' }], BRAND_NAMES), '');
+  // Google's search and its ads by name, one place said once, and a place Kauzl has no logo for as it is.
+  assert.equal(fromText([{ via: ['googleanalytics', 'googlesearch'] }, { via: ['googleanalytics', 'newsletter'] }], BRAND_NAMES), 'Google Analytics, Google Search, Newsletter');
 });
 
 test('the sample site’s deploys and releases have a name too', () => {

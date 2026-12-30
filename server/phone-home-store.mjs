@@ -101,7 +101,6 @@ export function feedApps(apps, { items, today, own }) {
     date: (x || apps.find((a) => a.product.key === card.key).listings[0])?.history?.[0]?.date || today,
     // Its words, without the ones about the phone's figures.
     text: figure ? '' : card.text,
-    note: x ? `${onStore(x).replace(/^o/, 'O')}` : 'On GitHub',
     source: x ? 'app' : 'github',
     via: x ? goalHandles({ source: 'installs' }, [x.store || 'chrome']) : ['github'],
     link: x ? `#/extensions?item=${encodeURIComponent(x.id)}` : repos.length === 1 ? `#/github?repo=${encodeURIComponent(repos[0].name)}` : '#/github',

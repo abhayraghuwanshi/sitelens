@@ -126,7 +126,7 @@ function postCard(post) {
       <summary>
         ${avatar(product, brand)}
         <span class="post-main">
-          <span class="post-meta"><b>${product.name}</b> <span title="${BRAND_NAMES[brand]}">${fromText([entry])}</span> · ${day} <span class="post-tag ${tone}">${tag}</span></span>
+          <span class="post-meta"><b>${product.name}</b> <span>${fromText([entry], BRAND_NAMES)}</span> · ${day} <span class="post-tag ${tone}">${tag}</span></span>
           ${postBody(kind, entry)}
           ${tie ? `<small class="tie"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 14l4-4M8.5 11.5l-2 2a3 3 0 0 0 4 4l2-2M15.5 12.5l2-2a3 3 0 0 0-4-4l-2 2"/></svg>${tie}</small>` : ''}
         </span>
