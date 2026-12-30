@@ -934,7 +934,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       const ctx = { wait: req.headers['x-studio-wait'] === '1', stale: false, refreshes: [] };
       try {
         const body = req.method === 'GET' ? {} : await readJson(req);
-        const data = await requestContext.run(ctx, () => route[2]({ match: url.pathname.match(route[1]), query: url.searchParams, body, req }));
+        const data = await requestContext.run(ctx, () => route[2]({ match: url.pathname.match(route[1]), query: url.searchParams, body, req, gone: () => whenGone(res) }));
         return send(res, 200, data ?? {}, ctx.stale ? { 'X-Studio-Stale': '1' } : {});
       } catch (err) {
         return sendError(res, err);
@@ -998,6 +998,13 @@ async function readJson(req) {
 function send(res, status, data, headers = {}) {
   res.writeHead(status === 502 ? 424 : status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(data));
+}
+
+// Aborts when whoever asked leaves before the answer, for work worth stopping then.
+function whenGone(res) {
+  const left = new AbortController();
+  res.once?.('close', () => { if (!res.writableEnded) left.abort(); });
+  return left.signal;
 }
 
 function sendError(res, err) {

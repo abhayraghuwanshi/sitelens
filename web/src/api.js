@@ -67,7 +67,7 @@ function followUp(path) {
     }));
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, { signal } = {}) {
   const counted = method === 'GET';
   if (counted && Date.now() < quietUntil) {
     const hit = answers.get(path);
@@ -81,6 +81,7 @@ async function request(method, path, body) {
       method,
       headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Studio': '1' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
     const text = await res.text().catch(() => '');
     let data = {};
@@ -103,7 +104,7 @@ export const api = {
     const hit = answers.get(path);
     return hit && Date.now() - hit.at < AGAIN ? Promise.resolve(JSON.parse(hit.text)) : request('GET', path);
   },
-  post: (path, body = {}) => request('POST', path, body),
+  post: (path, body = {}, options) => request('POST', path, body, options),
   del: (path) => request('DELETE', path, {}),
 };
 

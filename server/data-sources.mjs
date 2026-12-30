@@ -12,7 +12,8 @@
 //  - supabase: a project picked after signing in (connect.mjs), through Supabase's
 //    own endpoint for read-only queries. No password, so nothing is kept here but
 //    which project; `supabaseToken` (in the options) has the sign-in.
-//  - sqlite: a local file through node:sqlite, opened read-only. Desktop only.
+//  - sqlite: a local file through node:sqlite, opened read-only, in a process of its
+//    own (sqlite-read.mjs). Desktop only.
 //  - upstash: Redis over HTTP. It has no SQL, so metrics can't read it; only its
 //    own page (databases.mjs) does.
 //
@@ -23,20 +24,91 @@
 // net-guard.mjs); the driver then connects to that checked address, with the
 // name kept for TLS, so a DNS answer can't change in between.
 //
+// No query may hold Kauzl up: runOn gives each one TIMEOUT_MS and MAX_BYTES, and stops
+// it when whoever asked has gone.
+//
 // Secrets (connection strings, tokens) stay on the server; status() shows only
 // where a source points.
 
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { connect as connectTo, isIP } from 'node:net';
 import { EngineError } from './engines.mjs';
 import { isPrivateAddress } from './net-guard.mjs';
 import { SUPABASE_API, SUPABASE_ORG } from './connect.mjs';
 
 const TIMEOUT_MS = 20_000;
+const MAX_BYTES = 5 * 1024 * 1024; // more than this would fill a small server's memory, and hold it up while it's read
 const MAX_TABLES = 200;
 const text = (v, max = 400) => String(v ?? '').trim().slice(0, max);
 
 const fail = (message, kind = 'metric-source', hint = '') => new EngineError(message, { status: 502, kind, ...(hint ? { hint } : {}) });
+
+// ---------- keeping a query in bounds ----------
+
+const tooBig = () => fail('That’s more data than Kauzl can read at once (5 MB).', 'metric-query', 'Ask for fewer columns or rows, or leave out the big ones.');
+const tooSlow = (ms) => new EngineError(`The query was stopped after ${Math.round(ms / 1000)} seconds.`, { status: 504, kind: 'metric-query', hint: 'Ask for fewer days or rows. An index on the date column helps too.' });
+const stopped = () => new EngineError('The query was stopped.', { status: 409, kind: 'metric-stopped' });
+
+// An answer's JSON, given up on once it's too big. Null when it isn't JSON.
+async function readJson(res) {
+  if (!res.body) return res.json().catch(() => null);
+  const chunks = [];
+  let size = 0;
+  try {
+    for await (const chunk of res.body) {
+      size += chunk.byteLength;
+      if (size > MAX_BYTES) throw tooBig(); // leaving the loop ends the download
+      chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch (err) {
+    if (err instanceof EngineError) throw err;
+    return null;
+  }
+}
+
+// The connection a driver talks over. Counted here, under any encryption, because a driver
+// only hands over an answer once all of it is in memory.
+function countedSocket(host, port, { quit, signal }) {
+  const socket = connectTo({ host, port });
+  socket.setNoDelay(true);
+  const slow = setTimeout(() => socket.destroy(Object.assign(new Error('it didn’t answer in 10 seconds'), { code: 'ETIMEDOUT' })), 10_000);
+  socket.once('connect', () => clearTimeout(slow));
+  // Stopped: a moment for the database to be told, then hung up.
+  const hangUp = () => { setTimeout(() => socket.destroy(), socket.connecting ? 0 : 2000).unref(); };
+  if (signal.aborted) setTimeout(() => socket.destroy(), 2000).unref();
+  else signal.addEventListener('abort', hangUp, { once: true });
+  const timer = setInterval(() => {
+    if (socket.bytesRead <= MAX_BYTES) return;
+    quit(tooBig());
+    socket.destroy();
+  }, 20);
+  socket.once('close', () => { clearInterval(timer); clearTimeout(slow); });
+  return socket;
+}
+
+// SQLite answers on the thread that asks, so it gets a process that can be ended.
+function readSqlite(path, sql, params, signal) {
+  return new Promise((resolve, reject) => {
+    const child = fork(new URL('./sqlite-read.mjs', import.meta.url), { execArgv: ['--no-warnings'], serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    const end = () => child.kill('SIGKILL');
+    signal.addEventListener('abort', end, { once: true });
+    process.once('exit', end);
+    child.once('message', ({ rows, error, tooBig: big }) => {
+      if (rows) resolve(rows);
+      else reject(big ? tooBig() : fail(`SQLite: ${error}`, /no such|syntax/i.test(error) ? 'metric-query' : 'metric-source'));
+    });
+    child.once('error', (err) => reject(fail(`SQLite: ${err.message}`)));
+    child.once('exit', () => {
+      signal.removeEventListener('abort', end);
+      process.off('exit', end);
+      reject(stopped()); // unless it answered first
+    });
+    child.send({ path, sql, params, maxBytes: MAX_BYTES }, () => {});
+  });
+}
 
 // ---------- connection strings ----------
 
@@ -87,7 +159,7 @@ export const KINDS = {
     fields: [],
     check: (ds) => parseUrl(ds.secret, ['postgres:', 'postgresql:'], 'postgresql://user:password@host:5432/db'),
     where: (ds) => where(parseUrl(ds.secret, ['postgres:', 'postgresql:'], '')),
-    async run(ds, sql, params, { hosted }) {
+    async run(ds, sql, params, { hosted, signal, quit }) {
       const url = parseUrl(ds.secret, ['postgres:', 'postgresql:'], '');
       const host = await reachable(url.hostname, hosted);
       const { default: postgres } = await import('postgres');
@@ -104,13 +176,21 @@ export const KINDS = {
         prepare: false, // poolers (Supabase, Neon) in transaction mode can't keep prepared statements
         onnotice: () => {},
         connection: { application_name: 'kauzl' },
+        socket: async (_, to, port) => {
+          const socket = countedSocket(to, port, { quit, signal });
+          await once(socket, 'connect');
+          return socket;
+        },
       });
+      let query;
+      // Tells the database to stop too, so it isn't left working on an answer nobody reads.
+      signal.addEventListener('abort', () => query?.cancel()?.catch?.(() => {}), { once: true });
       try {
         return await db.begin('read only', async (tx) => {
           await tx.unsafe(`SET LOCAL statement_timeout = ${TIMEOUT_MS}`);
           // Never the simple protocol: it takes several statements, and a COMMIT would end the read-only transaction.
-          const rows = await tx.unsafe(sql, params, { simple: false });
-          return [...rows];
+          query = tx.unsafe(sql, params, { simple: false });
+          return [...await query];
         });
       } catch (err) {
         throw explain(err, 'Postgres');
@@ -130,11 +210,13 @@ export const KINDS = {
     fields: [],
     check: (ds) => parseUrl(ds.secret, ['mysql:'], 'mysql://user:password@host:3306/db'),
     where: (ds) => where(parseUrl(ds.secret, ['mysql:'], '')),
-    async run(ds, sql, params, { hosted }) {
+    async run(ds, sql, params, { hosted, signal, quit }) {
       const url = parseUrl(ds.secret, ['mysql:'], '');
       const host = await reachable(url.hostname, hosted);
       const { default: mysql } = await import('mysql2/promise');
       let conn;
+      const socket = countedSocket(host, Number(url.port) || 3306, { quit, signal });
+      signal.addEventListener('abort', () => socket.destroy(), { once: true });
       try {
         conn = await mysql.createConnection({
           host,
@@ -146,16 +228,21 @@ export const KINDS = {
           connectTimeout: 10_000,
           dateStrings: true, // DATE stays '2026-11-01', not local midnight
           supportBigNumbers: true,
+          stream: socket,
         });
-        await conn.query(`SET SESSION max_execution_time = ${TIMEOUT_MS}`).catch(() => {}); // MySQL only; MariaDB ignores
+        // The database stops it by itself too: MySQL knows the first, MariaDB the second.
+        await conn.query(`SET SESSION max_execution_time = ${TIMEOUT_MS}`).catch(() => {});
+        await conn.query(`SET SESSION max_statement_time = ${TIMEOUT_MS / 1000}`).catch(() => {});
         await conn.query('START TRANSACTION READ ONLY');
-        const [rows] = await conn.query({ sql, timeout: TIMEOUT_MS }, params);
+        const [rows] = await conn.query(sql, params);
         await conn.query('ROLLBACK').catch(() => {});
         return rows;
       } catch (err) {
         throw explain(err, 'MySQL');
       } finally {
-        conn?.end().catch(() => {});
+        if (signal.aborted) conn?.destroy();
+        else conn?.end().catch(() => {});
+        if (!conn) socket.destroy();
       }
     },
     tables: `SELECT table_name AS \`table\`, column_name AS \`column\`, data_type AS \`type\`
@@ -168,7 +255,7 @@ export const KINDS = {
     secret: { label: 'Auth token', placeholder: 'eyJhbGciOi… (turso db tokens create <db> --read-only)', help: 'A --read-only token is best.' },
     fields: [{ key: 'url', label: 'Database URL', placeholder: 'libsql://my-db-me.turso.io', pattern: /^(libsql|https):\/\/[a-z0-9.-]+(:\d+)?\/?$/i, hint: 'libsql://<db>-<org>.turso.io, from `turso db show <db> --url`.' }],
     where: (ds) => ds.config.url.replace(/^\w+:\/\//, ''),
-    async run(ds, sql, params, { fetchImpl }) {
+    async run(ds, sql, params, { fetchImpl, signal }) {
       const base = ds.config.url.replace(/^libsql:/i, 'https:').replace(/\/$/, '');
       const args = params.map((v) => (typeof v === 'number' ? { type: 'integer', value: String(v) } : { type: 'text', value: String(v) }));
       let res;
@@ -177,13 +264,13 @@ export const KINDS = {
           method: 'POST',
           headers: { Authorization: `Bearer ${ds.secret}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ requests: [{ type: 'execute', stmt: { sql, args } }, { type: 'close' }] }),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal,
         });
       } catch (err) {
         throw fail(`Couldn’t reach Turso: ${err.message}`);
       }
       if (res.status === 401 || res.status === 403) throw fail('Turso rejected the token.', 'metric-auth', 'Create one with `turso db tokens create <db> --read-only`.');
-      const data = await res.json().catch(() => ({}));
+      const data = await readJson(res) || {};
       const first = data.results?.[0];
       if (!res.ok || first?.type !== 'ok') throw fail(`Turso: ${first?.error?.message || data.message || `returned ${res.status}`}`, 'metric-query');
       const { cols = [], rows = [] } = first.response?.result || {};
@@ -201,8 +288,8 @@ export const KINDS = {
       { key: 'databaseId', label: 'Database ID', placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', pattern: /^[a-f0-9-]{36}$/, hint: 'Storage & Databases → D1 → your database, or `database_id` in wrangler.toml.' },
     ],
     where: (ds) => `D1 ${ds.config.databaseId.slice(0, 8)}…`,
-    async run(ds, sql, params, { fetchImpl }) {
-      return runD1({ accountId: ds.config.accountId, databaseId: ds.config.databaseId, secret: ds.secret, sql, params, fetchImpl });
+    async run(ds, sql, params, { fetchImpl, signal }) {
+      return runD1({ accountId: ds.config.accountId, databaseId: ds.config.databaseId, secret: ds.secret, sql, params, fetchImpl, signal });
     },
     tables: SQLITE_TABLES("AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\'"),
   },
@@ -214,19 +301,7 @@ export const KINDS = {
     secret: null,
     fields: [{ key: 'path', label: 'File path', placeholder: '/Users/me/app/data.db', pattern: /^(\/|~\/|[a-z]:\\)/i, hint: 'The full path to a .db / .sqlite file on this computer.' }],
     where: (ds) => ds.config.path.split(/[\\/]/).pop(),
-    async run(ds, sql, params) {
-      const { DatabaseSync } = await import('node:sqlite');
-      const path = ds.config.path.replace(/^~(?=\/)/, process.env.HOME || '~');
-      let db;
-      try {
-        db = new DatabaseSync(path, { readOnly: true, timeout: 5000 });
-        return db.prepare(sql).all(...params);
-      } catch (err) {
-        throw fail(`SQLite: ${err.message}`, /no such|syntax/i.test(err.message) ? 'metric-query' : 'metric-source');
-      } finally {
-        db?.close();
-      }
-    },
+    run: (ds, sql, params, { signal }) => readSqlite(ds.config.path.replace(/^~(?=\/)/, process.env.HOME || '~'), sql, params, signal),
     tables: SQLITE_TABLES(),
   },
 };
@@ -246,7 +321,7 @@ KINDS.supabase = {
     if (!/^[a-z]{20}$/.test(ref) || !SUPABASE_ORG.test(org)) throw new EngineError('Pick a project from your Supabase list.', { kind: 'validation' });
     return { ref, org, orgName: text(orgName, 80) };
   },
-  async run(ds, sql, _params, { fetchImpl, supabaseToken }) {
+  async run(ds, sql, _params, { fetchImpl, supabaseToken, signal }) {
     const token = await supabaseToken(ds.config.org);
     let res;
     try {
@@ -254,12 +329,12 @@ KINDS.supabase = {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: sql, disable_statement_timeout: false }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal,
       });
     } catch (err) {
       throw fail(`Couldn’t reach Supabase: ${err.message}`);
     }
-    const data = await res.json().catch(() => null);
+    const data = await readJson(res);
     if (res.ok && Array.isArray(data)) return data;
     if (res.status === 401) throw fail('Supabase needs connecting again.', 'metric-auth');
     if (res.status === 403) throw fail('Supabase doesn’t let Kauzl read this project.', 'metric-auth');
@@ -305,7 +380,7 @@ function explain(err, name) {
   return fail(`${name}: ${msg}`, 'metric-query');
 }
 
-export async function runD1({ accountId, databaseId, secret, sql, params, fetchImpl }) {
+export async function runD1({ accountId, databaseId, secret, sql, params, fetchImpl, signal = AbortSignal.timeout(TIMEOUT_MS) }) {
   const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
   let res;
   try {
@@ -313,12 +388,12 @@ export async function runD1({ accountId, databaseId, secret, sql, params, fetchI
       method: 'POST',
       headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ sql, params }),
-      signal: AbortSignal.timeout(25_000),
+      signal,
     });
   } catch (err) {
     throw fail(`Couldn’t reach Cloudflare: ${err.message}`);
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await readJson(res) || {};
   const message = data.errors?.map((e) => e.message).filter(Boolean).join(' ') || `Cloudflare returned ${res.status}.`;
   if (res.status === 401 || res.status === 403 || data.errors?.some((e) => e.code === 10000)) {
     throw fail(`Cloudflare rejected the token: ${message}`, 'metric-auth',
@@ -432,15 +507,36 @@ export function kindsForBrowser({ hosted = false } = {}) {
   };
 }
 
-// Runs one statement against a source. The caller has already bound the window.
-export async function runOn(ds, sql, params, { hosted = false, fetchImpl = fetch, env = {}, supabaseToken } = {}) {
+// Runs one statement against a source. The caller has already bound the window. It ends by
+// itself when it takes too long or brings too much; `signal` ends it sooner.
+export async function runOn(ds, sql, params, { hosted = false, fetchImpl = fetch, env = {}, supabaseToken, signal, timeoutMs = TIMEOUT_MS } = {}) {
   const kind = KINDS[ds.kind];
   if (!kind) throw fail('Unknown kind of database.');
   if (!kind.run) throw fail(`${kind.label} has no tables to query.`, 'metric-query');
   if (kind.desktopOnly && hosted) throw fail(`${kind.label} works in the desktop app only.`);
   const secret = ds.secret || (kind.secret?.optionalEnv ? env[kind.secret.optionalEnv] : '') || '';
   if (kind.secret && !secret) throw new EngineError(`${ds.name} has no ${kind.secret.label.toLowerCase()} yet.`, { status: 409, kind: 'needs-metric-token', hint: 'Open it under Databases and add one.' });
-  return kind.run({ ...ds, secret }, sql, params, { hosted, fetchImpl, supabaseToken });
+  const ending = new AbortController();
+  const quit = (reason) => ending.abort(reason);
+  const leave = () => quit(signal.reason instanceof EngineError ? signal.reason : stopped());
+  if (signal?.aborted) leave();
+  else signal?.addEventListener('abort', leave, { once: true });
+  const timer = setTimeout(() => quit(tooSlow(timeoutMs)), timeoutMs);
+  // Whatever a driver makes of being cut off, this is what the person is told, at once.
+  const cut = new Promise((_, reject) => {
+    if (ending.signal.aborted) reject(ending.signal.reason);
+    ending.signal.addEventListener('abort', () => reject(ending.signal.reason), { once: true });
+  });
+  cut.catch(() => {});
+  try {
+    ending.signal.throwIfAborted();
+    const running = kind.run({ ...ds, secret }, sql, params, { hosted, fetchImpl, supabaseToken, signal: ending.signal, quit });
+    running.catch(() => {});
+    return await Promise.race([running, cut]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', leave);
+  }
 }
 
 // Tables and their columns, for the editor. Also the connection test.

@@ -73,22 +73,25 @@ function Runner({ ds, kinds, site, databases, onDatabase }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null); // with the `sql` it answers
-  const asked = useRef(0);
+  const running = useRef(null); // stops the query under way
+  const stop = () => { running.current?.abort(); running.current = null; setBusy(false); };
+  useEffect(() => () => running.current?.abort(), []);
 
   // A first look has something to run. A query you wrote before comes back instead.
   useEffect(() => { if (!sql && samples.length) setSql(samples[0].sql); }, [tables.data]);
 
   async function run(query = sql) {
-    const n = ++asked.current;
+    running.current?.abort();
+    const mine = running.current = new AbortController();
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post(`/data-sources/${ds.id}/query`, { sql: query });
-      if (n === asked.current) setResult({ ...r, sql: query });
+      const r = await api.post(`/data-sources/${ds.id}/query`, { sql: query }, { signal: mine.signal });
+      if (mine === running.current) setResult({ ...r, sql: query });
     } catch (err) {
-      if (n === asked.current) { setError(err); setResult(null); }
+      if (mine === running.current) { setError(err); setResult(null); }
     } finally {
-      if (n === asked.current) setBusy(false);
+      if (mine === running.current) stop();
     }
   }
   const start = (sample) => { setTable(table.name); setSql(sample.sql); run(sample.sql); };
@@ -124,10 +127,11 @@ function Runner({ ds, kinds, site, databases, onDatabase }) {
         <form class="stack gap-12" onSubmit={(e) => { e.preventDefault(); run(); }}>
           <label class="field ds-query">Query
             <textarea rows={8} class="mono" spellcheck={false} value={sql} placeholder="SELECT …" onInput={(e) => setSql(e.currentTarget.value)} onKeyDown={onKey} />
-            <small>Read-only. <code>{'{{start}}'}</code> and <code>{'{{end}}'}</code> stand for the last 28 days.</small>
+            <small>Read-only. <code>{'{{start}}'}</code> and <code>{'{{end}}'}</code> stand for the last 28 days. A query is stopped after 20 seconds.</small>
           </label>
           <div class="row gap-8">
             <button type="submit" class="btn primary" disabled={busy || !sql.trim()}><Icon name="play" size={13} /> {busy ? 'Running…' : 'Run'}</button>
+            {busy && <button type="button" class="btn" onClick={stop}>Stop</button>}
             <span class="muted small rq-key">{isMac ? '⌘' : 'Ctrl'} + Enter</span>
           </div>
         </form>

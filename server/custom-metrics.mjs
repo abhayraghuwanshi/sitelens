@@ -97,6 +97,8 @@ export function checkSelect(sql, { empty = 'Write a query that returns day and v
 
 const SHOWN_ROWS = 200;
 const MAX_SQL = 8000;
+const AT_ONCE = 4; // queries people run by hand, over everyone this server has
+let runningNow = 0;
 const CELL = 500;
 
 // Asks the database for the first rows only, so a big table is never read into memory.
@@ -365,15 +367,28 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
   }
 
   // Any read-only query, as a table of its first rows. Nothing is saved.
-  async function runQuery(id, input) {
+  // One at a time per database: a new one takes the place of the one before it.
+  const asking = new Map(); // database id → AbortController
+  async function runQuery(id, input, { signal } = {}) {
     const ds = (await dataSources()).find((d) => d.id === id);
     if (!ds) throw new EngineError('That database is gone.', { status: 404, kind: 'notfound' });
+    if (String(input ?? '').length > MAX_SQL) throw new EngineError('That query is too long.', { kind: 'validation' });
     const sql = checkSelect(input, { empty: 'Write a query first.', only: 'Kauzl only reads, so a query starts with SELECT or WITH.' });
-    if (sql.length > MAX_SQL) throw new EngineError('That query is too long.', { kind: 'validation' });
     const range = metricRange('28d', now());
     const bound = bindWindow(firstRows(sql, SHOWN_ROWS + 1), { from: range.start, to: range.end }, KINDS[ds.kind].marker);
+    asking.get(id)?.abort();
+    if (runningNow >= AT_ONCE) throw new EngineError('Kauzl is running other queries. Try again in a few seconds.', { status: 429, kind: 'metric-limit' });
+    const mine = new AbortController();
+    asking.set(id, mine);
+    runningNow++;
     const at = performance.now();
-    const rows = await runOn(ds, bound.sql, bound.params, runOpts);
+    let rows;
+    try {
+      rows = await runOn(ds, bound.sql, bound.params, { ...runOpts, signal: signal ? AbortSignal.any([signal, mine.signal]) : mine.signal });
+    } finally {
+      runningNow--;
+      if (asking.get(id) === mine) asking.delete(id);
+    }
     const columns = Object.keys(rows[0] || {});
     return {
       columns,
@@ -470,7 +485,7 @@ export function customMetricRoutes({ metrics, siteOr404 }) {
     ['POST', /^\/api\/data-sources$/, async ({ body }) => metrics.saveDataSource(body)],
     ['POST', /^\/api\/data-sources\/test$/, async ({ body }) => metrics.testDataSource(body)],
     ['GET', /^\/api\/data-sources\/([a-z0-9]{8})\/tables$/, async ({ match }) => metrics.tables(match[1])],
-    ['POST', /^\/api\/data-sources\/([a-z0-9]{8})\/query$/, async ({ match, body }) => metrics.runQuery(match[1], body.sql)],
+    ['POST', /^\/api\/data-sources\/([a-z0-9]{8})\/query$/, async ({ match, body, gone }) => metrics.runQuery(match[1], body.sql, { signal: gone() })],
     ['DELETE', /^\/api\/data-sources\/([a-z0-9]{8})$/, async ({ match }) => metrics.removeDataSource(match[1])],
     ['DELETE', /^\/api\/metrics\/([a-z0-9]{8})$/, async ({ match }) => metrics.remove(match[1])],
     ['GET', /^\/api\/sites\/([\w-]+)\/metrics$/, async ({ match, query }) =>
