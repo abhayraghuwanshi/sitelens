@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { tidyDeploy } from '@shared/deploy.js';
-import { SOURCES, aroundText, afterText, brandOf, figuresOf, isFrom, lookOf, newsLook, placesOf, toneOf, whatText } from '@shared/news.js';
-import { BrandIcon as BrandTile, brandNames, hasBrand } from '../components/BrandIcon.jsx';
+import { aroundText, afterText, brandOf, figuresOf, logosOf, lookOf, newsLook, placesOf, toneOf, whatText } from '@shared/news.js';
+import { BrandIcon as BrandTile, brandName, brandNames, hasBrand } from '../components/BrandIcon.jsx';
 import { Crowd } from '../components/crowd/Crowd.jsx';
 import { usePersistent } from '../hooks.js';
 import { LimitCard, NumberCard, PictureCard } from '../components/PostCards.jsx';
@@ -25,9 +25,11 @@ const oneColumn = () => matchMedia('(max-width: 980px)').matches;
 const DAYS_AT_ONCE = oneColumn() ? 4 : 7;
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const plural = (n, one) => `${num(n)} ${one}${n === 1 ? '' : 's'}`;
-// One source's part of an entry, or null when it has none.
-function only(item, source) {
-  const entries = item.entries.filter((e) => isFrom(e, source));
+// The places a piece of news came from, by their logo.
+const cameFrom = (e) => logosOf(e.via).filter(hasBrand);
+// One place's part of an entry, or null when it has none.
+function only(item, place) {
+  const entries = item.entries.filter((e) => cameFrom(e).includes(place));
   return !entries.length ? null : entries.length === item.entries.length ? item : { ...item, entries };
 }
 
@@ -78,21 +80,24 @@ export function Feed({ feed, own = false, children }) {
   const warnings = feed.data?.warnings || [];
   const known = feed.data?.apps || [];
   const news = feed.data?.news || [];
-  const tabs = [['all', 'All'], ...SOURCES.filter(([k]) => items.some((x) => only(x, k)) || warnings.some((w) => isFrom(w, k)) || [...known, ...news].some((a) => isFrom(a, k)))];
-  const filter = tabs.some(([k]) => k === asked) ? asked : 'all';
+  const places = placesIn([...items.flatMap((x) => x.entries), ...warnings, ...known, ...news]);
+  const filter = places.includes(asked) ? asked : 'all';
+  const shows = (x) => filter === 'all' || cameFrom(x).includes(filter);
+  const pick = (k) => {
+    setFilter(k);
+    history.replaceState(history.state, '', hrefWith('show', k === 'all' ? '' : k));
+    dispatchEvent(new Event('hashchange'));
+    toTop();
+  };
   useEffect(() => setShown(DAYS_AT_ONCE), [filter]);
-  const nearlyFull = warnings.filter((w) => filter === 'all' || isFrom(w, filter));
-  const fresh = news.filter((x) => filter === 'all' || isFrom(x, filter));
+  const nearlyFull = warnings.filter(shows);
+  const fresh = news.filter(shows);
   const picked = filter === 'all' ? items : items.map((x) => only(x, filter)).filter(Boolean);
-  const apps = known.filter((a) => filter === 'all' || isFrom(a, filter));
+  const apps = known.filter(shows);
   const days = [...new Set([...picked, ...apps].map((x) => x.date))].sort().reverse();
   return (
     <section class="nx-stream" aria-label="What’s new">
-      {tabs.length > 2 && (
-        <div class="nx-stream-tabs" role="group" aria-label="Show">
-          {tabs.map(([k, label]) => <button key={k} type="button" aria-pressed={filter === k} class={filter === k ? 'on' : ''} onClick={() => { setFilter(k); history.replaceState(history.state, '', hrefWith('show', k === 'all' ? '' : k)); dispatchEvent(new Event('hashchange')); toTop(); }}><span>{label}</span></button>)}
-        </div>
-      )}
+      {places.length > 1 && <Places places={places} picked={filter} onPick={pick} />}
       {children}
       {nearlyFull.map((w) => <Warning key={w.id} w={w} own={own} />)}
       {fresh.map((x) => <News key={x.id} x={x} own={own} />)}
@@ -107,6 +112,27 @@ export function Feed({ feed, own = false, children }) {
       {days.length > shown && <Earlier key={shown} auto={own || !oneColumn()} onMore={() => setShown(shown + DAYS_AT_ONCE)} />}
       {feed.data?.errors?.length > 0 && <p class="nx-stream-say">Some of this couldn’t be read just now: {feed.data.errors.join('; ')}</p>}
     </section>
+  );
+}
+
+// Every place in the feed, the one with the most news first.
+function placesIn(entries) {
+  const n = new Map();
+  for (const place of entries.flatMap(cameFrom)) n.set(place, (n.get(place) || 0) + 1);
+  return [...n.keys()].sort((a, b) => n.get(b) - n.get(a) || brandName(a).localeCompare(brandName(b)));
+}
+
+// The feed's filter: the logos its posts carry. The picked one says its name, and pressing it again shows everything.
+function Places({ places, picked, onPick }) {
+  return (
+    <div class="nx-stream-places" role="group" aria-label="Show news from">
+      <button type="button" aria-pressed={picked === 'all'} onClick={() => onPick('all')}>All</button>
+      {places.map((k) => (
+        <button key={k} type="button" class="logo" aria-pressed={picked === k} aria-label={brandName(k)} title={picked === k ? 'Show everything' : `Only ${brandName(k)}`} onClick={() => onPick(picked === k ? 'all' : k)}>
+          <BrandTile name={k} title={brandName(k)} />{picked === k && <span>{brandName(k)}</span>}
+        </button>
+      ))}
+    </div>
   );
 }
 

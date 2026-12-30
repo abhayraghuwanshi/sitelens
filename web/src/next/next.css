@@ -2803,13 +2803,15 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 /* The feed (Feed.jsx): one column of posts with a line between them, its filters staying at the top.
    The small mark on an icon says what kind of news it is, in the widgets' colours. */
 .nx-stream { container: feed / inline-size; min-width: 0; min-height: inherit; border: solid var(--border); border-width: 0 1px; background: var(--surface); }
-.nx-stream-tabs { position: sticky; top: var(--nx-header-height, 0px); z-index: 5; display: flex; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); overflow-x: auto; scrollbar-width: none; }
-.nx-stream-tabs button { flex: 1 0 auto; display: grid; justify-items: center; height: 52px; padding: 0 14px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--text-md); white-space: nowrap; cursor: pointer; }
-.nx-stream-tabs button:hover { background: var(--surface-hover); }
-.nx-stream-tabs button:focus-visible { outline-offset: -3px; }
-.nx-stream-tabs button > span { display: grid; place-items: center; height: 100%; border-bottom: 3px solid transparent; box-sizing: border-box; }
-.nx-stream-tabs button.on { color: var(--text); font-weight: 650; }
-.nx-stream-tabs button.on > span { border-color: var(--accent); }
+.nx-stream-places { position: sticky; top: var(--nx-header-height, 0px); z-index: 5; display: flex; align-items: center; gap: 4px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(12px); overflow-x: auto; scrollbar-width: none; }
+.nx-stream-places button { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-2); font: inherit; font-size: var(--text-md); white-space: nowrap; cursor: pointer; }
+.nx-stream-places button.logo { padding: 0 8px; }
+.nx-stream-places button:hover { background: var(--surface-hover); }
+.nx-stream-places button:focus-visible { outline-offset: -2px; }
+.nx-stream-places button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.nx-stream-places button.logo[aria-pressed="true"] { padding-right: 14px; }
+.nx .nx-stream-places .brand-tile { width: 20px; height: 20px; border: 0; border-radius: 0; background: none; }
+.nx .nx-stream-places .brand-tile svg { width: 20px; height: 20px; }
 .nx-stream-say { margin: 0; padding: 20px 18px; color: var(--text-2); }
 .nx-stream-more { display: block; width: 100%; padding: 16px; border: 0; background: none; color: var(--accent-ink); font: inherit; cursor: pointer; }
 .nx-stream-more:hover { background: var(--surface-hover); }
@@ -2987,10 +2989,9 @@ button.nx-side-row { border: 0; background: none; font: inherit; text-align: lef
 @media (max-width: 820px) {
   .nx-home .nx-stream { margin-inline: -14px; }
   /* The app's own bar is at the top there. */
-  .nx-stream-tabs { position: static; }
+  .nx-stream-places { position: static; }
 }
 @media (max-width: 640px) {
-  .nx-stream-tabs button { padding: 0 10px; }
   .nx-home-site { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
   .nx-home-sline { grid-column: 1 / -1; grid-row: 2; font-size: var(--text-sm); }
 }
