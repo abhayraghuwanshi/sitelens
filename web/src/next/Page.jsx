@@ -30,7 +30,7 @@ export function usePhoneWidth() {
 // back: the desktop app has no back button. On a phone the time range and options
 // stay in one line as iOS pull-downs ("90d ⌄", "Most visits ⌄"); actions stay as they are.
 // corner: a small action top right (a phone's "Edit"): on the back link's line, else the title's.
-export function Page({ title, sub, time, actions, options, back: own, corner, children }) {
+export function Page({ title, heading, sub, time, actions, options, back: own, corner, children }) {
   const from = useContext(PageBack);
   const back = own || from;
   const tabs = useContext(SectionTabs);
@@ -43,9 +43,10 @@ export function Page({ title, sub, time, actions, options, back: own, corner, ch
           {corner && back ? (
             <div class="nx-topline"><a class="nx-back" href={back.href}>← {back.label}</a>{corner}</div>
           ) : back && <a class="nx-back" href={back.href}>← {back.label}</a>}
-          {/* With no back link, the corner action sits on the title's line, right-aligned. */}
+          {/* With no back link, the corner action sits on the title's line, right-aligned. `heading`
+              takes the title's place there when it's more than words (Trends' period). */}
           {corner && !back ? (
-            <div class="nx-titleline"><h1>{phone && titleMenu ? titleMenu : title}</h1>{corner}</div>
+            <div class="nx-titleline">{heading || <h1>{phone && titleMenu ? titleMenu : title}</h1>}{corner}</div>
           ) : <h1>{phone && titleMenu ? titleMenu : title}</h1>}
           {sub && <p class="nx-sub">{sub}</p>}
         </div>

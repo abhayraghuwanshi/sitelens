@@ -48,9 +48,7 @@ const MORE_KEYS = new Set([...MORE_VIEWS.map((v) => v.key), 'live', 'raw', 'acco
 export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const { sites, auth } = state;
   const [lastSite, setLastSite] = usePersistent('site', 'demo');
-  const [inspectorCollapsed, setInspectorCollapsed] = usePersistent('tl-inspector-collapsed', false);
   const [siteRange, setSiteRange] = usePersistent('sectionRange', '28d');
-  const [timelineToolbar, setTimelineToolbar] = useState(null);
   const { scope, view, tab } = resolve(route.parts, route.params);
   const site = scope === 'all' ? null : sites.find((s) => s.id === scope) || null;
   useEffect(() => {
@@ -136,8 +134,7 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     ? <Page title="Live" sub={`Who is on ${site.label} right now`}><LivePage key={site.id} site={site} /></Page>
     : <Page title="Live now" sub="Every site, right now"><LiveAll sites={sites} live={live} /></Page>;
   else if (view === 'jobs') body = <TimelineJobs site={site} sites={sites} />;
-  else if (view === 'timeline') body = <Timeline key={site?.id || 'all'} site={site} sites={sites} params={route.params}
-    inspectorCollapsed={inspectorCollapsed} setInspectorCollapsed={setInspectorCollapsed} toolbarTarget={timelineToolbar} />;
+  else if (view === 'timeline') body = <Timeline key={site?.id || 'all'} site={site} sites={sites} params={route.params} />;
   else if (view === 'story' && site?.shared) body = <ErrorState error={{ message: `Only ${site.shared.by}, who shared ${site.label}, can see this.` }} />;
   else if ((view === 'story' && site) || (view === 'feed' && route.params.get('of'))) body = <ProductFeed key={site?.id || route.params.get('of')} site={site} of={site ? `site:${site.id}` : route.params.get('of')} auth={auth} browser={state.browser} goals={goals} />;
   else if (view === 'story' || view === 'feed') body = <Sites sites={sites} auth={auth} viewer={state.viewer} browser={state.browser} goals={goals} name={state.name} onReload={onReload} />;
@@ -284,9 +281,6 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const inMore = MORE_KEYS.has(view) || Boolean(SECTIONS[view]);
   const inboxN = unread(site?.id);
   const homeN = homeHref === '#/' ? waiting() : waiting(site.id);
-  const showTimelineToolbar = view === 'timeline' && (scope === 'all' || site);
-  const showInspector = showTimelineToolbar && route.params.get('z') !== 'day';
-  const inspectorLabel = inspectorCollapsed ? 'Expand details' : 'Collapse details';
 
   return (
     <div class="nx">
@@ -298,16 +292,6 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
             {scopeBtn(false)}
             {pop === 'scopes' && <div class="nx-pop nx-pop-scopes">{scopeRows}</div>}
           </div>
-        </div>
-        {showTimelineToolbar && <div class="nx-dtimeline" ref={setTimelineToolbar} onPointerDown={() => setPop(null)} />}
-        <div class="nx-dactions">
-          {showInspector && (
-            <button type="button" class="nx-icon-btn tl-insp-toggle" aria-expanded={!inspectorCollapsed} aria-controls="tl-inspector"
-              aria-label={inspectorLabel} title={inspectorLabel}
-              onClick={() => { setInspectorCollapsed(!inspectorCollapsed); setPop(null); }}>
-              <Icon name="panelRight" size={17} />
-            </button>
-          )}
         </div>
       </header>
       <aside class="nx-side">

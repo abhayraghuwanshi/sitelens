@@ -1,6 +1,5 @@
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { createPortal } from 'preact/compat';
 import { api, qs } from '../api.js';
 import { useAsync, usePersistent } from '../hooks.js';
 import { moneyFormat } from './AdMoney.jsx';
@@ -107,7 +106,8 @@ export function usualOf(map, date, k) {
   return vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
 }
 
-export function Timeline({ site, sites, params: asked, inspectorCollapsed, setInspectorCollapsed, toolbarTarget }) {
+export function Timeline({ site, sites, params: asked }) {
+  const [inspectorCollapsed, setInspectorCollapsed] = usePersistent('tl-inspector-collapsed', false);
   const scope = site ? site.id : 'all';
   const today = iso(Date.now());
   const yesterday = addD(today, -1);
@@ -386,22 +386,30 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
       </span>
     )
     : report && <a class="tl-report-link" href={`#/site/${site.id}/${report[0]}`}>{report[1]} <Icon name="chevron" size={11} /></a>;
-  // The period sits in the top bar; what the days show sits on the title's line.
-  const periodCtl = (
-        <div class="tl-period">
-          <button type="button" class="nx-icon-btn" aria-label="Earlier" disabled={zoom === 'year'} onClick={() => step(-1)}><Icon name="chevron" size={14} class="flip" /></button>
-          <Menu name="period" open={menu} setOpen={setMenu} label={<>{periodLabel} <Icon name="updown" size={12} /></>} cls="tl-pbtn">
-            <MenuItem on={zoom === 'day' && end === today} onClick={() => go({ z: 'day', end: today, day: '' })}>Today so far</MenuItem>
-            <MenuItem on={zoom === 'day' && end === yesterday} onClick={() => go({ z: 'day', end: last === today ? yesterday : '', day: '' })}>Yesterday</MenuItem>
-            <MenuItem on={zoom === '7d' && end === last} onClick={() => go({ z: '7d', end: '', day: '' })}>Last 7 days</MenuItem>
-            <MenuItem on={zoom === '28d' && end === last} onClick={() => go({ z: '28d', end: '', day: '' })}>Last 28 days</MenuItem>
-            <hr />
-            {months.map((ym) => <MenuItem key={ym} on={zoom === 'month' && month === ym} onClick={() => go({ z: '', month: ym === last.slice(0, 7) ? '' : ym, day: '' })}>{monthName(ym)}</MenuItem>)}
-            <hr />
-            <MenuItem on={zoom === 'year'} onClick={() => go({ z: 'year', day: '' })}>Last 12 months</MenuItem>
-          </Menu>
-          <button type="button" class="nx-icon-btn" aria-label="Later" disabled={offNext} onClick={() => step(1)}><Icon name="chevron" size={14} /></button>
-        </div>
+  // The period is the page's heading, on one line with what the days show; a phone has it in its toolbar.
+  const arrow = (label, dir, off) => <button type="button" class="nx-icon-btn" aria-label={label} title={label} disabled={off} onClick={() => step(dir)}><Icon name="chevron" size={phone ? 14 : 16} class={dir < 0 ? 'flip' : undefined} /></button>;
+  const earlier = arrow('Earlier', -1, zoom === 'year');
+  const later = arrow('Later', 1, offNext);
+  const periodMenu = (
+    <Menu name="period" open={menu} setOpen={setMenu} title={phone ? undefined : 'Pick the period'} label={<>{periodLabel} <Icon name={phone ? 'updown' : 'chevron'} size={phone ? 12 : 16} /></>} cls={phone ? 'tl-pbtn' : 'tl-when-btn'}>
+      <MenuItem on={zoom === 'day' && end === today} onClick={() => go({ z: 'day', end: today, day: '' })}>Today so far</MenuItem>
+      <MenuItem on={zoom === 'day' && end === yesterday} onClick={() => go({ z: 'day', end: last === today ? yesterday : '', day: '' })}>Yesterday</MenuItem>
+      <MenuItem on={zoom === '7d' && end === last} onClick={() => go({ z: '7d', end: '', day: '' })}>Last 7 days</MenuItem>
+      <MenuItem on={zoom === '28d' && end === last} onClick={() => go({ z: '28d', end: '', day: '' })}>Last 28 days</MenuItem>
+      <hr />
+      {months.map((ym) => <MenuItem key={ym} on={zoom === 'month' && month === ym} onClick={() => go({ z: '', month: ym === last.slice(0, 7) ? '' : ym, day: '' })}>{monthName(ym)}</MenuItem>)}
+      <hr />
+      <MenuItem on={zoom === 'year'} onClick={() => go({ z: 'year', day: '' })}>Last 12 months</MenuItem>
+    </Menu>
+  );
+  // The arrows come first, so they stay put while the month's name changes length.
+  const periodCtl = phone ? <div class="tl-period">{earlier}{periodMenu}{later}</div> : (
+    <div class="tl-period tl-when">
+      <h1 class="sr-only">Trends, {periodLabel}</h1>
+      <span class="tl-when-step" role="group" aria-label="Step through time">{earlier}{later}</span>
+      {periodMenu}
+      {!offNext && <button type="button" class="nx-chip" onClick={() => go({ month: '', end: zoom === 'day' ? today : '', day: '' })}>Today</button>}
+    </div>
   );
   const controls = phone ? (
     <div class="tl-ctl" role="group" aria-label="Trends controls">
@@ -434,6 +442,11 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
         <button type="button" class="nx-chip" onClick={showSummary} title="One day, hour by hour">Day summary</button>
       </>}
       {addBtn}
+      {zoom !== 'day' && (
+        <button type="button" class="nx-icon-btn tl-insp-toggle" aria-expanded={!inspectorCollapsed} aria-controls="tl-inspector"
+          aria-label={inspectorCollapsed ? 'Show details' : 'Hide details'} title={inspectorCollapsed ? 'Show details' : 'Hide details'}
+          onClick={() => setInspectorCollapsed(!inspectorCollapsed)}><Icon name="panelRight" size={16} /></button>
+      )}
     </div>
   );
 
@@ -493,19 +506,15 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
     );
   }
 
-  const periodInHeader = !phone && toolbarTarget;
   const about = {
     page: 'Where people landed each day. Pick a page to see it alone',
     source: 'Where people came from each day. Pick a source to see it alone',
     query: 'Clicks from search each day. Pick a search to see it alone',
     goal: 'What people did each day. Pick a goal to see its days',
-  }[home ? '' : lens] || 'Every day: how it went, where people landed, what shipped';
+  }[home ? '' : lens] || (phone ? 'How every day went, where people landed, what shipped' : '');
   const sub = !home && focused ? `${LENSES[lens].name}: ${focused.label}, day by day` : about;
   return (
-    <Page title="Trends"
-      sub={`${sub}${site ? '' : ' · all sites'}`} actions={phone ? controls : periodInHeader ? null : periodCtl}
-      corner={phone ? null : controls}>
-      {periodInHeader && createPortal(<div class="tl-ctl"><div class="tl-toolbar">{periodCtl}</div></div>, toolbarTarget)}
+    <Page title="Trends" heading={phone ? null : periodCtl} sub={sub} actions={phone ? controls : null} corner={phone ? null : controls}>
       {tour}
       {addForm}
       {err ? <ErrorState error={err} onRetry={() => { metrics.reload(); events.reload(); lead.reload?.(); }} />
@@ -1460,7 +1469,7 @@ export function DayPanel({ site, scope, date, ctx, onClose, inline }) {
   return (
     <div class={`tl-in${wide ? ' tl-full' : ''}`}>
       <div class="tl-in-h">
-        {/* The full day's date and arrows are in the top bar already. */}
+        {/* The full day's date and arrows are the page's heading already. */}
         {!(inline && !onClose) && <span class="tl-dnav">
           <button type="button" class="nx-icon-btn" aria-label="Day before" onClick={() => step(prev)}><Icon name="chevron" size={14} class="flip" /></button>
           <b>{fmtD(date, inline ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' })}</b>

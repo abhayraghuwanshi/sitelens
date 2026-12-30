@@ -539,23 +539,6 @@ table.data tr.cmp-part .cmp-name { padding-left: 36px; }
   .nx { --nx-header-height: 52px; --nx-rail-width: 76px; display: grid; grid-template-columns: var(--nx-rail-width) minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .nx-dtop { grid-column: 1 / -1; position: sticky; top: 0; z-index: 32; display: flex; align-items: center; gap: 12px; height: var(--nx-header-height); box-sizing: border-box; padding-inline: 18px; border-bottom: 1px solid var(--border); background: var(--surface); }
   .nx-dcontext { display: flex; align-items: center; gap: inherit; min-width: 0; }
-  .nx-dtop:has(.nx-dtimeline) > :is(.nx-dcontext, .nx-dactions) { flex: 1 1 0; min-width: 0; }
-  .nx-dtimeline { flex: 0 1 auto; min-width: 0; }
-  .nx-dtimeline:empty { display: none; }
-  .nx-dtimeline .tl-ctl { width: max-content; box-sizing: border-box; padding: 0; border: 0; }
-  .nx-dtimeline :is(.tl-toolbar, .tl-bar) { flex-wrap: nowrap; min-width: 0; }
-  .nx-dtimeline .tl-bar > :not(.tl-filter-group) { flex: none; }
-  .nx-dtimeline .tl-filter-group > .tl-menu { width: clamp(88px, 11vw, 150px); min-width: 0; }
-  .nx-dtimeline .tl-ctl .tl-breakdown { width: 100%; min-width: 0; }
-  .nx-dtimeline .tl-breakdown > span { overflow: hidden; text-overflow: ellipsis; }
-  .nx-dtimeline .tl-breakdown > svg { flex: none; }
-  .nx-dtimeline .tl-picker-slot { width: clamp(88px, 11vw, 176px); min-width: 0; }
-  .nx-dtimeline .tl-picker-slot > .tl-menu { width: 100%; min-width: 0; }
-  .nx-dtimeline .tl-metric-trigger { width: 100%; min-width: 0; justify-content: space-between; }
-  .nx-dtimeline .tl-metric-trigger > span { overflow: hidden; text-overflow: ellipsis; }
-  .nx-dtimeline .tl-metric-trigger > svg { flex: none; }
-  .nx-dtimeline .tl-picker-slot > svg { transform: translateY(-50%) rotate(90deg); }
-  .nx-dtimeline .tl-goal-metric { border: 0; background: transparent; }
   /* Every icon keeps its name under it. */
   .nx-side { top: var(--nx-header-height); width: var(--nx-rail-width); height: calc(100dvh - var(--nx-header-height)); padding: 12px 6px; }
   .nx-side .nx-nav { gap: 4px; }
@@ -577,24 +560,12 @@ table.data tr.cmp-part .cmp-name { padding-left: 36px; }
   .nx-dscope .nx-scope > svg { transform: rotate(90deg); }
   .nx-dscope .nx-pop-scopes { width: 248px; max-height: calc(100dvh - var(--nx-header-height) - 16px); overflow-y: auto; }
   .nx-dscope .nx-pop-meta { display: none; }
-  .nx-dactions { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
-  .nx-dactions .nx-icon-btn { width: 36px; height: 36px; }
-  .nx-dactions .nx-icon-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-ink); }
-  .nx-dactions .nx-icon-btn:hover { border-color: var(--border-strong); color: var(--text); }
-  .nx-dactions .nx-djump { border-color: transparent; }
-  .nx-dactions .nx-daccount { width: 34px; height: 34px; cursor: pointer; }
-  .nx-daccount:is(:hover, .on, [aria-expanded="true"]) { box-shadow: 0 0 0 2px var(--accent-soft); }
-  .nx-dtop .nx-pop-user { top: calc(100% + 6px); bottom: auto; left: auto; width: 224px; }
 }
 @media (820px < width <= 1080px) {
   .nx-dtop { gap: 7px; padding-inline: 10px; }
   .nx-dbrand { padding-right: 8px; }
   .nx-dbrand > span { display: none; }
   .nx-dscope { max-width: 110px; }
-  .nx-dactions { gap: 5px; }
-  .nx-dtimeline .tl-period > .nx-icon-btn { width: 24px; }
-  .nx-dtimeline .tl-pbtn { padding-inline: 5px; }
-  .nx-dtimeline .tl-seg button { padding-inline: 4px; }
 }
 .nx-anchor { position: relative; }
 .nx-scope { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
@@ -3080,6 +3051,16 @@ a.nx-fe-pull:hover .nx-fe-line { text-decoration: underline; }
 .tl-acts > .tl-seg { height: 38px; padding: 3px; box-sizing: border-box; border-radius: var(--radius-lg); }
 .tl-acts > .tl-seg button { padding: 0 10px; border-radius: var(--radius-md); }
 .tl-acts > .nx-icon-btn { width: 38px; height: 38px; border-radius: var(--radius-lg); }
+.tl-acts > .tl-insp-toggle[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+/* The period, as the page's heading: arrows, then its name, which opens the periods. */
+.nx-titleline:has(> .tl-when) { flex-wrap: wrap; }
+.tl-when { gap: 12px; min-height: 38px; }
+.tl-when-step { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.tl-when-step .nx-icon-btn { width: 36px; height: 36px; border: 0; border-radius: var(--radius-lg); }
+.tl-when-step .nx-icon-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.tl-when-btn { display: inline-flex; align-items: center; gap: 8px; margin: 0 -8px; padding: 2px 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--text); font: 700 var(--text-3xl)/1.2 var(--display); letter-spacing: -0.02em; white-space: nowrap; cursor: pointer; }
+.tl-when-btn:is(:hover, .on) { background: var(--surface-hover); }
+.tl-when-btn > svg { flex: none; color: var(--text-3); transform: rotate(90deg); }
 .tl-acts [data-tour="marks"] .tl-pop { left: auto; right: 0; }
 
 /* ---------- One day (DayPanel): numbers, what happened, the hours, then the visitors' path ---------- */
