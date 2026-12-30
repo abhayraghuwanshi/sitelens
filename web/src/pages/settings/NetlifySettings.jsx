@@ -3,6 +3,7 @@ import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 import { ConnectionHero, Section, Gets, Facts, SecretField, SeveralPicked, SignInRow } from './ConnectionKit.jsx';
+import { HostProjects } from './HostProjects.jsx';
 
 // Netlify: a personal access token, then each site it hosts. Production deploys
 // — including the failed ones — show on the matched site's Timeline.
@@ -74,7 +75,8 @@ function NetlifySites() {
   const list = useAsync((o) => api.get(`/netlify/sites${o?.fresh ? '?fresh=1' : ''}`), []);
   if (list.error) return <Section title="Your sites on Netlify"><ErrorState error={list.error} onRetry={list.reload} /></Section>;
   if (!list.data) return <Section title="Your sites on Netlify"><Loading height={160} /></Section>;
-  const { netlifySites, sites } = list.data;
+  const { netlifySites, sites, yours } = list.data;
+  const others = yours.filter((p) => p.host && !p.sites.length);
   const matched = sites.flatMap((x) => x.siteIds.map((siteId) => ({ ...x, siteId })));
 
   async function match(siteId, netlifySiteId) {
@@ -99,6 +101,8 @@ function NetlifySites() {
         </div>
         {!sites.length && <p class="muted m-0">No sites yet. Add one under Sites &amp; products first.</p>}
       </Section>
+
+      {others.length > 0 && <HostProjects title="Not in Kauzl yet" projects={others} />}
 
       <Section title={`Matched sites (${matched.length})`}>
         {matched.length ? (

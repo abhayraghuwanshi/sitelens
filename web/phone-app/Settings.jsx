@@ -165,7 +165,7 @@ function New({ here: { thing, to: from }, apps, back, done }) {
   return (
     <Page title={thing.name} icon={thing.repo ? <Mark name="github" big /> : <AppIcon app={{ ...thing, icon: thing.icon || '' }} big />} back={back}>
       <form onSubmit={save}>
-        <p class="note">{thing.host ? 'Website' : thing.repo ? thing.about || thing.repo : thing.by ? `${thing.store}, ${thing.by}` : thing.store}</p>
+        <p class="note">{thing.host ? (thing.name === thing.host ? 'Website' : thing.host) : thing.repo ? thing.about || thing.repo : thing.by ? `${thing.store}, ${thing.by}` : thing.store}</p>
         {others.length > 0 && (
           <>
             <h2>Is it part of an app you have?</h2>

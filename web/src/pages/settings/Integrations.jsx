@@ -136,10 +136,10 @@ const GROUPS = [
       },
       {
         key: 'openrouter', brand: 'openrouter', name: 'OpenRouter (ChatGPT, Gemini, Perplexity, Grok)', icon: 'sparkles', panel: 'openrouter',
-        desc: 'One key to ask the same questions in ChatGPT, Gemini, Perplexity and Grok, each with its own web search.',
+        desc: 'One sign-in to ask the same questions in ChatGPT, Gemini, Perplexity and Grok, each with its own web search.',
         status: ({ openrouter: o }) => (o?.source
           ? { on: true, text: `${via(o.source, 'API key')} · ${o.on.join(', ') || 'no assistants on'}` }
-          : { on: false, text: 'Needs an API key' }),
+          : { on: false, text: 'Sign in to start' }),
       },
     ],
   },
@@ -198,7 +198,7 @@ const HERO = {
   appstore: { tagline: 'Daily downloads by country, updates and sales from Apple’s own reports.', link: { label: 'App Store Connect', href: 'https://appstoreconnect.apple.com' } },
   bing: { tagline: 'Bing search clicks, queries and crawl health. Bing also feeds DuckDuckGo, Copilot and ChatGPT search.', link: { label: 'Bing Webmaster Tools', href: 'https://www.bing.com/webmasters' } },
   anthropic: { tagline: 'Asks Claude, with live web search, the questions your customers ask, and tracks whether the answers name and cite you.', link: { label: 'Claude Console', href: 'https://console.anthropic.com/settings/keys' } },
-  openrouter: { tagline: 'One key to ask the same questions in ChatGPT, Gemini, Perplexity and Grok.', link: { label: 'OpenRouter', href: 'https://openrouter.ai/keys' } },
+  openrouter: { tagline: 'One sign-in to ask the same questions in ChatGPT, Gemini, Perplexity and Grok.', link: { label: 'OpenRouter', href: 'https://openrouter.ai/keys' } },
   mentions: { name: 'Mentions', brand: 'hn', tagline: 'Hacker News, Reddit and Product Hunt posts that mention your sites, repos and extensions.' },
   pagespeed: { tagline: 'Lighthouse runs and Core Web Vitals history for each site’s health.', link: { label: 'PageSpeed Insights', href: 'https://pagespeed.web.dev' } },
 };

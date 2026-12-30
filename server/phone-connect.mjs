@@ -2,7 +2,8 @@
 // shape, so one screen does them all. Each service's own module does the talking.
 //
 //   GET  /api/phone/connections          each service, whether it's connected, and your databases
-//   GET  /api/phone/connections/<key>    one: your websites, and what each one is there
+//   GET  /api/phone/connections/<key>    one: your websites, and what each one is there; `more`: projects there that
+//                                        aren't in Kauzl yet
 //   POST /api/phone/connections/<key>    { values }: checks the key with the service, then saves it
 //   POST /api/phone/connections/<key>/off
 //   POST /api/phone/connections/<key>/match   { site, id }: '' is "not there"
@@ -12,14 +13,17 @@
 //   GET  /api/phone/accounts             your usernames elsewhere, and which of those Kauzl can read
 //   POST /api/phone/accounts             { platform, handle }: '' takes it out
 
+import { placed } from './host-links.mjs';
+import { netlifyHosts } from './netlify.mjs';
 import { PLATFORMS as PLACES } from './posts.mjs';
 import { ValidationError } from './store.mjs';
+import { vercelHosts } from './vercel.mjs';
 
 const text = (v) => String(v ?? '').trim();
 const POSTHOG = { us: 'https://us.posthog.com', eu: 'https://eu.posthog.com' };
 
 // status → { source, who, error }, where source is '' (off), 'env' (set on the server) or how it was saved.
-// choices → what a website can be there; picked → site id → { ids, hand }.
+// choices → what a website can be there, with its addresses in `hosts` where a new one can be added from it; picked → site id → { ids, hand }.
 function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, cloudflare, bing, appStore }) {
   const bySite = (found, ids) => Object.fromEntries(Object.entries(found).map(([id, m]) => [id, { ids: ids(m).filter(Boolean), hand: Boolean(m.manual) }]));
   const said = (s) => ({ source: s.tokenSource ?? s.keySource ?? s.source ?? '', who: s.login || '', error: s.lastError || s.error || '' });
@@ -28,7 +32,7 @@ function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, clou
       name: 'Vercel', needs: ['token'],
       status: async () => said(await vercel.status()),
       save: (v) => vercel.saveToken(v.token, v.team), off: () => vercel.saveToken('', ''),
-      choices: async (o) => (await vercel.projects(o)).map((p) => ({ id: p.id, name: p.name })),
+      choices: async (o) => (await vercel.projects(o)).map((p) => ({ id: p.id, name: p.name, hosts: vercelHosts(p) })),
       picked: async (sites) => bySite(await vercel.matches(sites), (m) => m.projectIds || []),
       match: (site, id) => vercel.setMatch(site, id ? [id] : []),
     },
@@ -36,7 +40,7 @@ function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, clou
       name: 'Netlify', needs: ['token'],
       status: async () => said(await netlify.status()),
       save: (v) => netlify.saveToken(v.token), off: () => netlify.saveToken(''),
-      choices: async (o) => (await netlify.sites(o)).map((s) => ({ id: s.id, name: s.name })),
+      choices: async (o) => (await netlify.sites(o)).map((s) => ({ id: s.id, name: s.name, hosts: netlifyHosts(s) })),
       picked: async (sites) => bySite(await netlify.matches(sites), (m) => m.siteIds || []),
       match: (site, id) => netlify.setMatch(site, id ? [id] : []),
     },
@@ -123,7 +127,9 @@ export function createPhoneConnect({ store, connect, metrics, posts, env = {}, s
       return { ...now, error: err.message, sites: null, choices: [] };
     }
     const named = (id) => found.choices.find((c) => c.id === id)?.name || id;
-    return { ...now, always: Boolean(it.always), choices: found.choices, sites: sites.map((s) => ({ id: s.id, name: s.label || s.host, ids: found.picked[s.id]?.ids || [], as: (found.picked[s.id]?.ids || []).map(named) })) };
+    const usedBy = Object.fromEntries(Object.entries(found.picked).map(([id, m]) => [id, m.ids]));
+    const more = placed(found.choices, sites, usedBy, (c) => c.hosts || []).filter((c) => c.host && !c.sites.length).map(({ id, name, host }) => ({ id, name, host }));
+    return { ...now, always: Boolean(it.always), choices: found.choices.map(({ id, name }) => ({ id, name })), more, sites: sites.map((s) => ({ id: s.id, name: s.label || s.host, ids: found.picked[s.id]?.ids || [], as: (found.picked[s.id]?.ids || []).map(named) })) };
   }
 
   async function save(key, given = {}) {

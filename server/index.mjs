@@ -496,7 +496,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         bing: { source: src.bingApiKey ? 'settings' : src.bingOAuth?.refreshToken ? 'oauth' : from('', env.BING_WEBMASTER_KEY) },
         anthropic: { source: from(src.anthropicKey, env.ANTHROPIC_API_KEY), weekly: Boolean(saved.aiSearch?.weekly) },
         openrouter: {
-          source: from(src.openrouterKey, env.OPENROUTER_API_KEY),
+          source: src.openrouterKey && saved.aiSearch?.openrouterVia === 'oauth' ? 'oauth' : from(src.openrouterKey, env.OPENROUTER_API_KEY),
           on: ENGINES.filter((e) => e.via === 'openrouter' && { ...ENGINE_ON, ...(saved.aiSearch?.engines || {}) }[e.key]).map((e) => e.label),
         },
         customMetrics: {
@@ -641,6 +641,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       plausible: connect.available('plausible'),
       netlify: connect.available('netlify'),
       cloudflare: connect.available('cloudflare'),
+      openrouter: connect.available('openrouter'),
       // Where to add or remove repos once GitHub is connected.
       githubRepos: githubReposUrl(),
     })],
@@ -881,7 +882,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         if (name === 'github') {
           github.reset();
           github.sync().catch(() => {});
-        } else ({ bing, vercel, posthog, plausible, netlify, cloudflare: cloudflareAnalytics, supabase: databases })[name].reset();
+        } else ({ bing, vercel, posthog, plausible, netlify, cloudflare: cloudflareAnalytics, supabase: databases })[name]?.reset();
         // Supabase comes back to its list of projects, to pick from.
         res.writeHead(302, { Location: `${appUrl}#/${name === 'supabase' ? 'account?i=metrics&source=new&platform=supabase' : `settings?i=${name}`}` }).end();
       } catch (err) {

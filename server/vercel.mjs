@@ -20,7 +20,7 @@ import { createCache } from './cache.mjs';
 import { historyRange } from './github.mjs';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
-import { idList, linksOf } from './host-links.mjs';
+import { idList, linksOf, placed } from './host-links.mjs';
 
 const API = 'https://api.vercel.com';
 const METRIC = 'vercel.analytics_pageview.count';
@@ -72,7 +72,7 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
       throw new EngineError(`Vercel rejected the token: ${message}`, {
         status: 502,
         kind: 'vercel-auth',
-        hint: 'Create a new token at vercel.com/account/settings/tokens with access to your team, then save it in Settings → Vercel or set VERCEL_TOKEN in .env.',
+        hint: 'Connect it again in Settings → Integrations → Vercel, or paste a new token from vercel.com/account/settings/tokens.',
       });
     }
     const err = new EngineError(message, { status: res.status === 429 ? 429 : 502, kind: 'vercel' });
@@ -369,13 +369,15 @@ export function publicDeployment(d) {
   };
 }
 
+export const vercelHosts = (p) => [...p.domains, ...p.vercelDomains];
+
 export function matchSites(sites, projects, projectMap = {}) {
   const out = {};
   for (const site of sites) {
     if (site.demo) continue;
     const host = bareHost(site.host);
     const { ids, manual } = linksOf(site, projects, projectMap, {
-      idOf: (p) => p.id, serves: (p) => Boolean(host) && [...p.domains, ...p.vercelDomains].some((d) => bareHost(d) === host),
+      idOf: (p) => p.id, serves: (p) => Boolean(host) && vercelHosts(p).some((d) => bareHost(d) === host),
     });
     out[site.id] = { projectId: ids[0] || '', projectIds: ids, manual };
   }
@@ -394,12 +396,13 @@ export function vercelRoutes({ vercel, store, siteOr404, auth }) {
     ['GET', /^\/api\/vercel\/status$/, async () => vercel.status()],
     ['POST', /^\/api\/vercel\/token$/, async ({ body }) => vercel.saveToken(body.token, body.teamId)],
     ['GET', /^\/api\/vercel\/projects$/, async ({ query }) => {
-      const sites = await store.sites();
+      const sites = (await store.sites()).filter((s) => !s.demo);
       const [projects, matched] = await Promise.all([vercel.projects({ fresh: fresh(query) }), vercel.matches(sites)]);
       return {
         ...(await vercel.status()),
         projects,
-        sites: sites.filter((s) => !s.demo).map((s) => ({ id: s.id, label: s.label, host: s.host, propertyId: s.propertyId || '', ...matched[s.id] })),
+        yours: placed(projects, sites, Object.fromEntries(sites.map((s) => [s.id, matched[s.id].projectIds])), vercelHosts),
+        sites: sites.map((s) => ({ id: s.id, label: s.label, host: s.host, propertyId: s.propertyId || '', ...matched[s.id] })),
       };
     }],
     ['POST', /^\/api\/vercel\/match$/, async ({ body }) => vercel.setMatch(body.siteId, body.projectIds ?? body.projectId)],

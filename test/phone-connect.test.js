@@ -12,7 +12,7 @@ function phone({ always = false, status = null, metrics = {} } = {}) {
     status: status || (async () => ({ source, who: 'me', error: 'old error' })),
     save: async (v) => { if (v.token === 'bad') throw new Error('Tabs said no.'); source = 'settings'; saved.push(v); },
     off: async () => { source = ''; },
-    choices: async () => [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }],
+    choices: async () => [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two', hosts: ['two.example', 'two.host.example'] }],
     picked: async () => ({ a: { ids: match, hand: false } }),
     match: async (site, id) => { match = id ? [id] : []; },
   };
@@ -40,7 +40,9 @@ test('a key is tried, then the websites it knows can be matched', async () => {
   assert.equal((await phoneConnect.one('tabs')).sites, null);
   const on = await phoneConnect.save('tabs', { token: ' ok ' });
   assert.deepEqual([saved[0].token, on.on, on.sites], ['ok', true, [{ id: 'a', name: 'A', ids: [], as: [] }]]);
-  assert.deepEqual((await phoneConnect.match('tabs', { site: 'a', id: 'p2' })).sites[0].as, ['Two']);
+  assert.deepEqual(on.more, [{ id: 'p2', name: 'Two', host: 'two.example' }], 'one with an address can be added');
+  const matched = await phoneConnect.match('tabs', { site: 'a', id: 'p2' });
+  assert.deepEqual([matched.sites[0].as, matched.more], [['Two'], []]);
   assert.deepEqual((await phoneConnect.match('tabs', { site: 'a', id: '' })).sites[0].ids, []);
   await assert.rejects(phoneConnect.match('tabs', { site: 'a', id: 'p9' }), /Pick one/);
   await assert.rejects(phoneConnect.match('tabs', { site: 'demo', id: 'p1' }), /removed/);

@@ -253,11 +253,11 @@ function AnswerChecks({ site, initial, onDone }) {
       sub={a.sample ? 'Sample results' : a.lastRun ? `Asked ${engines.map((e) => e.label).join(', ')} with web search · last run ${formatRelative(a.lastRun)}` : 'Ask AI assistants your customers’ questions and see if they name you'}
       actions={actions}>
       {noKey && (
-        <Empty title="Add an API key to run answer checks">
+        <Empty title="Connect an assistant to run answer checks">
           Each assistant answers your questions with live web search; Kauzl records whether it names {a.terms[0] || 'your product'}, cites your site, and who else it cites.
-          Claude uses an Anthropic key; ChatGPT, Gemini, Perplexity and Grok share one OpenRouter key.
+          Claude uses an Anthropic key; ChatGPT, Gemini, Perplexity and Grok share one OpenRouter account.
           <div class="row mt-10 gap-8">
-            <a class="btn primary" href="#/settings?i=openrouter">Add an OpenRouter key</a>
+            <a class="btn primary" href="#/settings?i=openrouter">Connect OpenRouter</a>
             <a class="btn" href="#/settings?i=anthropic">Add an Anthropic key</a>
           </div>
         </Empty>

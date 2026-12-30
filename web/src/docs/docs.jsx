@@ -155,7 +155,7 @@ export const DOCS = [
     key: 'vercel', group: 'What you ship', brand: 'vercel', title: 'Vercel',
     intro: 'Every production deploy, and what each project was charged.',
     steps: [
-      { title: 'Use Connect Vercel if you see it', body: 'Pick the account or team that owns your projects. Otherwise, make a token.' },
+      { title: 'Use Connect Vercel if you see it', body: 'Pick the account or team that owns your projects. They’re listed right after, with a button to add each one. Otherwise, make a token.' },
       { title: 'Create an access token', body: 'Set its scope to the team that owns your projects.', href: 'https://vercel.com/account/settings/tokens', cta: 'Vercel tokens' },
       { title: 'Paste it in Kauzl', body: 'Add the team ID too if your projects aren’t in your default team.' },
     ],
@@ -221,12 +221,12 @@ export const DOCS = [
   },
   {
     key: 'openrouter', group: 'Search and AI', brand: 'openrouter', title: 'ChatGPT, Gemini, Perplexity and Grok',
-    intro: 'One OpenRouter key asks the same questions in all four.',
+    intro: 'One OpenRouter account asks the same questions in all four.',
     steps: [
-      { title: 'Create a key', href: 'https://openrouter.ai/keys', cta: 'OpenRouter keys' },
+      { title: 'Press Connect OpenRouter', body: 'Sign in there and press Authorize. You can set a spending limit for Kauzl on the same page.' },
       { title: 'Add a few dollars of credit', body: 'You pay per question.', href: 'https://openrouter.ai/credits', cta: 'Credits' },
-      { title: 'Paste the key in Kauzl' },
     ],
+    notes: [{ title: 'Would you rather paste a key?', text: 'Create one at openrouter.ai/keys and paste it on the same page in Kauzl.' }],
   },
   {
     key: 'mcp', group: 'Search and AI', brand: 'claude', title: 'Ask Claude about your sites',

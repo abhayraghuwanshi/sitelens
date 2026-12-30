@@ -1,5 +1,5 @@
 // "Connect Bing", "Connect Vercel", "Connect GitHub", "Connect PostHog", "Connect Plausible",
-// "Connect Netlify", "Connect Cloudflare" and "Connect Supabase": OAuth instead of pasting a key.
+// "Connect Netlify", "Connect Cloudflare", "Connect Supabase" and "Connect OpenRouter": OAuth instead of pasting a key.
 //  - Bing Webmaster: authorization code → access token (1 h) + refresh token,
 //    scope webmaster.read. bing.mjs refreshes the access token as it expires.
 //  - Vercel: an Integration's install flow → a long-lived token for the
@@ -20,6 +20,8 @@
 //  - Supabase: an OAuth app, for one organization the user picks. What it may read is
 //    set on the app itself. Each organization is a sign-in of its own, so there can be
 //    several (sources.supabaseOAuth, by organization). Access token (hours) + refresh token.
+//  - OpenRouter: sign-in makes an API key named Kauzl in the user's own account. It knows an
+//    app by where it sends people back to, so there's nothing to register. The key doesn't expire.
 // The others need the app owner to register a client once (see docs/hosting.md);
 // until then the buttons stay hidden and pasting a key works as before.
 
@@ -84,6 +86,12 @@ export const PROVIDERS = {
     tokenUrl: `${SUPABASE_API}/v1/oauth/token`,
     connectAt: 'Account → Connections → Add database → Supabase.',
   },
+  openrouter: {
+    label: 'OpenRouter',
+    env: [],
+    authUrl: 'https://openrouter.ai/auth',
+    tokenUrl: 'https://openrouter.ai/api/v1/auth/keys',
+  },
 };
 export const CAN_LINK = Object.keys(PROVIDERS);
 
@@ -120,6 +128,9 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
       return `${authUrl}?${new URLSearchParams({
         response_type: 'code', client_id: documentUrl(baseUrl), redirect_uri: redirectUri(name), ...asks, ...(resource ? { resource } : {}), ...proof, state })}`;
     }
+    if (name === 'openrouter') {
+      return `${authUrl}?${new URLSearchParams({ callback_url: redirectUri('openrouter'), key_label: 'Kauzl', ...proof, state })}`;
+    }
     if (name === 'supabase') {
       return `${authUrl}?${new URLSearchParams({ response_type: 'code', client_id: env.SUPABASE_CLIENT_ID, redirect_uri: redirectUri('supabase'), ...proof, state })}`;
     }
@@ -149,6 +160,19 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
     const payload = await res.json().catch(() => ({}));
     if (!res.ok || !payload.access_token) throw new EngineError(`${PROVIDERS[name].label} didn’t finish connecting (${payload.error_description || payload.error?.message || payload.error || res.status}). Try again.`, { status: 502 });
     return payload;
+  }
+
+  // OpenRouter's own kind of exchange: JSON, and the answer is an API key.
+  async function openrouterKey(code, verifier) {
+    const res = await fetchImpl(PROVIDERS.openrouter.tokenUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const said = await res.json().catch(() => ({}));
+    if (!res.ok || typeof said.key !== 'string' || !said.key) throw new EngineError(`OpenRouter didn’t finish connecting (${said.error?.message || res.status}). Try again.`, { status: 502 });
+    return said.key;
   }
 
   async function finish(name, query) {
@@ -190,6 +214,14 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
         delete s.sources[`${name}Key`];
         s[name] = { ...(s[name] || {}), ...at };
         if (!at.baseUrl) delete s[name].baseUrl; // the sign-in's own server, not one the key was for
+      });
+      return;
+    }
+    if (name === 'openrouter') {
+      const key = await openrouterKey(code, pending.verifier);
+      await store.update((s) => {
+        s.sources = { ...(s.sources || {}), openrouterKey: key };
+        s.aiSearch = { ...(s.aiSearch || {}), openrouterVia: 'oauth' };
       });
       return;
     }

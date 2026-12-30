@@ -1,7 +1,9 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
+import { ErrorState, Loading } from '../../components/ui.jsx';
 import { Section, Gets, Facts, SecretField, SignInRow } from './ConnectionKit.jsx';
+import { HostProjects } from './HostProjects.jsx';
 
 export function VercelSettings() {
   const status = useAsync(() => api.get('/vercel/status'), []);
@@ -55,6 +57,8 @@ export function VercelSettings() {
         {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
       </Section>
 
+      {s.tokenSource && <VercelProjects key={s.tokenSource + s.teamId} />}
+
       {s.tokenSource && (
         <Section title="Signed in">
           <Facts items={[
@@ -65,4 +69,10 @@ export function VercelSettings() {
       )}
     </>
   );
+}
+
+function VercelProjects() {
+  const list = useAsync((o) => api.get(`/vercel/projects${o?.fresh ? '?fresh=1' : ''}`), []);
+  if (!list.data) return <Section title="Your projects on Vercel">{list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : <Loading height={160} />}</Section>;
+  return <HostProjects title="Your projects on Vercel" projects={list.data.yours} onRefresh={() => list.reload({ fresh: true })} />;
 }

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import { createVercel } from '../server/vercel.mjs';
 import { createNetlify } from '../server/netlify.mjs';
 import { createCloudflareAnalytics } from '../server/cloudflare-analytics.mjs';
 import { createPlausible } from '../server/plausible.mjs';
+import { createAiSearch } from '../server/ai-search.mjs';
 import { createStore } from '../server/store.mjs';
 
 const ENV = { GITHUB_APP_CLIENT_ID: 'Iv1.x', GITHUB_APP_CLIENT_SECRET: 'gsec', GITHUB_APP_SLUG: 'sitelens-studio', BING_CLIENT_ID: 'bid', BING_CLIENT_SECRET: 'bsec', VERCEL_CLIENT_ID: 'oac_x', VERCEL_CLIENT_SECRET: 'vsec', VERCEL_INTEGRATION_SLUG: 'sitelens' };
@@ -342,4 +344,35 @@ test('Connect Cloudflare asks to read analytics and the list of sites, and its s
   assert.deepEqual([asked[1].grant_type, asked[1].refresh_token, asked[1].client_id, asked[1].client_secret], ['refresh_token', 'rt1', 'cid', 'csec']);
   await cf.save({ token: '' });
   assert.equal((await store.get()).sources.cloudflareOAuth, undefined);
+}));
+
+test('Connect OpenRouter needs nothing set up, and makes a key a pasted one can replace', async () => withStore(async (store) => {
+  const asked = [];
+  let answer = { key: 'or-made' };
+  const fetchImpl = async (url, init = {}) => {
+    asked.push({ url: String(url), body: init.body && JSON.parse(init.body) });
+    return answer.key ? Response.json(answer) : Response.json(answer, { status: 403 });
+  };
+  const connect = createConnect({ store, env: {}, baseUrl: 'https://x.test', fetchImpl });
+  assert.equal(connect.available('openrouter'), true);
+  const start = async () => new URL(await connect.startUrl('openrouter'));
+  const back = (url, more = {}) => new URLSearchParams({ code: 'c', state: url.searchParams.get('state'), ...more });
+  const out = await start();
+  assert.deepEqual([out.origin + out.pathname, out.searchParams.get('callback_url'), out.searchParams.get('key_label')], ['https://openrouter.ai/auth', 'https://x.test/auth/openrouter/callback', 'Kauzl']);
+  await assert.rejects(connect.finish('openrouter', new URLSearchParams({ code: 'c' })), /not started here/);
+  await connect.finish('openrouter', back(out));
+  assert.equal(asked[0].url, 'https://openrouter.ai/api/v1/auth/keys');
+  assert.equal(createHash('sha256').update(asked[0].body.code_verifier).digest('base64url'), out.searchParams.get('code_challenge'));
+  assert.equal((await store.get()).sources.openrouterKey, 'or-made');
+
+  const ai = createAiSearch({ dbPath: join(store.dir, 'ai.db'), store, env: {}, fetchImpl: async () => Response.json({ data: [] }), log: { error() {} } });
+  assert.equal((await ai.status()).openrouter, 'oauth');
+  await ai.saveSettings({ weekly: true });
+  assert.equal((await ai.status()).openrouter, 'oauth', 'another setting leaves it');
+  assert.equal((await ai.saveSettings({ openrouterKey: 'pasted' })).openrouter, 'settings');
+
+  answer = { error: { message: 'Invalid code' } };
+  await assert.rejects(connect.finish('openrouter', back(await start())), /didn’t finish connecting \(Invalid code\)/);
+  assert.equal((await store.get()).sources.openrouterKey, 'pasted');
+  assert.equal((await ai.saveSettings({ openrouterKey: '' })).openrouter, '');
 }));

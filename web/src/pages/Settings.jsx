@@ -169,7 +169,8 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   const back = <a class="back-link" href={`#${base}?tab=sites`}>← Sites &amp; products</a>;
 
   if (siteEdit) {
-    const site = siteEdit === 'new' ? {} : sites.find((s) => s.id === siteEdit && !s.demo);
+    // ?host= and ?name= start a new site from a project on Vercel or Netlify.
+    const site = siteEdit === 'new' ? { host: params.get('host') || '', label: params.get('name') || '' } : sites.find((s) => s.id === siteEdit && !s.demo);
     if (!site) return <>{back}<ErrorState error={{ message: 'That site was removed or can’t be edited.' }} /></>;
     // An existing site: a list of its parts, each edited and saved on its own (?part=…). Older
     // ?focus= links open that part. A new site keeps the one form, to go through once.
@@ -193,7 +194,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
         {/* An existing site's parts read in a column; adding a new site uses the full width for its long form. */}
         {part ? partBack : back}
         {!site.id && <p class="note site-or-product">No website? <a href={`#${base}?tab=sites&product=new`}>Add an extension, app or CLI on its own →</a></p>}
-        <SiteForm key={`${site.id || 'new'}:${part}`} initial={site} auth={auth} focus={params.get('focus') || ''} part={part}
+        <SiteForm key={`${site.id || `new ${site.host}`}:${part}`} initial={site} auth={auth} focus={params.get('focus') || ''} part={part}
           measures={site.id && !part ? siteMeasures?.(site) : null}
           onCancel={() => (timeline ? (location.hash = timeline) : part ? toList() : go())}
           onSaved={(saved) => {

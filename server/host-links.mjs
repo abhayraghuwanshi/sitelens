@@ -8,6 +8,8 @@ export const HOST_LINKS = {
   fly: { many: 'apps', one: 'app' },
 };
 
+const bareHost = (h) => String(h || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^www\./, '');
+
 // One ID or a list of them, as a list without blanks or repeats.
 export const idList = (value) => [...new Set([value ?? []].flat().map((id) => String(id ?? '').trim()).filter(Boolean))];
 
@@ -20,4 +22,17 @@ export function linksOf(site, all, map, { idOf, serves }) {
   const ids = idList(map[site.id]).filter((id) => all.some((p) => idOf(p) === id));
   const main = first && ids.includes(idOf(first)) ? [idOf(first)] : [];
   return { ids: [...new Set([...main, ...ids])], manual: true };
+}
+
+// The account's projects, each with the address people visit and the Kauzl sites it's in: the ones that
+// use it, and any with one of its addresses. A project in none, with an address, can be added.
+// `usedBy` is site id → the project ids it uses; `hostsOf` gives a project's addresses, its own domain first.
+export function placed(projects, sites, usedBy, hostsOf) {
+  return projects.map((p) => {
+    const hosts = hostsOf(p);
+    return {
+      id: p.id, name: p.name, host: hosts[0] || '',
+      sites: sites.filter((s) => usedBy[s.id]?.includes(p.id) || hosts.some((h) => bareHost(h) === bareHost(s.host))).map((s) => ({ id: s.id, label: s.label || s.host })),
+    };
+  }).sort((a, b) => Boolean(b.host) - Boolean(a.host));
 }

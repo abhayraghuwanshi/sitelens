@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore } from '../server/store.mjs';
-import { createVercel, chargedProject, matchSites, publicProject, publicDeployment, daily } from '../server/vercel.mjs';
+import { createVercel, chargedProject, matchSites, publicProject, publicDeployment, daily, vercelRoutes } from '../server/vercel.mjs';
 
 const NOW = Date.parse('2026-10-30T12:00:00Z');
 const TEAM = 'team_abcdefghij';
@@ -98,6 +98,20 @@ test('matchSites matches by domain ignoring www, and manual overrides win', () =
   // Several from one account: the one that serves the address leads, and a deleted one is dropped.
   assert.deepEqual(matchSites(sites, projects, { c: ['prj_tradify01', 'prj_gone', 'prj_kazekit01'] }).c,
     { projectId: 'prj_kazekit01', projectIds: ['prj_kazekit01', 'prj_tradify01'], manual: true });
+});
+
+test('the account’s projects say which sites they’re in, and one in none can be added', async () => {
+  const { dir, store, vercel } = await setup();
+  try {
+    const [, , handler] = vercelRoutes({ vercel, store }).find(([, re]) => re.test('/api/vercel/projects'));
+    const { yours } = await handler({ query: new URLSearchParams() });
+    assert.deepEqual(yours.map((p) => [p.name, p.host, p.sites.map((s) => s.id)]), [['tradify', 'www.tradifycapital.in', ['tradify']], ['kazekit', 'kazekit.com', []]]);
+    // Its own address still counts when that site was told to use another project.
+    await vercel.setMatch('tradify', 'prj_kazekit01');
+    assert.deepEqual((await handler({ query: new URLSearchParams() })).yours.map((p) => p.sites.map((s) => s.id)), [['tradify'], ['tradify']]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('daily aligns buckets to dates and blanks days before the window', () => {

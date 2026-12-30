@@ -11,7 +11,7 @@
 
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
-import { idList, linksOf } from './host-links.mjs';
+import { idList, linksOf, placed } from './host-links.mjs';
 
 const API = 'https://api.netlify.com/api/v1';
 const DAY = 86_400_000;
@@ -249,6 +249,7 @@ export function netlifyRoutes({ netlify, store }) {
       const matched = await netlify.matches(sites);
       return {
         netlifySites: list,
+        yours: placed(list, sites, Object.fromEntries(sites.map((s) => [s.id, matched[s.id]?.siteIds || []])), netlifyHosts),
         sites: sites.map((s) => ({ id: s.id, label: s.label || s.host, host: s.host || '', ...(matched[s.id] || { siteId: '', siteIds: [], manual: false }) })),
       };
     }],
