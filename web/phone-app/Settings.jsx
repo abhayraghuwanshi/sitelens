@@ -184,7 +184,7 @@ function New({ here: { thing, to: from }, apps, back, done }) {
 }
 
 // One app: what it's made of, what's connected, and the few things you may change.
-function One({ app, here, go, back, goals, removed }) {
+function One({ setup, app, here, go, back, goals, removed }) {
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -195,7 +195,7 @@ function One({ app, here, go, back, goals, removed }) {
   };
   return (
     <Page title={app.name} icon={<AppIcon app={app} big />} back={back}>
-      {here.fresh && <p class="set-done" role="status"><b>All set.</b> {nextOf(app)}</p>}
+      {here.fresh && <p class="set-done" role="status"><b>All set.</b> {nextOf(app, setup.data?.downloads)}</p>}
       {app.site && (
         <>
           <h2>Website</h2>

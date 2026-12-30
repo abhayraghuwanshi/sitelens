@@ -23,9 +23,10 @@ export function belongsTo(apps, thing) {
 }
 
 // What comes next, once it's added.
-export function nextOf(app) {
+export function nextOf(app, downloads) {
   if (app.property) return 'Its visits are on their way. The first ones can take a few minutes.';
   if (app.site) return 'Connect Google Analytics to see who visits.';
+  if (downloads && app.stores.some((s) => s.store === 'App Store')) return 'Its downloads are on their way. A year of them takes a minute or two.';
   if (app.stores.some((s) => s.store === 'App Store')) return 'Kauzl checks its rating every day. Downloads need a key from App Store Connect, which you add in Settings, under Connections.';
   if (!app.stores.length && app.repos.length) return 'Its stars and releases show up here as they happen.';
   return 'Kauzl checks its users and rating every day.';

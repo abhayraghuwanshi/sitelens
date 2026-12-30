@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhoneConnect, phoneConnectRoutes } from '../server/phone-connect.mjs';
-import { GROUPS, keyIdOf, ready, reposFor, SERVICES, signInLink, stateOf, thereAs } from '../web/phone-app/connections.js';
+import { asked, GROUPS, keyIdOf, ready, reposFor, SERVICES, signInLink, stateOf, thereAs } from '../web/phone-app/connections.js';
 
 function phone({ always = false, status = null, metrics = {} } = {}) {
   let source = '';
@@ -86,13 +86,18 @@ test('every address has one route', () => {
 test('the phone knows what to say about each service', () => {
   assert.deepEqual(GROUPS, ['Visits', 'Search', 'Hosting', 'Stores']);
   for (const [key, s] of Object.entries(SERVICES)) {
-    assert.ok(s.about && s.gives && s.key.steps.length && /^https:/.test(s.key.href) && s.key.fields.length, key);
+    assert.ok(s.about && s.gives && s.key.fields.length, key);
+    assert.ok(s.key.steps.length ? /^https:/.test(s.key.href) : s.key.intro && s.key.fields.every((f) => f.say) && s.key.fields.some((f) => /^https:/.test(f.href)), key);
     assert.ok(!s.signIn || s.after, key);
   }
   assert.equal(stateOf({ on: true, error: 'x' }, 'about'), 'Needs another look');
   assert.deepEqual([thereAs({ as: [] }), thereAs({ as: ['a'] }), thereAs({ as: ['a', 'b', 'c'] })], ['Not found there', 'a', 'a and 2 more']);
   assert.equal(keyIdOf('AuthKey_2X9R4HXF34.p8'), '2X9R4HXF34');
   assert.equal(keyIdOf('key.p8'), '');
+  assert.equal(keyIdOf('AuthKey_2X9R4HXF34 (1).p8'), '2X9R4HXF34');
+  const apple = SERVICES.appstore.key.fields;
+  const labels = (v) => asked(apple, v).map((f) => f.key);
+  assert.deepEqual([labels({}), labels({ key: 'k', keyName: 'AuthKey_2X9R4HXF34.p8' }), labels({ key: 'k', keyName: 'key.p8' })], [['key', 'issuerId', 'vendor'], ['key', 'issuerId', 'vendor'], ['key', 'keyId', 'issuerId', 'vendor']]);
   const { fields } = SERVICES.vercel.key;
   assert.deepEqual([ready(fields, {}), ready(fields, { token: ' ' }), ready(fields, { token: 'x' })], [false, false, true]);
 });

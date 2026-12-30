@@ -69,14 +69,15 @@ export function reposFor(q, repos) {
 const NO_GITHUB = { source: async () => '', available: () => false, choose: () => '', status: () => ({}), repos: () => [], sync: async () => {} };
 const tidy = ({ name, to }) => ({ name: String(name || ''), to: String(to || '') });
 
-export function createPhoneSetup({ store, auth, products, extensions, find, cache, saved = () => {}, removed = () => {}, github = NO_GITHUB, google = { listAccountSummaries, listDataStreams, runReport, listSearchSites } }) {
+export function createPhoneSetup({ store, auth, products, extensions, find, cache, saved = () => {}, removed = () => {}, listed = () => {}, github = NO_GITHUB, google = { listAccountSummaries, listDataStreams, runReport, listSearchSites } }) {
   const read = async () => ({ sites: await store.sites(), products: await products.list(), extensions: await extensions.list() });
 
   async function setup() {
-    const [all, g, hub] = await Promise.all([read(), auth.status(), github.source()]);
+    const [all, g, hub, saved_] = await Promise.all([read(), auth.status(), github.source(), store.get()]);
     const { login = '', again = false } = github.status();
     return {
       apps: appsOf(all),
+      downloads: Boolean(saved_.sources?.appStoreKey), // Apple's reports are connected
       google: { connected: Boolean(g.connected && !g.expired && !g.broken), again: Boolean(g.expired || g.broken), mode: g.mode || '', email: g.email || '', signIn: Boolean(g.oauthAvailable) },
       github: { connected: Boolean(hub && !again), again: Boolean(hub && again), login, signIn: github.available() },
     };
@@ -147,6 +148,7 @@ export function createPhoneSetup({ store, auth, products, extensions, find, cach
 
   async function addApp({ link }, { name = '', to = '' }) {
     const added = await extensions.add(link);
+    listed(added.id);
     const mine = async () => appsOf(await read()).find((a) => !a.key.startsWith('store:') && a.stores.some((s) => s.id === added.id));
     const label = String(name || added.title || '').trim().slice(0, 80) || added.id;
     if (to || !await mine()) await put(to, label, { extensionIds: [added.id] });

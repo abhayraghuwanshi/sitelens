@@ -3,7 +3,7 @@
 //
 //   GET  /api/phone/connections          each service, whether it's connected, and your databases
 //   GET  /api/phone/connections/<key>    one: your websites, and what each one is there; `more`: projects there that
-//                                        aren't in Kauzl yet
+//                                        aren't in Kauzl yet; `apps`: the same for a store, and `looking` while it's asked
 //   POST /api/phone/connections/<key>    { values }: checks the key with the service, then saves it
 //   POST /api/phone/connections/<key>/off
 //   POST /api/phone/connections/<key>/match   { site, id }: '' is "not there"
@@ -56,6 +56,7 @@ function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, clou
       name: 'App Store Connect', needs: ['key', 'keyId', 'issuerId', 'vendor'],
       status: async () => said(await appStore.status()),
       save: (v) => appStore.connect(v), off: () => appStore.disconnect(),
+      apps: async () => { await appStore.freshen(); const s = await appStore.status(); return { apps: s.found, have: s.apps, looking: s.syncing }; },
     },
     bing: {
       name: 'Bing', needs: ['token'],
@@ -118,7 +119,7 @@ export function createPhoneConnect({ store, connect, metrics, posts, env = {}, s
   async function one(key, fresh = false) {
     const it = the(key);
     const now = await state(key);
-    if (!now.on || (!it.choices && !it.page)) return { ...now, sites: null, choices: [] };
+    if (!now.on || (!it.choices && !it.page)) return { ...now, sites: null, choices: [], ...(now.on && it.apps ? await it.apps() : {}) };
     const sites = await own();
     let found;
     try {

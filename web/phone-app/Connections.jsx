@@ -1,11 +1,11 @@
 // Every other service Kauzl reads from: the list, one of them, and which of your websites is which there.
 import { useState } from 'preact/hooks';
 import { api } from '../src/api.js';
-import { GROUPS, keyIdOf, ready, SERVICES, stateOf, thereAs } from './connections.js';
+import { asked, GROUPS, keyIdOf, ready, SERVICES, stateOf, thereAs } from './connections.js';
 import { forget, useData } from './data.js';
 import { Databases } from './Databases.jsx';
 import { Glyph, ICON } from './looks.jsx';
-import { Fail, Field, Mark, Page, Row, Wait } from './SettingsParts.jsx';
+import { AppIcon, Fail, Field, Mark, Page, Row, Wait } from './SettingsParts.jsx';
 import { SignIn, useReturn } from './SignIn.jsx';
 
 const LIST = '/phone/connections';
@@ -36,8 +36,11 @@ export function Connections({ go, back }) {
 export function Connection({ here: { service }, go, back, changed }) {
   const path = `${LIST}/${service}`;
   const [now, setNow] = useState(null); // the answer to the last change
-  const load = useData(path);
-  const it = now || load.data;
+  const [looking, setLooking] = useState(false);
+  const load = useData(path, { every: looking ? 3000 : 0 });
+  // While it's looking for your apps, each new answer replaces the one from connecting it.
+  const it = now && !(now.looking && load.data?.on) ? now : load.data;
+  if (it && Boolean(it.looking) !== looking) setLooking(!looking);
   const say = SERVICES[service];
   const again = () => { forget(path); forget(LIST); setNow(null); load.retry(); };
   useReturn(again);
@@ -65,11 +68,11 @@ function Off({ it, say, learned }) {
 }
 
 function Key({ it, say, learned }) {
-  const { steps, href, open, fields } = say.key;
+  const { intro, steps, href, open, fields } = say.key;
   const [values, setValues] = useState(() => Object.fromEntries(fields.filter((f) => f.pick).map((f) => [f.key, f.pick[0][0]])));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const set = (key, value, file) => setValues((v) => ({ ...v, [key]: value, ...(file ? { [`${key}Name`]: file, ...(keyIdOf(file) ? { keyId: keyIdOf(file) } : {}) } : {}) }));
+  const set = (key, value, file) => setValues((v) => ({ ...v, [key]: value, ...(file ? { [`${key}Name`]: file, keyId: keyIdOf(file) } : {}) }));
   const save = async (e) => {
     e.preventDefault();
     if (busy || !ready(fields, values)) return;
@@ -79,9 +82,10 @@ function Key({ it, say, learned }) {
   };
   return (
     <form onSubmit={save} autocomplete="off">
-      <ol class="set-steps">{steps.map((s) => <li key={s}>{s}</li>)}</ol>
-      <a class="wide" href={href} target="_blank" rel="noopener">{open}</a>
-      {fields.map((f) => <Field key={f.key} f={f} value={values[f.key] || ''} file={values[`${f.key}Name`]} set={(v, file) => set(f.key, v, file)} />)}
+      {intro && <p class="note">{intro}</p>}
+      {steps.length > 0 && <ol class="set-steps">{steps.map((s) => <li key={s}>{s}</li>)}</ol>}
+      {href && <a class="wide" href={href} target="_blank" rel="noopener">{open}</a>}
+      {asked(fields, values).map((f) => <Field key={f.key} f={f} value={values[f.key] || ''} file={values[`${f.key}Name`]} set={(v, file) => set(f.key, v, file)} />)}
       <Fail say={error} />
       <button type="submit" class="main set-save" disabled={busy || !ready(fields, values)}>{busy ? 'Checking' : 'Connect'}</button>
     </form>
@@ -99,8 +103,9 @@ function On({ it, say, go, learned, again }) {
   };
   return (
     <>
-      <p class="set-done" role="status"><b>Connected.</b> {it.who ? `As ${it.who}.` : say.group === 'Stores' ? 'Your first numbers are on their way.' : ''}</p>
+      <p class="set-done" role="status"><b>Connected.</b> {it.who ? `As ${it.who}.` : it.have ? 'Its numbers come in the day after.' : ''}</p>
       {it.error && <><Fail say={it.error} /><button type="button" class="wide" onClick={again}>Try again</button></>}
+      {it.apps && <Apps it={it} say={say} go={go} />}
       {it.sites && (
         <>
           <h2>Your websites there</h2>
@@ -124,6 +129,18 @@ function On({ it, say, go, learned, again }) {
           <button type="button" class="wide bad" disabled={busy} onClick={off}>{busy ? 'Disconnecting' : 'Disconnect'}</button>
         </div>
       ) : <button type="button" class="wide bad set-drop" onClick={() => setSure(true)}>Disconnect</button>}
+    </>
+  );
+}
+
+// The apps in your account there, ready to add.
+function Apps({ it, say, go }) {
+  if (!it.apps.length) return it.looking ? <p class="note" role="status">Looking for your apps. This can take a minute.</p> : !it.have && <p class="note">{say.none}</p>;
+  return (
+    <>
+      <h2>Not in Kauzl yet</h2>
+      <ul>{it.apps.map((a) => <Row key={a.id} icon={<AppIcon app={a} />} name={a.name} aria-label={`Add ${a.name}`} end={<Glyph d={ICON.plus} size={20} width={2} />} onClick={() => go('new', { thing: { ...a, store: 'App Store' } })} />)}</ul>
+      {it.looking && <p class="note" role="status">Looking for more</p>}
     </>
   );
 }

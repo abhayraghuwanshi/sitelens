@@ -4,7 +4,8 @@
 // stores in cws.mjs. Downloads are only in Apple's own reports: one gzipped,
 // tab-separated file per day for the whole developer account
 // (GET /v1/salesReports, SALES · SUMMARY · DAILY · 1_0). Kauzl reads each day
-// once and keeps only the apps it tracks.
+// once and keeps only the numbers of the apps it tracks, and the names of the
+// others so they can be added (app-store-found.mjs).
 //
 // Sign-in: a team API key with the Sales and Reports role. It's three things
 // (issuer ID, key ID, a .p8 private key) plus the vendor number the reports are
@@ -16,6 +17,7 @@
 import { createPrivateKey, sign } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gunzip as gunzipCb } from 'node:zlib';
+import { LOOK_DAYS, mergeFound, NEW_DAYS, notAdded, noteApps, withListings } from './app-store-found.mjs';
 import { SourceError, historyRange } from './github.mjs';
 import { isApp } from '../shared/stores.js';
 
@@ -57,6 +59,18 @@ export function appStoreToken({ key, keyId, issuerId }, nowMs = Date.now()) {
   return `${unsigned}.${sign('sha256', Buffer.from(unsigned), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
 }
 
+// What was pasted, down to the part that matters: people copy the words beside it too.
+const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+export function tidyIds({ issuerId, keyId, vendor }) {
+  const text = (v) => String(v || '').trim();
+  const numbers = text(vendor).match(/\d+/g) || [];
+  return {
+    issuerId: UUID.exec(text(issuerId))?.[0] || text(issuerId),
+    keyId: text(keyId),
+    vendor: numbers.length === 1 ? numbers[0] : text(vendor),
+  };
+}
+
 // ---------- one day's report ----------
 
 // Product types: 1… and F1… are first downloads, 3… downloads again, 7… and F7
@@ -75,7 +89,7 @@ export function parseReport(text) {
   const head = (lines.shift() || '').split('\t').map((h) => h.trim().toLowerCase());
   const at = (...names) => head.findIndex((h) => names.some((n) => h === n || h.startsWith(`${n} (`)));
   const col = {
-    sku: at('sku'), type: at('product type identifier'), units: at('units'), proceeds: at('developer proceeds'),
+    sku: at('sku'), title: at('title'), type: at('product type identifier'), units: at('units'), proceeds: at('developer proceeds'),
     currency: at('currency of proceeds'), country: at('country code'), app: at('apple identifier'), parent: at('parent identifier'),
   };
   if (col.units < 0 || col.type < 0 || col.app < 0) throw fail('Apple’s report has a layout Kauzl doesn’t know.', 'parse');
@@ -83,7 +97,7 @@ export function parseReport(text) {
     const c = line.split('\t');
     const cell = (i) => (i < 0 ? '' : String(c[i] ?? '').trim());
     return {
-      sku: cell(col.sku), kind: typeOf(cell(col.type)), units: Number(cell(col.units)) || 0, proceeds: Number(cell(col.proceeds)) || 0,
+      sku: cell(col.sku), title: cell(col.title), kind: typeOf(cell(col.type)), units: Number(cell(col.units)) || 0, proceeds: Number(cell(col.proceeds)) || 0,
       currency: cell(col.currency), country: cell(col.country), app: cell(col.app), parent: cell(col.parent),
     };
   });
@@ -151,51 +165,86 @@ export function createAppStore({ store, fetchImpl = fetch, now = Date.now, log =
 
   const setError = (message, kind = '') => store.update((s) => { if (s.appStore) Object.assign(s.appStore, { error: message, errorKind: kind }); });
 
+  const same = (s, creds) => s.sources?.appStoreKey === creds.key && s.appStore?.vendor === creds.vendor;
+  const daysBack = (n) => Array.from({ length: n }, (_, i) => isoDay(now() - (i + 1) * DAY));
+  const reports = async (creds, dates, each) => {
+    for (let i = 0; i < dates.length; i += AT_ONCE) {
+      each(await Promise.all(dates.slice(i, i + AT_ONCE).map(async (date) => ({ date, rows: await report(creds, date) }))));
+    }
+  };
+
+  // Keeps the apps seen in the reports just read, and looks up the ones that could be added.
+  async function keepFound(creds, seen) {
+    const { saved, apps } = await config();
+    const found = mergeFound(saved.found, seen);
+    const all = await withListings(found, Object.keys(found).filter((id) => !apps.has(id) && (found[id].off === undefined || (found[id].off && seen[id]))), fetchImpl);
+    await store.update((s) => { if (same(s, creds)) s.appStore.found = all; });
+  }
+
+  // Nothing to count yet, or connected before Kauzl kept names: only look which apps there are.
+  async function look(creds, days) {
+    const seen = {};
+    await reports(creds, daysBack(days), (got) => { for (const g of got) noteApps(g.rows || [], seen); });
+    await keepFound(creds, seen);
+  }
+
   async function run() {
-    const { creds, saved, apps } = await config();
-    if (!creds || !apps.size) return;
-    // An app added since the last run was left out of the days already read.
-    const isNew = [...apps].some((a) => !(saved.covers || []).includes(a));
-    const read = new Set(isNew ? [] : saved.read || []);
-    const covers = [...apps];
-    const same = (s) => s.sources?.appStoreKey === creds.key && s.appStore?.vendor === creds.vendor;
-    const missing = Array.from({ length: KEEP_DAYS }, (_, i) => isoDay(now() - (i + 1) * DAY)).filter((d) => !read.has(d));
-    let skus = { ...(saved.skus || {}) };
-    let first = isNew;
+    const { creds } = await config();
+    if (!creds) return;
     try {
-      for (let i = 0; i < missing.length; i += SAVE_EVERY) {
-        const got = [];
-        const dates = missing.slice(i, i + SAVE_EVERY);
-        for (let j = 0; j < dates.length; j += AT_ONCE) {
-          got.push(...await Promise.all(dates.slice(j, j + AT_ONCE).map(async (date) => ({ date, rows: await report(creds, date) }))));
-        }
-        const known = got.filter((g) => g.rows);
-        for (const g of known) for (const r of g.rows) if (r.sku && r.app && r.kind && r.kind !== 'purchases' && apps.has(r.app)) skus = { ...skus, [r.sku]: r.app };
-        let stop = false;
-        await store.update((s) => {
-          // Disconnected, or another account connected, while this was reading.
-          if (!same(s)) { stop = true; return; }
-          const a = s.appStore;
-          if (first) Object.assign(a, { read: [], days: {}, covers });
-          first = false;
-          a.skus = skus;
-          a.days ||= {};
-          for (const g of known) {
-            const day = tally(g.rows, apps, skus);
-            if (Object.keys(day).length) a.days[g.date] = day;
-            else delete a.days[g.date];
-          }
-          const oldest = isoDay(now() - KEEP_DAYS * DAY);
-          a.read = [...new Set([...(a.read || []), ...known.map((g) => g.date)])].filter((d) => d >= oldest).sort();
-          for (const d of Object.keys(a.days)) if (d < oldest) delete a.days[d];
-          Object.assign(a, { syncedAt: now(), error: '', errorKind: '' });
-        });
-        if (stop) return;
-      }
+      await read(creds);
     } catch (err) {
       await setError(err.message, err.kind || 'source');
       throw err;
     }
+  }
+
+  async function read(creds) {
+    const { saved, apps } = await config();
+    if (!apps.size) {
+      await look(creds, saved.found ? NEW_DAYS : LOOK_DAYS);
+      await store.update((s) => { if (same(s, creds)) Object.assign(s.appStore, { syncedAt: now(), error: '', errorKind: '' }); });
+      return;
+    }
+    // An app added since the last run was left out of the days already read.
+    const isNew = [...apps].some((a) => !(saved.covers || []).includes(a));
+    const done = new Set(isNew ? [] : saved.read || []);
+    const covers = [...apps];
+    const missing = daysBack(KEEP_DAYS).filter((d) => !done.has(d));
+    const seen = {};
+    let skus = { ...(saved.skus || {}) };
+    let first = isNew;
+    for (let i = 0; i < missing.length; i += SAVE_EVERY) {
+      const got = [];
+      await reports(creds, missing.slice(i, i + SAVE_EVERY), (some) => got.push(...some));
+      const known = got.filter((g) => g.rows);
+      for (const g of known) {
+        noteApps(g.rows, seen);
+        for (const r of g.rows) if (r.sku && r.app && r.kind && r.kind !== 'purchases' && apps.has(r.app)) skus = { ...skus, [r.sku]: r.app };
+      }
+      let stop = false;
+      await store.update((s) => {
+        // Disconnected, or another account connected, while this was reading.
+        if (!same(s, creds)) { stop = true; return; }
+        const a = s.appStore;
+        if (first) Object.assign(a, { read: [], days: {}, covers });
+        first = false;
+        a.skus = skus;
+        a.days ||= {};
+        for (const g of known) {
+          const day = tally(g.rows, apps, skus);
+          if (Object.keys(day).length) a.days[g.date] = day;
+          else delete a.days[g.date];
+        }
+        const oldest = isoDay(now() - KEEP_DAYS * DAY);
+        a.read = [...new Set([...(a.read || []), ...known.map((g) => g.date)])].filter((d) => d >= oldest).sort();
+        for (const d of Object.keys(a.days)) if (d < oldest) delete a.days[d];
+        Object.assign(a, { syncedAt: now(), error: '', errorKind: '' });
+      });
+      if (stop) return;
+    }
+    if (!saved.found && missing.length < LOOK_DAYS) await look(creds, LOOK_DAYS);
+    else await keepFound(creds, seen);
   }
 
   // One run at a time; a second ask joins the first.
@@ -205,10 +254,16 @@ export function createAppStore({ store, fetchImpl = fetch, now = Date.now, log =
   }
   const inBackground = () => { sync().catch((err) => log.warn?.(`  App Store sync failed: ${err.message}`)); };
 
+  // An app was just added: read its past now, after whatever is being read.
+  async function added() {
+    await running?.catch(() => {});
+    if ((await config()).creds) inBackground();
+  }
+
   // Asked for on a page: catch up if it's been a while (a browser's own folder has no timers).
   async function freshen() {
     const { creds, saved, apps } = await config();
-    if (!creds || !apps.size) return;
+    if (!creds) return;
     const left = [...apps].some((a) => !(saved.covers || []).includes(a));
     if (saved.errorKind === 'appstore-auth' && !left) return; // it needs a new key, not another try
     if (now() - Math.max(left ? 0 : saved.syncedAt || 0, saved.triedAt || 0) <= (left ? 60_000 : EVERY)) return;
@@ -227,6 +282,7 @@ export function createAppStore({ store, fetchImpl = fetch, now = Date.now, log =
 
   return {
     sync,
+    added,
     freshen,
     installDays,
     async status() {
@@ -235,12 +291,13 @@ export function createAppStore({ store, fetchImpl = fetch, now = Date.now, log =
         source: creds ? 'settings' : '', keyId: saved.keyId || '', issuerId: saved.issuerId || '', vendor: saved.vendor || '',
         apps: apps.size, days: (saved.read || []).length, through: saved.read?.at(-1) || '', syncedAt: saved.syncedAt || 0,
         syncing: Boolean(running), error: creds ? saved.error || '' : '',
+        found: creds ? notAdded(saved.found, apps) : [],
       };
     },
     // Checked against Apple before it's saved. A blank key keeps the saved one.
     async connect({ issuerId, keyId, vendor, key }) {
       const { creds: old, saved } = await config();
-      const next = { issuerId: String(issuerId || '').trim(), keyId: String(keyId || '').trim(), vendor: String(vendor || '').trim() };
+      const next = tidyIds({ issuerId, keyId, vendor });
       if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(next.issuerId)) throw fail('The issuer ID looks like 57246542-96fe-1a63-e053-0824d011072a.');
       if (!/^[A-Z0-9]{8,14}$/i.test(next.keyId)) throw fail('The key ID is about 10 letters and digits, like 2X9R4HXF34.');
       if (!/^\d{5,12}$/.test(next.vendor)) throw fail('The vendor number is digits only, like 85012345.');

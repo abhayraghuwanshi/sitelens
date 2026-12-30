@@ -276,6 +276,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     store, auth, products, extensions, cache: sourceCache, find: createStoreSearch({ cache: sourceCache, fetchImpl }),
     saved: (id) => engines.clearSite(id),
     removed: (id) => { engines.clearSite(id); history.forget(id); },
+    listed: (id) => { if (isApp(id)) appStore.added(); },
     github: {
       source: async () => githubSource((await store.get()).sources),
       available: () => connect.available('github'),
@@ -604,7 +605,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       }));
       return { range, extensions: list, login: { available: oauthAvailable, ...installs } };
     }],
-    ['POST', /^\/api\/extensions$/, async ({ body }) => extensions.add(body.id, body.label, body.store)],
+    ['POST', /^\/api\/extensions$/, async ({ body }) => { const it = await extensions.add(body.id, body.label, body.store); if (isApp(it.id)) appStore.added(); return it; }],
     ['DELETE', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})$/, async ({ match }) => {
       await extensions.remove(match[1]);
       return { ok: true };

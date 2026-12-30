@@ -38,13 +38,15 @@ export const Mark = ({ name, big }) => (
   <span class={big ? 'set-mark lg' : 'set-mark'} aria-hidden="true">{Object.hasOwn(BRAND_MARKS, name) && <svg viewBox="0 0 24 24" dangerouslySetInnerHTML={{ __html: BRAND_MARKS[name] }} />}</span>
 );
 
-// One thing to fill in: words, a key (hidden as you type), a file, or a choice.
+// One thing to fill in: words, a key (hidden as you type), a file, or a choice. `say` and `href`: where to find it.
 export function Field({ f, value, file, set }) {
   const id = `set-${f.key}`;
   const read = async (e) => { const it = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (it) set(await it.text(), it.name); };
   return (
     <>
       <h2 id={id}>{f.label}</h2>
+      {f.say && <p class="note">{f.say}</p>}
+      {f.href && <a class="wide" href={f.href} target="_blank" rel="noopener">{f.open}</a>}
       {f.pick ? <div class="strip set-of" role="group" aria-labelledby={id}><Slide on={value} />{f.pick.map(([key, name]) => <button type="button" key={key} class="site" aria-pressed={value === key} onClick={() => set(key)}>{name}</button>)}</div>
         : f.file ? <label class="wide set-file"><span class="one">{file || 'Choose the file'}</span><input type="file" aria-labelledby={id} accept={f.file} onChange={read} /></label>
           : <input class="set-input" type={f.secret ? 'password' : 'text'} inputmode={f.number ? 'numeric' : undefined} aria-labelledby={id} placeholder={f.hint} autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck={false} value={value} onInput={(e) => set(e.currentTarget.value)} maxLength={4000} />}
