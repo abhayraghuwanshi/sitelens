@@ -125,7 +125,7 @@ export const UNIT = { visits: ['visit', 'visits'], search: ['click from search',
 
 /* ---------- The phone's views ---------- */
 
-export function createPhone({ calendar, history = null, engines, store, customMetrics = null, open = null, now = () => new Date() }) {
+export function createPhone({ calendar, history = null, engines, store, customMetrics = null, numbers: added = null, open = null, now = () => new Date() }) {
   const today = () => now().toLocaleDateString('en-CA');
   const clock = () => now().getHours() + now().getMinutes() / 60;
 
@@ -209,12 +209,19 @@ export function createPhone({ calendar, history = null, engines, store, customMe
   async function owned(list) {
     const ids = new Set(list.filter((s) => !s.demo).map((s) => s.id));
     const all = (await customMetrics?.list().catch(() => [])) || [];
-    return all.filter((m) => ids.has(m.siteId)).map((m) => ({ id: `metric:${m.id}`, name: m.label }));
+    const own = await added?.([...ids]).catch(() => []) || [];
+    return [...all.filter((m) => ids.has(m.siteId)).map((m) => ({ id: `metric:${m.id}`, name: m.label })), ...own.map((n) => ({ id: `job:${n.id}`, name: n.label }))];
   }
 
   // One number per day: [{ date, v }], oldest first. v is null where nothing has been reported yet.
   async function daily(site, metric, from, to) {
     if (open && isRunning(metric)) return open.daily(site, metric, from, to);
+    if (metric.startsWith('job:')) {
+      const own = (await added?.((await sitesFor(site)).map((s) => s.id)) || []).find((n) => `job:${n.id}` === metric);
+      if (!own) throw new ValidationError('That number isn’t set up for this site.');
+      const days = Array.from({ length: Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 }, (_, i) => addDays(from, i));
+      return { summary: own.counts ? 'sum' : 'latest', days: days.map((date) => ({ date, v: own.points[date] ?? null })), errors: [] };
+    }
     if (/^(goal|metric):/.test(metric)) {
       const list = await sitesFor(site);
       const res = await calendar.breakdown({ site, by: 'goal', from, to, daily: true, limit: 100 });

@@ -12,7 +12,7 @@ export const VIEWS = [
   // picking one opens. Someone else's shared site has none.
   { key: 'story', label: 'Home', icon: 'grid', own: true },
   { key: 'timeline', label: 'Trends', icon: 'calendar' },
-  { key: 'jobs', label: 'Jobs', icon: 'refresh' },
+  { key: 'jobs', label: 'Sources', icon: 'plug' },
   { key: 'inbox', label: 'Notifications', icon: 'bell' },
   { key: 'pages', label: 'Pages', icon: 'pages', report: true },
   { key: 'search', label: 'Search', icon: 'search', report: true },
@@ -122,7 +122,7 @@ export function viewsFor(site) {
 // Phone: the bar at the bottom, then More for the rest. 
 export const PHONE_TABS = ['story', 'timeline', 'inbox'];
 export const MORE_VIEWS = [
-  { key: 'jobs', icon: 'refresh', label: 'Jobs', fact: 'Fetch data for Trends' },
+  { key: 'jobs', icon: 'plug', label: 'Sources', fact: 'Choose what comes into your feed' },
   { key: 'journeys', icon: 'route', label: 'Journeys', fact: 'What people do once here', warehouse: true },
   { key: 'github', icon: 'github', label: 'GitHub', fact: 'Stars, traffic, issues and pull requests', section: true },
   { key: 'extensions', icon: 'puzzle', label: 'Stores', fact: 'Downloads, users and rating', section: true },
@@ -134,7 +134,7 @@ export const MORE_VIEWS = [
 export const NO_ITEM = new Set(['inbox', 'live', 'health', 'raw', ...VIEWS.filter((v) => v.report).map((v) => v.key)]);
 
 // The pages you went through to get here, as [{ place, view, label, href }], this one last. Going back to
-// one drops what came after it, so two pages never point at each other. Home, Trends and Jobs start afresh,
+// one drops what came after it, so two pages never point at each other. Home, Trends and Sources start afresh,
 // and the same view of another site takes the place of the one before it.
 const STARTS = new Set(['story', 'feed', 'timeline', 'jobs']);
 export function walk(trail, now) {

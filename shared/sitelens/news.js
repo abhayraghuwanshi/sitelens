@@ -59,7 +59,7 @@ const known = (n) => Number.isFinite(n);
 // Several UTM links are a list, as each opens its own numbers.
 export function figuresOf(kind, entries) {
   const [e, ...rest] = entries;
-  if (kind === 'result') return entries.map((x) => ({ value: num(x.value), label: x.label, note: known(x.usual) ? usualDay(x.usual) : '', days: x.days, usual: x.usual }));
+  if (kind === 'result') return entries.map((x) => ({ value: num(x.value), label: x.label, note: known(x.usual) ? usualDay(x.usual) : known(x.was) ? `Was ${num(x.was)} before` : '', days: x.days, usual: x.usual }));
   if (kind === 'change') {
     const too = rest.length ? `. ${rest.map((x) => `“${x.what}”`).join(' and ')} ${rest[0].up ? 'rose' : 'fell'} too` : '';
     return [{ value: num(e.value), label: e.what, note: `${usualDay(e.usual)}${too}`, days: e.days, usual: e.usual }];

@@ -339,7 +339,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
       throw new EngineError(`${used.length === 1 ? `“${used[0].label}” uses` : `${used.length} metrics use`} this database. Remove or move ${used.length === 1 ? 'it' : 'them'} first.`, { status: 409, kind: 'validation' });
     }
     const job = ((await store.get()).timelineJobs || []).find((j) => j.dataSource === id);
-    if (job) throw new EngineError(`The job “${job.label}” uses this database. Remove it first.`, { status: 409, kind: 'validation' });
+    if (job) throw new EngineError(`“${job.label}” in Sources uses this database. Remove it first.`, { status: 409, kind: 'validation' });
     await store.update((s) => {
       s.dataSources = (s.dataSources || []).filter((d) => d.id !== id);
       if (s.databases) delete s.databases[id];

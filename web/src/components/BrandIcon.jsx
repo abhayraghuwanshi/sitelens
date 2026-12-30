@@ -1,5 +1,5 @@
 // Small marks for the services Kauzl reads from, drawn here in each brand's
-// colours so a list reads at a glance (the feed, Jobs, Account → Connections). Most are the service's
+// colours so a list reads at a glance (the feed, Sources, Account → Connections). Most are the service's
 // own logo; the few drawn by hand below are simplified stand-ins. Used only to name the service.
 // Monochrome marks (GitHub, Vercel) and the generic ones use currentColor, so
 // they follow the theme.
@@ -128,7 +128,7 @@ const MARKS = {
 };
 
 const NAMES = {
-  analytics: 'Google Analytics', search: 'Google Search Console', bing: 'Bing', github: 'GitHub', extensions: 'Chrome Web Store', firebase: 'Firebase', vercel: 'Vercel', plausible: 'Plausible', posthog: 'PostHog', bigquery: 'BigQuery', api: 'JSON API', sql: 'SQL',
+  analytics: 'Google Analytics', search: 'Google Search Console', bing: 'Bing', github: 'GitHub', extensions: 'Chrome Web Store', firebase: 'Firebase', vercel: 'Vercel', plausible: 'Plausible', posthog: 'PostHog', bigquery: 'BigQuery', api: 'Web address', sql: 'Database',
   fly: 'Fly.io', netlify: 'Netlify', google: 'Google', appstore: 'App Store', edge: 'Edge Add-ons', firefox: 'Firefox Add-ons', postgres: 'PostgreSQL', supabase: 'Supabase', neon: 'Neon', mysql: 'MySQL', planetscale: 'PlanetScale', turso: 'Turso', d1: 'Cloudflare D1', cloudflare: 'Cloudflare', sqlite: 'SQLite',
   claude: 'Claude', openrouter: 'OpenRouter', hn: 'Hacker News', reddit: 'Reddit', x: 'X', tiktok: 'TikTok', linkedin: 'LinkedIn', bluesky: 'Bluesky', devto: 'Dev.to', lobsters: 'Lobsters', medium: 'Medium', mastodon: 'Mastodon', youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', meta: 'Meta', googleads: 'Google Ads', mongodb: 'MongoDB', redis: 'Redis', upstash: 'Upstash', producthunt: 'Product Hunt', pagespeed: 'PageSpeed', slack: 'Slack',
 };

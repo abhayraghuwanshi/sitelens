@@ -7,7 +7,9 @@ const DID = /^(went|came|saw|read|made|sent|got|bought|began|paid|left|found|too
 const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // → { title, count: whether it counts people, fresh: whether they're new }
-export function resultWords({ label, value, source }, { name, own = false }) {
+export function resultWords({ label, value, source, total }, { name, own = false }) {
+  // How many there are in all, not how many came that day.
+  if (total) return { title: `${label}: ${num(value)}`, count: false, fresh: false };
   const it = own ? 'it' : name;
   const who = (does, fresh = false) => ({ title: `${fresh ? newPeople(value) : people(value)} ${does}`, count: true, fresh });
   if (['github', 'downloads'].includes(source)) {

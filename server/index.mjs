@@ -261,7 +261,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const supabase = createSupabase({ store, metrics: customMetrics, connect, env, fetchImpl });
   const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
-  const phone = createPhone({ calendar, history, engines, store, customMetrics, open: createPhonePublic({ store, calendar, githubDbPath: () => (github.hasDb() ? github.dbPath : null) }) });
+  const phone = createPhone({ calendar, history, engines, store, customMetrics, numbers: timelineJobs.forFeed, open: createPhonePublic({ store, calendar, githubDbPath: () => (github.hasDb() ? github.dbPath : null) }) });
   const trends = createPhoneTrend({ phone, calendar });
   const links = createLinks({ store, auth, cache: createCache({ db: cacheDb, name: 'links', staleFor: cacheDb ? STALE_FOR : 0 }) });
   // Host → when its newest deploy of the last two days went live.
@@ -275,7 +275,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }
     return out;
   }
-  const feed = createFeed({ pictures: vitals.pictures, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const feed = createFeed({ numbers: timelineJobs.forFeed, pictures: vitals.pictures, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
   const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), registeredOn: journey.registeredOn, posts, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneSetup = createPhoneSetup({

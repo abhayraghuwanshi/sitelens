@@ -158,7 +158,7 @@ test('editing a job: schedule and name keep its values; a new source starts fres
   // Bad input is refused the same way as on create, and nothing changes.
   await assert.rejects(jobs.update(site.id, job.id, { type: 'api', label: 'x', url: 'http://example.com', schedule: 'daily' }), /HTTPS/);
   assert.equal((await saved()).url, 'https://example.com/b');
-  await assert.rejects(jobs.update(site.id, 'nope', { type: 'api', label: 'x', url: 'https://example.com/b' }), /no longer exists/);
+  await assert.rejects(jobs.update(site.id, 'nope', { type: 'api', label: 'x', url: 'https://example.com/b' }), /was removed/);
 });
 
 test('a job can hold its own query: checked like a metric, run at once when asked, and started over when the query changes', async () => {

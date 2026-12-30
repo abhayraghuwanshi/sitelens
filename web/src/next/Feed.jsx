@@ -102,7 +102,7 @@ export function Feed({ feed, own = false, children }) {
       {nearlyFull.map((w) => <Warning key={w.id} w={w} own={own} />)}
       {fresh.map((x) => <News key={x.id} x={x} own={own} />)}
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
-        : !items.length && !known.length && !news.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
+        : !items.length && !known.length && !news.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here. <a href={`#/${feed.data.product?.site ? `site/${feed.data.product.site}/` : ''}jobs`}>Choose what comes in →</a></p>
         : !days.length ? !nearlyFull.length && !fresh.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
         : inRows(days.slice(0, shown), apps, picked).map(({ date, app, item, more, last }) => {
           if (app) return <AppPost key={app.id} a={app} own={own} more={more} last={last} />;

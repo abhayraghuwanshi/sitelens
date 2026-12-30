@@ -2299,6 +2299,11 @@ a.qp-chip:hover { text-decoration: none; }
 .tl-src { display: flex; align-items: center; gap: 12px; padding: 10px 12px; color: var(--text); text-decoration: none; }
 .tl-src:hover { background: var(--surface-hover); }
 .tl-src-b { flex: 1; }
+.tl-src-b small.bad { color: var(--critical-ink); }
+.tl-src.selected { background: var(--surface-2); }
+.tl-src > .tl-run { flex: none; font-size: var(--text-sm); color: var(--text-2); }
+.tl-src > .tl-run.bad { color: var(--critical-ink); }
+.tl-src > svg { flex: none; color: var(--text-3); }
 .tl-src-on { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-2); font-size: var(--text-sm); }
 .tl-src-go { flex: none; color: var(--accent); font-size: var(--text-sm); }
 
@@ -2315,17 +2320,6 @@ label.tl-check input { width: auto; margin: 0; }
 .tl-dialog-content h2 { margin: 0; font-size: var(--text-xl); }
 
 .tl-jobs { gap: var(--space-22); }
-.tl-sched-wrap { overflow: hidden; }
-table.data.tl-sched th:not([scope]) { white-space: nowrap; }
-table.data.tl-sched td { padding-top: 14px; padding-bottom: 14px; }
-/* Wide screens: the job name takes the slack, the run columns keep a steady width. */
-@media (min-width: 761px) {
-  table.data.tl-sched th:nth-child(1) { width: 40%; }
-  table.data.tl-sched th:nth-child(n+2):nth-child(-n+4) { width: 14%; }
-}
-table.data.tl-sched .tl-sched-group th { padding: 10px 16px; background: var(--surface-2); border-bottom: 1px solid var(--grid); text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--text-2); }
-.tl-sched-group th > span { margin-right: 12px; }
-.tl-sched-group .todo-link { float: right; font-weight: 400; }
 :root {
   /* Brand marks (components/BrandIcon.jsx): each service's own colours, the same in both themes. */
   --brand-ga-yellow: #F9AB00;
@@ -2370,8 +2364,8 @@ table.data.tl-sched .tl-sched-group th { padding: 10px 16px; background: var(--s
   --brand-instagram: #E4405F;
   --brand-linkedin: #0A66C2;
 }
-.tl-sched-id, .tl-jp-id { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-.tl-sched-id > div, .tl-jp-id > div { display: grid; gap: 2px; min-width: 0; }
+.tl-jp-id { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.tl-jp-id > div { display: grid; gap: 2px; min-width: 0; }
 /* Brand marks sit on a light tile in both themes, so their own colours read true. */
 .brand-tile { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
 .brand-tile svg { width: 17px; height: 17px; }
@@ -2417,16 +2411,12 @@ table.data.site-table th:first-child { width: 42%; }
 .provider-check { flex: none; color: var(--accent); }
 .provider-letter { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-weight: 600; font-size: var(--text-sm); }
 .brand-tile.lg svg { width: 24px; height: 24px; }
-.tl-sched-job small { color: var(--text-3); font-size: var(--text-sm); }
-.tl-sched-job small.bad { color: var(--critical-ink); }
-.tl-sched-when, .tl-sched-next { white-space: nowrap; color: var(--text-2); }
 .tl-run { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .tl-run.bad { color: var(--critical-ink); white-space: normal; }
 .tl-run.wait { color: var(--text-3); }
-.tl-sched-name { color: var(--text); font-weight: 600; text-decoration: none; }
-.tl-sched-name:hover { text-decoration: underline; }
-.tl-sched-go { width: 32px; color: var(--text-3); text-align: right; }
-table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); }
+/* In a drawer an account's state goes under it. */
+.nx-drawer .account-row { grid-template-columns: minmax(0, 150px) minmax(0, 1fr) 32px; }
+.nx-drawer .account-row > .account-state { grid-column: 1 / -1; order: 1; }
 .tl-jp { display: grid; gap: 18px; align-content: start; padding-top: 18px; }
 /* The panel is narrow: one field per line reads better than ragged pairs. */
 .tl-jp .tl-create-fields { grid-template-columns: minmax(0, 1fr); }
@@ -2438,22 +2428,6 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .tl-jp-config { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--border); }
 .tl-jp-config h3, .tl-jp h3 { margin: 0; }
 .tl-jp-danger { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 16px; border-top: 1px solid var(--border); }
-/* Phone: each job is a small block: name and next run, then last run and schedule, then actions. */
-@media (max-width: 760px) {
-  .tl-sched thead { display: none; }
-  .tl-sched, .tl-sched tbody { display: block; }
-  .tl-sched tbody tr:not(.tl-sched-group) { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "job next" "last when"; gap: 6px 12px; padding: 12px 14px; border-bottom: 1px solid var(--grid); }
-  .tl-sched tbody tr:last-child { border-bottom: 0; }
-  table.data.tl-sched td { display: block; padding: 0; border: 0; background: none; }
-  .tl-sched tr.tl-sched-group, .tl-sched-group th { display: block; }
-  table.data.tl-sched .tl-sched-group th { padding: 10px 14px; }
-  .tl-sched-job { grid-area: job; }
-  .tl-sched-next { grid-area: next; text-align: right; }
-  .tl-sched-last { grid-area: last; }
-  .tl-sched-when { grid-area: when; text-align: right; color: var(--text-3); }
-  table.data.tl-sched td.tl-sched-go { display: none; }
-  table.data.tl-sched td[colspan] { grid-column: 1 / -1; }
-}
 .sp-new { display: grid; gap: 16px; }
 .sp-wrap .provider-grid, .sp-new .provider-grid { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }
 

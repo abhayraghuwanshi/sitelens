@@ -1,0 +1,35 @@
+// The numbers you added yourself (timeline-jobs.mjs) as posts in the feed: one from your database, GitHub or
+// a web address. A number that counts what happened ("New sign-ups") is a post on each day it counted
+// something. A total ("Open issues") would say the same every day, so it's a post only when it changed.
+import { addDays } from './calendar.mjs';
+import { resultDays } from './feed.mjs';
+
+// numbers: [{ id, siteId, label, points: { day: value }, counts, whole, source, via }], where `whole` is the
+// last day the number was read after it ended: today's count is still going up. `taken(product, label)`: the
+// feed tells that one already, as a goal. Pure. → [{ date, product, entry }]
+export function numberPosts(numbers, { productOf, from, to, taken = () => false }) {
+  return numbers.flatMap((n) => {
+    const product = productOf(n.siteId);
+    const dates = Object.keys(n.points || {}).filter((d) => d <= to).sort();
+    if (!product || !dates.length || taken(product, n.label)) return [];
+    const base = { label: n.label, source: n.source, via: n.via, metric: `job:${n.id}` };
+    const posts = n.counts ? counted(n, dates) : changed(n, dates);
+    return posts.filter((p) => p.date >= from).map(({ date, ...found }) => ({ date, product, entry: { ...base, ...found } }));
+  });
+}
+
+function counted({ points, whole }, dates) {
+  const known = dates.filter((d) => d <= whole);
+  const start = known.findIndex((d) => points[d] > 0); // before its first day there was nothing to count with
+  if (start < 0) return [];
+  const series = new Map(known.slice(start).map((d) => [d, points[d]]));
+  return [...series].filter(([, value]) => value > 0).map(([date, value]) => ({ date, value, ...resultDays(series, date) }));
+}
+
+function changed({ points }, dates) {
+  // A day it wasn't read is as the day before it.
+  const series = new Map();
+  for (let d = dates[0], v; d <= dates.at(-1); d = addDays(d, 1)) series.set(d, v = points[d] ?? v);
+  return dates.map((date, i) => ({ date, value: points[date], was: i ? points[dates[i - 1]] : null })).filter((p) => p.value !== p.was)
+    .map((p) => ({ ...p, total: true, days: resultDays(series, p.date).days }));
+}

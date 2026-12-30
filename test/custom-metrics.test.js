@@ -165,7 +165,7 @@ test('validation, preview and removal', async () => {
     await metrics.remove(saved.id);
     assert.equal((await metrics.list()).length, 0);
     await store.update((st) => { st.timelineJobs = [{ id: 'j', label: 'Signups', dataSource: ds.id }]; });
-    await assert.rejects(metrics.removeDataSource(ds.id), /The job “Signups” uses this database/);
+    await assert.rejects(metrics.removeDataSource(ds.id), /“Signups” in Sources uses this database/);
     await store.update((st) => { st.timelineJobs = []; });
     await metrics.removeDataSource(ds.id);
     assert.equal((await metrics.status()).dataSources.length, 0);

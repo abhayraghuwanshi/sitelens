@@ -193,8 +193,10 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
         await api.del(`/sites/${site.id}`); onChange(); go();
       }} /></>;
     }
-    const timeline = site.id && params.get('timeline') === '1' ? `#/site/${encodeURIComponent(site.id)}/timeline` : '';
-    const partBack = timeline ? <a class="back-link" href={timeline}>← Trends</a> : <a class="back-link" href={`#${base}?tab=sites&edit=${encodeURIComponent(site.id)}`}>← {site.label}</a>;
+    // Where a link from the app goes back to: Trends, or Sources.
+    const asked = site.id && { 1: ['timeline', 'Trends'], jobs: ['jobs', 'Sources'] }[params.get('timeline')];
+    const timeline = asked ? `#/site/${encodeURIComponent(site.id)}/${asked[0]}` : '';
+    const partBack = timeline ? <a class="back-link" href={timeline}>← {asked[1]}</a> : <a class="back-link" href={`#${base}?tab=sites&edit=${encodeURIComponent(site.id)}`}>← {site.label}</a>;
     // The config file (the old "What Kauzl measures" part opens it too).
     if (part === 'config' || part === 'measures') return <>{partBack}{siteMeasures?.(site)}</>;
     if (part === 'sharing' || part === 'leaveout') return <>{partBack}{siteExtras?.(site, part)}</>;

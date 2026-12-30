@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 import { guardedAgent } from './net-guard.mjs';
 import { ValidationError } from './store.mjs';
+import { BRAND_NAMES } from '../shared/brand-marks.js';
 
 const DAY = 86_400_000;
 const MAX_JOBS = 30;
@@ -11,6 +12,8 @@ const KINDS = ['github', 'api', 'sql'];
 const GITHUB_METRICS = ['releases', 'views', 'pulls', 'issues'];
 const isReleaseSync = (job) => job.type === 'github' && (!job.githubMetric || job.githubMetric === 'releases');
 const dateOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+// The last day it was read after it ended: a count of today is still going up.
+const wholeOf = (job) => dateOf((job.lastSuccess || 0) - DAY);
 
 function apiUrl(value) {
   let url;
@@ -66,16 +69,33 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
   const jobs = async () => (await store.get()).timelineJobs || [];
   const view = ({ points, token, ...job }) => ({ ...job, authenticated: Boolean(token), running: running.has(job.id) });
 
+  // What a job's number is: whether it counts what happened that day or is a total, and whose logo it has.
+  async function about() {
+    const [{ dataSources = [] }, saved] = await Promise.all([store.get(), metrics.list()]);
+    const kindOf = new Map(dataSources.map((d) => [d.id, d.kind]));
+    return (job) => {
+      if (job.type !== 'sql') return { counts: job.type === 'github' && job.githubMetric === 'views', brand: job.type };
+      const metric = job.metricId ? saved.find((m) => m.id === job.metricId) : null;
+      const kind = kindOf.get(job.dataSource || metric?.source?.dataSource);
+      return { counts: ((metric || job).summary || 'sum') === 'sum', brand: BRAND_NAMES[kind] ? kind : 'sql' };
+    };
+  }
+
   // Nothing runs in the background for a browser that isn't signed in: its daily
-  // jobs catch up when it opens Jobs or Trends.
+  // jobs catch up when it opens Sources, Home or Trends.
   const catchUp = () => { if (!timer) tick().catch((err) => console.warn('[timeline jobs]', err.message)); };
 
   async function list(siteId) {
     catchUp();
     const configured = (await metrics.list()).filter((metric) => metric.siteId === siteId);
+    const aboutJob = await about();
     return {
       automatic: await automaticJobs(siteId),
-      jobs: (await jobs()).filter((job) => job.siteId === siteId).map(view),
+      jobs: (await jobs()).filter((job) => job.siteId === siteId).map((job) => {
+        const { counts, brand } = aboutJob(job);
+        const date = Object.keys(job.points || {}).filter((d) => !counts || d <= wholeOf(job)).sort().at(-1);
+        return { ...view(job), counts, brand, ...(date ? { latest: { date, value: job.points[date] } } : {}) };
+      }),
       metrics: configured.map(({ id, label }) => ({ id, label })),
       repos: await repos(siteId), // the site's own first
     };
@@ -86,8 +106,8 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
   async function shape(siteId, input, previous = null) {
     const type = input?.type;
     const label = String(input?.label || '').trim();
-    if (!KINDS.includes(type) || !label || label.length > 80) throw new ValidationError('Choose a job type and a name of up to 80 characters.');
-    const job = { type, label, schedule: input.schedule === 'daily' ? 'daily' : 'manual' };
+    if (!KINDS.includes(type) || !label || label.length > 80) throw new ValidationError('Choose where the number comes from, and a name of up to 80 characters.');
+    const job = { type, label, schedule: input.schedule === 'daily' ? 'daily' : 'manual', ...(input.feed === false ? { feed: false } : {}) };
     if (type === 'github') {
       job.githubMetric = input.githubMetric || 'releases';
       if (!GITHUB_METRICS.includes(job.githubMetric)) throw new ValidationError('Choose a GitHub metric.');
@@ -128,7 +148,7 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
     const job = { id: randomUUID(), siteId, ...(await shape(siteId, input)), createdAt: now(), points: {} };
     await store.update((state) => {
       const saved = state.timelineJobs || [];
-      if (saved.filter((item) => item.siteId === siteId).length >= MAX_JOBS) throw new ValidationError(`Keep at most ${MAX_JOBS} jobs per site.`);
+      if (saved.filter((item) => item.siteId === siteId).length >= MAX_JOBS) throw new ValidationError(`Keep at most ${MAX_JOBS} numbers of your own per site.`);
       state.timelineJobs = [...saved, job];
     });
     // Its first numbers come right away; the page shows it running.
@@ -138,14 +158,14 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
 
   async function update(siteId, id, input) {
     const previous = (await jobs()).find((job) => job.id === id && job.siteId === siteId);
-    if (!previous) throw new ValidationError('That job no longer exists.');
+    if (!previous) throw new ValidationError('That number was removed.');
     if (running.has(id)) throw new ValidationError('Wait for this run to finish, then save.');
     const next = await shape(siteId, input, previous);
     const fresh = measures(next) !== measures(previous);
     let saved;
     await store.update((state) => {
       const index = (state.timelineJobs || []).findIndex((job) => job.id === id && job.siteId === siteId);
-      if (index < 0) throw new ValidationError('That job no longer exists.');
+      if (index < 0) throw new ValidationError('That number was removed.');
       const { id: keepId, siteId: keepSite, createdAt, points, lastRun, lastSuccess, error } = state.timelineJobs[index];
       saved = { id: keepId, siteId: keepSite, createdAt, ...next, updatedAt: now(), points: fresh ? {} : points,
         ...(fresh ? {} : { lastRun, lastSuccess, error }) };
@@ -182,7 +202,7 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
     const unreachable = err instanceof TypeError && /fetch failed/i.test(err.message) && job.url;
     const message = err instanceof SyntaxError ? 'The API response was not valid JSON.'
       : unreachable ? `Couldn’t reach ${new URL(job.url).host}. Check the address, and that it answers from the internet.`
-        : err.message || 'The job failed.';
+        : err.message || 'It couldn’t be read.';
     return (job.token ? message.replaceAll(job.token, '[hidden]') : message).slice(0, 300);
   }
 
@@ -232,7 +252,7 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
 
   async function runNow(siteId, id) {
     const job = (await jobs()).find((item) => item.id === id && item.siteId === siteId);
-    if (!job) throw new ValidationError('That job no longer exists.');
+    if (!job) throw new ValidationError('That number was removed.');
     const saved = await begin(job);
     return saved ? view(saved) : null;
   }
@@ -263,8 +283,20 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
       .map(({ id, label, points }) => ({ id, label, points }));
   }
 
+  // The numbers of these sites that you want in the feed, for feed-numbers.mjs.
+  async function forFeed(siteIds) {
+    catchUp();
+    const mine = (await jobs()).filter((job) => siteIds.includes(job.siteId) && job.feed !== false && !isReleaseSync(job) && job.lastSuccess);
+    if (!mine.length) return [];
+    const aboutJob = await about();
+    return mine.map((job) => {
+      const { counts, brand } = aboutJob(job);
+      return { id: job.id, siteId: job.siteId, label: job.label, points: job.points, counts, whole: wholeOf(job), source: job.type === 'github' ? 'github' : 'app', via: [brand] };
+    });
+  }
+
   return {
-    list, create, update, trial, runNow, remove, series, tick,
+    list, create, update, trial, runNow, remove, series, forFeed, tick,
     start() {
       if (timer) return;
       const sync = () => tick().catch((err) => console.warn('[timeline jobs]', err.message));

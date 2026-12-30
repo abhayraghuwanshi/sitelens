@@ -4,6 +4,7 @@ import { useAsync } from '../hooks.js';
 import { ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
+import { PLACES, placeHref } from './feed-sources.js';
 import { TimelineDialog } from './TimelineDialog.jsx';
 import { TimelineAdd } from '../pages/Calendar.jsx';
 import { GoalsEdit } from './GoalsEdit.jsx';
@@ -13,23 +14,11 @@ const ADD = [
   { key: 'note', icon: 'star', label: 'Note or post', fact: 'Something you did: a launch, a post, a newsletter' },
   { key: 'custom', icon: 'calendar', label: 'Manual event', fact: 'A dated event with a number, like webinar signups' },
   { key: 'goal', icon: 'target', label: 'Goal', fact: 'What counts as success on this site', site: true },
-  { key: 'jobs', icon: 'database', label: 'Job', fact: 'One number a day from GitHub, your database or a web address', site: true },
+  { key: 'jobs', icon: 'database', label: 'Daily number', fact: 'One number a day from GitHub, your database or a web address', site: true },
 ];
 
-// Sources that put data on the Timeline by themselves once connected. `id` matches
-// the site's built-in jobs (server/timeline-sources.mjs), which say what's on already.
-const SOURCES = [
-  { id: 'analytics', label: 'Google Analytics', fact: 'Visits, pages and where people came from', part: 'analytics' },
-  { id: 'search', label: 'Search Console', fact: 'Google search clicks and queries', part: 'analytics' },
-  { id: 'fly', label: 'Fly.io', fact: 'Releases, marked on the day they ship', href: '#/account?i=fly' },
-  { id: 'netlify', label: 'Netlify', fact: 'Production deploys, failed ones too, on the day they ship', href: '#/account?i=netlify' },
-  { id: 'vercel', label: 'Vercel', fact: 'Production deploys, marked on the day they ship', part: 'hosting' },
-  { id: 'firebase', label: 'Firebase App Hosting', fact: 'Rollouts, marked on the day they ship', part: 'hosting' },
-  { id: 'github', label: 'GitHub', fact: 'Releases and repository activity', part: 'code' },
-  { id: 'bing', label: 'Bing Webmaster Tools', fact: 'Bing search clicks and impressions', href: '#/account?i=bing' },
-  { id: 'extensions', label: 'Stores', fact: 'App and extension versions and listing changes', part: 'distribution' },
-  { id: 'sql', label: 'SQL metric', fact: 'A number from your own database, each day', metric: true },
-];
+// What can put data in Trends by itself, and a number read from your database.
+const SOURCES = [...PLACES.filter((p) => !p.instead && p.id !== 'posts'), { id: 'sql', label: 'SQL metric', fact: 'A number from your own database, each day', metric: true }];
 
 export function TimelineCreate({ scope, sites, date, today, customTypes, jobsHref, onClose, onAdded, onGoalSaved }) {
   const [mode, setMode] = useState('');
@@ -68,7 +57,7 @@ export function TimelineCreate({ scope, sites, date, today, customTypes, jobsHre
           {ADD.filter((item) => !item.site || writable.length > 0).map((item) => (
             <button key={item.key} type="button" class="tl-add-opt" onClick={() => {
               if (item.key !== 'jobs') return setMode(item.key);
-              onClose(); // a job has its own page
+              onClose(); // it has its own page
               location.hash = `${jobsHref}?new=1`;
             }}>
               <span class="tl-add-ic"><Icon name={item.icon} size={16} /></span>
@@ -96,13 +85,12 @@ function SourceList({ site }) {
   const on = useAsync(() => api.get(`/sites/${site.id}/timeline-jobs`).catch(() => null), [site.id]);
   const live = new Set((on.data?.automatic || []).filter((row) => !/^Needs|attention/.test(row.status || '')).map((row) => row.id));
   const hasMetric = (on.data?.jobs || []).some((job) => job.type === 'sql');
-  const siteHref = (part) => `#/account?${new URLSearchParams({ tab: 'sites', edit: site.id, timeline: '1', part })}`;
   const metricHref = `#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id, timeline: '1' })}`;
   return (
     <ul class="tl-src-list">
       {SOURCES.map((src) => {
         const connected = src.metric ? hasMetric : live.has(src.id);
-        const href = src.metric ? metricHref : src.href || siteHref(src.part);
+        const href = src.metric ? metricHref : placeHref(src, site);
         return (
           <li key={src.id}>
             <a class="tl-src" href={href}>

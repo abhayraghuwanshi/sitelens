@@ -7,6 +7,7 @@ import { Icon } from '../components/icons.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { LineChart } from '../charts/LineChart.jsx';
 import { SqlQuery, exampleFor } from '../pages/settings/SqlQuery.jsx';
+import { notYet, placeHref } from './feed-sources.js';
 import { sentQuery } from './RunQuery.jsx';
 import { Page } from './Page.jsx';
 
@@ -19,32 +20,61 @@ const SOURCES = [
 const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 export const jobsPath = (site) => `#/site/${encodeURIComponent(site.id)}/jobs`;
 
-// New job, on its own page: where the number comes from, a try, then a name.
-// The source is in the address, so Back works and adding a database can return here.
+// Add to your feed, on its own page: a place you use, or a number of your own (where it comes from, a try, then
+// a name). What was picked is in the address, so Back works and adding a database can return here.
 export function NewJob({ site, params }) {
   const back = jobsPath(site);
   const url = `/sites/${site.id}/timeline-jobs`;
   const data = useAsync(() => api.get(url), [url]);
   const type = SOURCES.some((s) => s.key === params.get('new')) ? params.get('new') : '';
-  return (
-    <Page title="New job" sub="Kauzl saves one number a day and draws it in Trends." back={{ href: back, label: 'Jobs' }}>
+  if (data.error) return <Page title="Add to your feed" back={{ href: back, label: 'Sources' }}><ErrorState error={data.error} onRetry={data.reload} /></Page>;
+  const places = data.data ? notYet(data.data.automatic || []) : [];
+  const numbers = (
+    <div class="provider-grid" role="group" aria-label="Where the number comes from">
+      {SOURCES.map((s) => (
+        <a key={s.key} class={`provider${s.key === type ? ' on' : ''}`} aria-current={s.key === type ? 'true' : undefined} href={`${back}?new=${s.key}`}>
+          <BrandIcon name={s.key} title={s.label} />
+          <span class="tl-add-b"><b>{s.label}</b><small>{s.fact}</small></span>
+        </a>
+      ))}
+    </div>
+  );
+  if (type) return (
+    <Page title="Add a number of your own" sub="Kauzl reads it once a day. It becomes a post in your feed and a line in Trends." back={{ href: `${back}?new=1`, label: 'Add to your feed' }}>
       <div class="stack gap-16 tl-newjob">
-        <div class="provider-grid" role="group" aria-label="Where the number comes from">
-          {SOURCES.map((s) => (
-            <a key={s.key} class={`provider${s.key === type ? ' on' : ''}`} aria-current={s.key === type ? 'true' : undefined} href={`${back}?new=${s.key}`}>
-              <BrandIcon name={s.key} title={s.label} />
-              <span class="tl-add-b"><b>{s.label}</b><small>{s.fact}</small></span>
-            </a>
-          ))}
-        </div>
-        {data.error ? <ErrorState error={data.error} onRetry={data.reload} />
-          : type && !data.data ? <Loading height={240} />
-            : type && (
-              <Card>
-                <JobForm key={type} type={type} site={site} url={url} lists={data.data} db={params.get('db')} query={params.has('sent') ? sentQuery(params.get('db')) : ''}
-                  onCancel={() => { location.hash = back; }} onSaved={(job) => { location.hash = `${back}?job=${encodeURIComponent(`job:${job.id}`)}`; }} />
-              </Card>
-            )}
+        {numbers}
+        {!data.data ? <Loading height={240} /> : (
+          <Card>
+            <JobForm key={type} type={type} site={site} url={url} lists={data.data} db={params.get('db')} query={params.has('sent') ? sentQuery(params.get('db')) : ''}
+              onCancel={() => { location.hash = back; }} onSaved={(job) => { location.hash = `${back}?job=${encodeURIComponent(`job:${job.id}`)}`; }} />
+          </Card>
+        )}
+      </div>
+    </Page>
+  );
+  return (
+    <Page title="Add to your feed" sub={`Pick what you want to hear about ${site.label}.`} back={{ href: back, label: 'Sources' }}>
+      <div class="stack tl-jobs tl-newjob">
+        {!data.data ? <Loading height={240} /> : places.length > 0 && (
+          <section class="tl-add-sec" aria-labelledby="add-place">
+            <h2 id="add-place" class="nx-h2">A place you use</h2>
+            <ul class="tl-src-list">
+              {places.map((p) => (
+                <li key={p.id}>
+                  <a class="tl-src" href={placeHref(p, site, 'jobs')}>
+                    <BrandIcon name={p.brand || p.id} title={p.label} />
+                    <span class="tl-src-b"><b>{p.label}</b><small>{p.fact}</small></span>
+                    <span class="tl-src-go">Connect →</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section class="tl-add-sec" aria-labelledby="add-number">
+          <h2 id="add-number" class="nx-h2">A number of your own</h2>
+          {numbers}
+        </section>
       </div>
     </Page>
   );
@@ -56,13 +86,13 @@ function hostOf(url) {
   try { return new URL(url).host; } catch { return ''; }
 }
 
-// A new job, or a saved one's settings (`job`). `lists` has the repos and saved queries to pick from.
+// A new number, or a saved one's settings (`job`). `lists` has the repos and saved queries to pick from.
 export function JobForm({ type, site, url, lists, job = null, db = '', query = '', onSaved, onCancel, onChange }) {
   const [form, setForm] = useState(() => ({
     type, label: job?.label || '', schedule: job?.schedule || 'daily',
     githubMetric: job ? job.githubMetric || 'releases' : 'views', repo: job?.repo || lists.repos[0] || '',
     url: job?.url || '', path: job?.path || '', token: '', clearToken: false,
-    metricId: job?.metricId || '', dataSource: job?.dataSource || db || '', sql: job?.sql || query, summary: job?.summary || 'sum',
+    metricId: job?.metricId || '', dataSource: job?.dataSource || db || '', sql: job?.sql || query, summary: job?.summary || 'sum', feed: job?.feed !== false,
   }));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState(null);
@@ -80,6 +110,8 @@ export function JobForm({ type, site, url, lists, job = null, db = '', query = '
   const name = type === 'github' ? `${GITHUB_METRICS[form.githubMetric]} · ${form.repo.split('/').pop()}`
     : type === 'api' ? [form.path.split('.').pop(), hostOf(form.url)].filter(Boolean).join(' · ') || 'Number from a web address'
       : lists.metrics.find((m) => m.id === form.metricId)?.label || (tableIn(form.sql) ? `New ${tableIn(form.sql)}` : 'Number from your database');
+  // The same as the server's: a day's count, or a total that stands until it changes.
+  const counts = type === 'sql' ? (form.metricId ? job?.counts !== false : form.summary === 'sum') : type === 'github' && form.githubMetric === 'views';
   const body = () => ({ ...form, label: form.label.trim() || name.slice(0, 80) });
 
   async function act(what) {
@@ -115,20 +147,25 @@ export function JobForm({ type, site, url, lists, job = null, db = '', query = '
         <>
           <div class="settings-grid">
             <label class="field">Name<input value={form.label} maxLength={80} placeholder={name} onInput={field('label', true)} /></label>
-            <label class="field">Runs
+            <label class="field">Kauzl reads it
               <select value={form.schedule} onChange={field('schedule', true)}>
                 <option value="daily">Every day</option>
-                <option value="manual">Only when I press Run</option>
+                <option value="manual">Only when I ask</option>
               </select>
             </label>
           </div>
+          {!releases && (
+            <label class="tl-check"><input type="checkbox" checked={form.feed} onChange={field('feed', true)} />
+              <span>Post it in my feed <span class="muted">· {counts ? 'one for each day it counts something' : 'only when it changes'}</span></span>
+            </label>
+          )}
           <div class="row gap-8">
-            <button type="submit" class={`btn${job ? '' : ' primary'}`} disabled={Boolean(busy)}>{busy === 'save' ? 'Saving…' : job ? 'Save changes' : 'Create job'}</button>
+            <button type="submit" class={`btn${job ? '' : ' primary'}`} disabled={Boolean(busy)}>{busy === 'save' ? 'Saving…' : job ? 'Save changes' : 'Add it'}</button>
             {onCancel && <button type="button" class="btn ghost" onClick={onCancel} disabled={Boolean(busy)}>Cancel</button>}
           </div>
         </>
       )}
-      {job && <p class="muted small m-0">Changing where the number comes from starts its values over.</p>}
+      {job && <p class="muted small m-0">Changing where the number comes from starts it over.</p>}
     </form>
   );
 }
