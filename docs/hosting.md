@@ -85,6 +85,7 @@ Copy the client ID and secret, then run:
 ```sh
 fly secrets set --app sitelens-studio NETLIFY_CLIENT_ID="…" NETLIFY_CLIENT_SECRET="…"
 ```
+On Fly's website a pasted value can keep a line break from Netlify's page; Kauzl leaves it out.
 
 **Cloudflare** (Web Analytics). In the dashboard, open **Manage account → OAuth clients** and press **Create client**.
 - Name `Kauzl`, response type **Code**, grant types **Authorization Code** and **Refresh Token**, token authentication method **Client Secret POST**

@@ -164,8 +164,12 @@ export const DOCS = [
     key: 'netlify', group: 'What you ship', brand: 'netlify', title: 'Netlify',
     intro: 'Production deploys, including the ones that failed.',
     steps: [
+      { title: 'Use Connect Netlify if you see it', body: 'Netlify asks to let Kauzl in. Allow it and you’re done. Otherwise, make a token.' },
       { title: 'Create a personal access token', body: 'User settings → Applications → Personal access tokens → New access token.', href: 'https://app.netlify.com/user/applications#personal-access-tokens', cta: 'Netlify tokens' },
       { title: 'Paste it in Kauzl', body: 'Kauzl matches each Netlify site to yours by domain.' },
+    ],
+    notes: [
+      { title: 'What can Kauzl do there?', text: 'It only reads your sites and deploys. Netlify doesn’t list a read-only choice, so a sign-in or a token may allow more, but Kauzl never uses that. You can take it away in Netlify whenever you like.' },
     ],
   },
   {

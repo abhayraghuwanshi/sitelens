@@ -5,7 +5,7 @@ import { mkdtemp, rm, readFile, readdir, writeFile, mkdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { createGateway, userKey, parseEmails, parseMasterKey, browserUserFrom } from '../server/hosted.mjs';
+import { appEnv, createGateway, userKey, parseEmails, parseMasterKey, browserUserFrom } from '../server/hosted.mjs';
 import { createStore } from '../server/store.mjs';
 import { isPrivateAddress } from '../server/net-guard.mjs';
 import { selfFetch } from '../server/index.mjs';
@@ -85,6 +85,10 @@ before(async () => {
 after(async () => {
   server.close();
   await rm(dir, { recursive: true, force: true });
+});
+
+test('a setting pasted with a line break still works, and only the listed ones reach a user’s app', () => {
+  assert.deepEqual(appEnv({ NETLIFY_CLIENT_ID: '\nnid', NETLIFY_CLIENT_SECRET: ' nsec\n', VERCEL_CLIENT_ID: ' ', MASTER_KEY: 'k' }), { NETLIFY_CLIENT_ID: 'nid', NETLIFY_CLIENT_SECRET: 'nsec' });
 });
 
 test('master key must be 32 bytes', () => {

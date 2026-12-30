@@ -78,6 +78,8 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 // What a user's app may see of the server's environment.
 const APP_ENV = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'BING_CLIENT_ID', 'BING_CLIENT_SECRET', 'VERCEL_CLIENT_ID', 'VERCEL_CLIENT_SECRET', 'VERCEL_INTEGRATION_SLUG', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_SLUG', 'SUPABASE_CLIENT_ID', 'SUPABASE_CLIENT_SECRET', 'NETLIFY_CLIENT_ID', 'NETLIFY_CLIENT_SECRET', 'CLOUDFLARE_CLIENT_ID', 'CLOUDFLARE_CLIENT_SECRET', 'POSTHOG_API_KEY', 'POSTHOG_PROJECT_ID', 'POSTHOG_BASE_URL', 'CLOUDFLARE_API_TOKEN', 'TZ'];
+// A value copied from a web page can bring a line break along, and then the service doesn't know it.
+export const appEnv = (env) => Object.fromEntries(APP_ENV.map((k) => [k, String(env[k] || '').trim()]).filter(([, v]) => v));
 
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
@@ -177,7 +179,7 @@ export function createGateway({
     store: createStore(join(dataDir, 'users', user.id), { key: user.key || userKey(masterKey, user.id) }),
     port,
     env: {
-      ...Object.fromEntries(APP_ENV.filter((k) => env[k]).map((k) => [k, env[k]])),
+      ...appEnv(env),
       STUDIO_HOSTED: '1',
       STUDIO_HOST: host,
       GOOGLE_REDIRECT_URI: `https://${host}/auth/callback`,
