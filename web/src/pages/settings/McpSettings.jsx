@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
@@ -231,45 +231,71 @@ function HostedMcp() {
 
 // Everything that can read this Kauzl now: apps that signed in, and access tokens.
 function Connected({ apps, tokens, onChange }) {
-  const [error, setError] = useState(null);
   if (!apps.length && !tokens.length) return null;
-  const remove = (path) => async () => {
+  return (
+    <Section title="Connected now">
+      <div class="cx-list">
+        {apps.map((a) => (
+          <ConnectedRow key={a.id} name={a.name} action="Disconnect" path={`/mcp/apps/${a.id}`} onChange={onChange}
+            ask={`Disconnect ${a.name}? It has to sign in again to read your Kauzl.`}>
+            {a.place ? `Signed in through ${a.place}` : 'Signed in on a computer'} · {day(a.createdAt)} · {lastUsed(a.lastUsed)}
+          </ConnectedRow>
+        ))}
+        {tokens.map((t) => (
+          <ConnectedRow key={t.id} name={t.label} action="Revoke" path={`/mcp/tokens/${t.id}`} onChange={onChange}
+            ask={t.expired ? 'Remove this token? It has already expired.' : 'Revoke this token? Anything using it stops working, and it can’t be brought back.'}>
+            Access token · {day(t.createdAt)} · {lastUsed(t.lastUsed)} · {t.expired
+              ? <span class="text-bad">expired {day(t.expiresAt)}</span>
+              : t.expiresAt ? `expires ${day(t.expiresAt)}` : 'never expires'}
+          </ConnectedRow>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// One of them. Its button asks first, in the row. "Keep it" comes up where the button
+// was, so a double click changes nothing.
+function ConnectedRow({ name, action, path, ask, onChange, children }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const keep = useRef(null);
+  const start = useRef(null);
+  const asked = useRef(false);
+  // The keyboard follows: to the safe answer, then back to the button.
+  useEffect(() => {
+    if (asking) keep.current?.focus();
+    else if (asked.current) start.current?.focus();
+    asked.current = asking;
+  }, [asking]);
+
+  async function remove() {
+    setBusy(true);
     setError(null);
     try {
       await api.del(path);
       onChange();
     } catch (err) {
       setError(err);
+      setBusy(false);
     }
-  };
+  }
+
   return (
-    <Section title="Connected now">
-      <div class="cx-list">
-        {apps.map((a) => (
-          <div key={a.id} class="cx-list-row">
-            <span class="cx-list-name">
-              <b>{a.name}</b>
-              <span class="small muted">{a.place ? `Signed in through ${a.place}` : 'Signed in on a computer'} · {day(a.createdAt)} · {lastUsed(a.lastUsed)}</span>
-            </span>
-            <button class="btn ghost danger" type="button" onClick={remove(`/mcp/apps/${a.id}`)}>Disconnect</button>
-          </div>
-        ))}
-        {tokens.map((t) => (
-          <div key={t.id} class="cx-list-row">
-            <span class="cx-list-name">
-              <b>{t.label}</b>
-              <span class="small muted">
-                Access token · {day(t.createdAt)} · {lastUsed(t.lastUsed)} · {t.expired
-                  ? <span class="text-bad">expired {day(t.expiresAt)}</span>
-                  : t.expiresAt ? `expires ${day(t.expiresAt)}` : 'never expires'}
-              </span>
-            </span>
-            <button class="btn ghost danger" type="button" onClick={remove(`/mcp/tokens/${t.id}`)}>Revoke</button>
-          </div>
-        ))}
-      </div>
+    <div class="cx-list-row" onKeyDown={(e) => { if (asking && e.key === 'Escape') setAsking(false); }}>
+      <span class="cx-list-name">
+        <b>{name}</b>
+        <span class="small muted" role={asking ? 'alert' : undefined}>{asking ? ask : children}</span>
+      </span>
+      {asking ? (
+        <span class="row cx-list-end">
+          <button class="btn danger" type="button" disabled={busy} onClick={remove}>{busy ? 'Removing…' : action}</button>
+          <button class="btn cx-list-keep" type="button" ref={keep} disabled={busy} onClick={() => setAsking(false)}>Keep it</button>
+        </span>
+      ) : <button class="btn ghost danger cx-list-end" type="button" ref={start} onClick={() => setAsking(true)}>{action}</button>}
       {error && <ErrorState error={error} />}
-    </Section>
+    </div>
   );
 }
 

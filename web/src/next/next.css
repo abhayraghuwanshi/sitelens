@@ -2655,6 +2655,9 @@ table.data.site-table th:first-child { width: 42%; }
 .cx-toggle input { margin-top: 3px; }
 .cx-list { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .cx-list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; flex-wrap: wrap; }
+/* Always at the right, wrapped or not: Keep it has to come up over the button that asked. */
+.cx-list-end { margin-left: auto; }
+.cx-list-keep { min-width: 112px; justify-content: center; }
 .cx-list-row + .cx-list-row { border-top: 1px solid var(--border); }
 .cx-list-name { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .cx-repo-end { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
