@@ -185,7 +185,7 @@ function Money({ x }) {
         <h3 class="nx-fe-title">{x.title}</h3>
         {x.text && <p>{x.text}</p>}
         {f && <DayLine days={f.days} currency={f.currency} from="2 weeks ago" to={f.last === feedYesterday(x.date) ? 'Yesterday' : dayName(f.last, x.date)[1]} last={f.last} />}
-        <ul class="nx-fe-under">{x.under.map((r) => <li key={r.id}><a href={r.link}><span><b>{r.title}</b>{r.sub && <small>{r.sub}</small>}</span><b>{r.value}</b></a></li>)}</ul>
+        <ul class="nx-fe-under">{x.under.map((r) => { const Row = r.link ? 'a' : 'div'; return <li key={r.id}><Row href={r.link || undefined}><span><b>{r.title}</b>{r.sub && <small>{r.sub}</small>}</span><b>{r.value}</b></Row></li>; })}</ul>
       </div>
     </article>
   );

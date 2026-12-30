@@ -2898,11 +2898,11 @@ table.data.site-table th:first-child { width: 42%; }
 .nx-fe-under b { font-weight: 600; }
 .nx-fe-under span { color: var(--text-2); font-size: var(--text-md); line-height: 1.4; }
 .k-money .nx-fe-under { gap: 0; padding: 4px 0; }
-.k-money .nx-fe-under a { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 14px; border-radius: var(--radius-lg); color: var(--text); text-decoration: none; }
+.k-money .nx-fe-under :is(a, div) { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 14px; border-radius: var(--radius-lg); color: var(--text); text-decoration: none; }
 .k-money .nx-fe-under a:hover { background: var(--surface-hover); }
-.k-money .nx-fe-under a > span { display: grid; gap: 1px; min-width: 0; color: var(--text); }
+.k-money .nx-fe-under :is(a, div) > span { display: grid; gap: 1px; min-width: 0; color: var(--text); }
 .k-money .nx-fe-under small { color: var(--text-2); font-size: var(--text-md); }
-.k-money .nx-fe-under a > b { flex: none; font-variant-numeric: tabular-nums; }
+.k-money .nx-fe-under :is(a, div) > b { flex: none; font-variant-numeric: tabular-nums; }
 .k-money .pc-plot { --pc: var(--accent); }
 .nx-fe-line { display: block; font-size: var(--text-lg); line-height: 1.4; }
 .nx-utm { display: grid; gap: 20px; }

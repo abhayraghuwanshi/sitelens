@@ -95,3 +95,24 @@ test('prices that are slow or fail don’t hold the feed', async () => {
   assert.equal((await broken(site)).length, 1);
   assert.deepEqual(await broken([{ id: 'demo', demo: true }]), []);
 });
+
+test('the sample site has money of its own, which matches what its Traffic page says', async () => {
+  const { createAdDays, createCampaigns } = await import('../server/campaigns.mjs');
+  const { sampleMoney } = await import('../server/money-sample.mjs');
+  const site = { id: 'demo', demo: true };
+  const now = () => Date.parse(`${today}T12:00:00Z`);
+  const total = (m) => Math.round([...m.values()].reduce((a, b) => a + b, 0) * 100) / 100;
+  const { money } = await createCampaigns({ now }).get(site);
+  for (const back of [0, 5, 40]) {
+    const got = await createAdDays({ now })(site, addDays(last, -27 - back), addDays(last, -back));
+    assert.deepEqual({ spent: total(got.spent), earned: total(got.earned) }, money);
+  }
+  assert.equal((await createAdDays({ now })(site, last, addDays(today, 3))).spent.size, 1, 'nothing for days that aren’t over');
+  const card = { key: 'site:demo', label: 'Demo site', site: 'demo', demo: true };
+  const sample = sampleMoney(card, { from: addDays(last, -60), last });
+  assert.match(moneyWeek({ flows: sample.flows, costs: sample.costs }, { today }).title, /^You made \$\d+/);
+  assert.equal(sample.costs[1].day, '2026-12-03');
+  // Inside one product, its name isn't said again on every row.
+  assert.deepEqual([true, false].map((own) => moneyWeek({ flows: sample.flows }, { today, own }).under[0].sub), ['', 'Demo site']);
+  assert.equal(sampleMoney(card, { from: '2026-12-01', last: '2027-01-02' }).costs[1].day, '2026-12-03');
+});

@@ -65,7 +65,7 @@ export function moneyWeek({ flows = [], costs = [] }, { today, own = false }) {
   // The days up to the last one everything has reported, when they can be added up.
   const start = addDays(end, 1 - 2 * WEEK);
   const days = made.length === 1 ? Array.from({ length: 2 * WEEK }, (_, i) => cents(sum(ins.map((f) => f.days.get(addDays(start, i)) || 0)))) : [];
-  const row = (f) => ({ id: f.id, title: f.name, sub: f.sub, value: moneyText(over(f, end), f.currency), link: f.link, open: f.open || null });
+  const row = (f) => ({ id: f.id, title: f.name, sub: own && f.sub === f.product.label ? '' : f.sub, value: moneyText(over(f, end), f.currency), link: f.link, open: f.open || null });
   const quiet = !ins.length && !outs.length;
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   return {

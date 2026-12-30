@@ -22,6 +22,7 @@ import { alertHandles, changeHandles, eventHandles, goalHandles, linkHandles } f
 import { githubIssues, githubPulls, githubRepoSeries, githubStatus } from './github.mjs';
 import { adFlows, moneyPosts, moneyWeek, ownFlows, saleFlows } from './feed-money.mjs';
 import { numberPosts } from './feed-numbers.mjs';
+import { sampleMoney } from './money-sample.mjs';
 import { withPeople } from './feed-people.mjs';
 import { showsOnHome } from './home-repos.mjs';
 import { weekStars } from './phone-home-activity.mjs';
@@ -279,8 +280,10 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
         .map(async ({ x, product }) => saleFlows(x, product, await sales(x.id, from, last)))).then((x) => x.flat()).catch(failed('App Store')),
       costs(sites).catch(failed('Costs')),
     ]);
+    const sample = of && sites[0]?.demo ? sampleMoney(card, { from, last }) : { flows: [], costs: [] };
+    const paid = [...bills || [], ...sample.costs];
     const visits = new Map(counted.map(([key, got]) => [key, got.days || []]));
-    const flows = [...sold || [], ...ownFlows(added || [], (id) => bySite.get(id)), ...sites.filter((s) => !s.demo).flatMap((s) => adFlows(bySite.get(s.id), counted.find(([key]) => key === `site:${s.id}`)[1], last))];
+    const flows = [...sold || [], ...sample.flows, ...ownFlows(added || [], (id) => bySite.get(id)), ...sites.flatMap((s) => adFlows(bySite.get(s.id), counted.find(([key]) => key === `site:${s.id}`)[1], last))];
     const all = [...perSite, ...perProduct];
     const results = [...all, ...perRepo].flatMap(({ card, once }) => {
       // Deploys and pull requests have their own entries.
@@ -316,7 +319,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     const picturesFor = (product, ships) => (product.demo ? samplePictures(ships) : pictureDays(ships, pictures(product.host)));
     const goals = new Set(all.flatMap(({ card, own }) => own.goals.map((g) => `${card.key}:${g.key.toLowerCase()}`)));
     const mineToo = numberPosts(added || [], { productOf: (id) => bySite.get(id), from, to, taken: (p, label) => goals.has(`${p.key}:${label.toLowerCase()}`) });
-    const items = buildFeed({ numbers: [...mineToo, ...moneyPosts(flows, { from, to })], bills: (bills || []).filter((b) => b.kind === 'invoice' && b.day >= from).map((b) => ({ ...b, product: bySite.get(b.siteId) })), picturesFor, seriesOf: (key, what) => series.get(`${key}:${what}`) || null, sourceOf: (key, what) => goalFrom.get(`${key}:${what}`) || 'web', viaOf: (key, what) => via.get(`${key}:${what}`) || [], storesOf: (s) => [storeOf.get(s?.id)].filter(Boolean), trackOf: (key) => tracks.get(key) || null, events: happened?.events, alerts, pulls: pulls || [], issues: issues || [], results, links: shared.flat(), ownerOf });
+    const items = buildFeed({ numbers: [...mineToo, ...moneyPosts(flows, { from, to })], bills: paid.filter((b) => b.kind === 'invoice' && b.day >= from).map((b) => ({ ...b, product: bySite.get(b.siteId) })), picturesFor, seriesOf: (key, what) => series.get(`${key}:${what}`) || null, sourceOf: (key, what) => goalFrom.get(`${key}:${what}`) || 'web', viaOf: (key, what) => via.get(`${key}:${what}`) || [], storesOf: (s) => [storeOf.get(s?.id)].filter(Boolean), trackOf: (key) => tracks.get(key) || null, events: happened?.events, alerts, pulls: pulls || [], issues: issues || [], results, links: shared.flat(), ownerOf });
     const { items: told, news } = people ? withPeople(items, { ...(await whoCame({ path, to, ownerOf, cardOf }).catch(failed('Who came')) || {}), own: Boolean(of), today: to }) : { items, news: [] };
     // What anybody can see about an app, so one you just added isn't an empty feed.
     const listed = new Map(tracked.map((x) => [x.id, x]));
@@ -328,7 +331,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
       today: to,
       items: told,
       news,
-      money: moneyWeek({ flows, costs: bills || [] }, { today: to, own: Boolean(of) }),
+      money: moneyWeek({ flows, costs: paid }, { today: to, own: Boolean(of) }),
       apps: feedApps(apps, { items, today: to, own: Boolean(of), starred: news.some((x) => x.source === 'github') }),
       warnings: open.map(({ w, product }) => ({ id: w.id || w.key, product, app: w.subject.label, source: ALERT_SOURCE[w.subject.type], title: sentence(w.title.replace(`${w.subject.label}: `, '')), detail: w.detail, figure: w.figure, full: w.full, link: w.link, url: w.url, via: alertHandles(w) })),
       ...(of ? { product: { ...card, ...(await about({ card, mine, own: all[0].own, days: visits.get(card.key) || [], repos, items, last, split, stores: storesIn(card.key) })) } } : {}),
