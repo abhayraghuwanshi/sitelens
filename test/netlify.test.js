@@ -125,6 +125,16 @@ test('production deploys of matched sites become deploy moments, failures includ
   }
 });
 
+test('signed in and refused: it says to connect again, not to make a token', async () => {
+  const { dir, store, netlify } = await setup({});
+  try {
+    await store.update((s) => { s.sources = { netlifyToken: 'bad' }; s.netlify = { via: 'oauth' }; });
+    await assert.rejects(netlify.sites(), (err) => err.kind === 'netlify-auth' && /connecting again/.test(err.message) && /Connect Netlify/.test(err.hint));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('a refused token throws an EngineError with a hint, on 401 and 403', async () => {
   for (const bad of ['bad', 'forbidden']) {
     const { dir, netlify } = await setup({ NETLIFY_TOKEN: bad });

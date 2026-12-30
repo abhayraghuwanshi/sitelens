@@ -19,7 +19,7 @@ const PROJECTS = [
 ];
 
 // Fake Vercel API: records requests, answers from small fixtures, and enforces a
-// Hobby-style 31-day window on the observability query.
+// Hobby-style 31-day window and the 62-day limit on questions by day, as the real one does.
 function fakeVercel({ retention = 31 } = {}) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
@@ -38,20 +38,21 @@ function fakeVercel({ retention = 31 } = {}) {
         ],
       });
     }
-    if (u.pathname === '/v2/observability/query') {
-      if (Date.parse(body.startTime) < NOW - retention * 86_400_000) {
+    if (u.pathname.startsWith('/v1/query/web-analytics/visits/')) {
+      const q = Object.fromEntries(u.searchParams);
+      const from = Date.parse(q.since);
+      if (q.by === 'day' && Date.parse(q.until) - from > 62 * 86_400_000) return json(400, { error: { message: 'Can only query up to 62 days of data. Use a larger granularity or a smaller date range.' } });
+      if (from < NOW - retention * 86_400_000) {
         return json(400, { error: { message: `Invalid request: the hobby plan only grants access to the latest ${retention} days of data.` } });
       }
-      const col = body.aggregation === 'sum' ? 'vercel_analytics_pageview_count_sum' : 'vercel_analytics_pageview_count_unique_visitor_id';
-      if (body.groupBy?.[0] === 'request_path') return json(200, { summary: [{ request_path: '/', [col]: 7 }, { request_path: '/about', [col]: 0 }], data: [] });
-      if (body.groupBy?.[0] === 'referrer_hostname') return json(200, { summary: [{ referrer_hostname: '', [col]: 5 }, { referrer_hostname: 'news.ycombinator.com', [col]: 2 }], data: [] });
-      return json(200, {
-        summary: [{ [col]: body.aggregation === 'sum' ? 7 : 4 }],
-        data: [
-          { timestamp: '2026-10-28T00:00:00.000Z', [col]: body.aggregation === 'sum' ? 3 : 2 },
-          { timestamp: '2026-10-30T00:00:00.000Z', [col]: body.aggregation === 'sum' ? 4 : null },
-        ],
-      });
+      if (u.pathname.endsWith('/count')) return json(200, { data: { pageviews: 7, visitors: 4 } });
+      if (q.by === 'requestPath') return json(200, { data: [{ requestPath: 'Others', pageviews: 9, visitors: 9 }, { requestPath: '/about', pageviews: 0, visitors: 0 }, { requestPath: '/', pageviews: 7, visitors: 4 }] });
+      if (q.by === 'referrerHostname') return json(200, { data: [{ referrerHostname: 'news.ycombinator.com', pageviews: 2, visitors: 1 }, { referrerHostname: '', pageviews: 5, visitors: 3 }] });
+      return json(200, { data: [
+        { timestamp: '2026-08-20T00:00:00.000Z', pageviews: 6, visitors: 5 },
+        { timestamp: '2026-10-28T00:00:00.000Z', pageviews: 3, visitors: 2 },
+        { timestamp: '2026-10-30T00:00:00.000Z', pageviews: 4, visitors: 0 },
+      ].filter((r) => r.timestamp >= q.since && r.timestamp <= q.until) });
     }
     return json(404, { error: { message: 'nope' } });
   };
@@ -131,10 +132,23 @@ test('analytics clamps to the plan window and uses the default team', async () =
     assert.deepEqual(wa.totals, { pageviews: 7, visitors: 4 });
     assert.deepEqual(wa.pages, [{ path: '/', views: 7 }]);
     assert.deepEqual(wa.referrers.map((r) => r.host), ['', 'news.ycombinator.com']);
-    const q = calls.filter((c) => c.path === '/v2/observability/query');
-    assert.equal(q.length, 8); // 4 rejected, 4 retried
-    assert.equal(q.at(-1).query.teamId, TEAM);
-    assert.deepEqual(q.at(-1).body.scope, { type: 'project', ownerId: TEAM, projectIds: ['prj_tradify01'] });
+    const q = calls.filter((c) => c.path.startsWith('/v1/query/web-analytics/'));
+    assert.deepEqual([q.at(-1).query.teamId, q.at(-1).query.projectId], [TEAM, 'prj_tradify01']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('analytics asks for a long range in pieces Vercel answers', async () => {
+  const { dir, vercel, calls } = await setup({ retention: 400 });
+  try {
+    const wa = await vercel.analytics('prj_tradify01', '1y');
+    assert.equal(wa.retentionDays, 0);
+    assert.equal(wa.series.pageviews.length, wa.range.dates.length);
+    assert.equal(wa.totals.pageviews, 13); // every day once, whichever piece it was in
+    assert.equal(wa.series.pageviews[wa.range.dates.indexOf('2026-08-20')], 6);
+    const byDay = calls.filter((c) => c.query.by === 'day').map((c) => [c.query.since.slice(0, 10), c.query.until.slice(0, 10)]);
+    assert.deepEqual([byDay.length, byDay[0][0], byDay.at(-1)[1]], [6, wa.range.start, wa.range.end]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

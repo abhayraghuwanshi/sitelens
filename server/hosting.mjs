@@ -18,7 +18,7 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
   const found = new Map(); // site id → { at, sig, hosts }
 
   // What decides the answer: the saved keys and links. A change looks again at once.
-  const sigOf = (site, s) => JSON.stringify([site.host, s.sources?.vercelToken, s.sources?.netlifyToken, s.sources?.flyToken, s.sources?.vercelOAuth, s.vercel, s.netlify, s.fly, s.firebase?.links?.[site.id], env.VERCEL_TOKEN, env.NETLIFY_TOKEN, env.FLY_API_TOKEN]);
+  const sigOf = (site, s) => JSON.stringify([site.host, s.sources?.vercelToken, s.sources?.netlifyToken, s.sources?.flyToken, s.sources?.vercelOAuth?.installationId, s.vercel, s.netlify, s.fly, s.firebase?.links?.[site.id], env.VERCEL_TOKEN, env.NETLIFY_TOKEN, env.FLY_API_TOKEN]);
 
   // The hosts that serve a site. One that couldn't be asked is in `errors`, so it isn't mistaken for "not there".
   async function look(site) {

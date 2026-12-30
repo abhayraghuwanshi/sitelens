@@ -59,9 +59,10 @@ fly secrets set --app sitelens-studio BING_CLIENT_ID="…" BING_CLIENT_SECRET="�
 ```
 
 **Vercel.** Go to [Integrations Console](https://vercel.com/dashboard/integrations/console) → **Create**.
-- Name `SiteLens Studio`, URL slug `sitelens-studio`
+- Name `Kauzl`, URL slug `sitelens-studio`
 - Redirect URL: `https://kauzl.com/auth/vercel/callback`
 - Scopes: read-only **Projects**, **Deployments**, **User** and **Team**
+- Its tokens last an hour. Kauzl asks for a new one when it needs it, so people connect once.
 
 Copy the client ID (`oac_…`) and secret, then run:
 ```sh

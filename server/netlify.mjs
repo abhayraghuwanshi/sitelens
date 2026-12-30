@@ -38,7 +38,8 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     };
   }
 
-  function authError(message) {
+  function authError(message, signedIn) {
+    if (signedIn) return new EngineError(`Netlify needs connecting again: ${message}`, { status: 502, kind: 'netlify-auth', hint: 'Settings → Integrations → Netlify → Connect Netlify.' });
     return new EngineError(`Netlify rejected the token: ${message}`, {
       status: 502,
       kind: 'netlify-auth',
@@ -61,7 +62,10 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     const data = await res.json().catch(() => ({}));
     if (res.ok) return data;
     const message = (data && (data.message || data.error)) || `Netlify returned ${res.status}.`;
-    if (res.status === 401 || res.status === 403) throw authError(message);
+    if (res.status === 401 || res.status === 403) {
+      const cfg = await config();
+      throw authError(message, cfg.tokenSource === 'oauth' && cfg.token === token);
+    }
     throw new EngineError(`Netlify: ${message}`, { status: res.status === 429 ? 429 : 502, kind: 'netlify' });
   }
 

@@ -161,6 +161,25 @@ test('analytics posts a HogQL query with Bearer auth and returns vercel-shaped d
   }
 });
 
+test('never more than three questions at once: PostHog keeps the rest waiting', async () => {
+  const { dir, store, fetchImpl } = await setup();
+  try {
+    let running = 0;
+    let most = 0;
+    const slow = async (...args) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return fetchImpl(...args);
+    };
+    const posthog = createPostHog({ store, env: {}, fetchImpl: slow, now: () => NOW });
+    await Promise.all([posthog.analytics('example.com', '28d'), posthog.analytics('example.com', '7d')]);
+    assert.equal(most, 3);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('a self-hosted base URL is used for the query', async () => {
   const { dir, posthog, calls } = await setup({ baseUrl: 'https://posthog.example.com' });
   try {

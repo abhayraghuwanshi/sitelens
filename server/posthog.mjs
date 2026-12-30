@@ -30,6 +30,7 @@ import { historyRange } from './github.mjs';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { isPrivateAddress } from './net-guard.mjs';
+import { createLanes } from './lanes.mjs';
 
 export const DEFAULT_BASE = 'https://us.posthog.com';
 export const EU_BASE = 'https://eu.posthog.com';
@@ -108,6 +109,10 @@ export function table(res) {
   return (Array.isArray(res?.results) ? res.results : []).map((r) => (Array.isArray(r) ? Object.fromEntries(cols.map((c, i) => [c, r[i]])) : r));
 }
 
+// PostHog runs three queries at a time for a project. More than that wait at its end, and a page
+// asks six, so the last ones could run out of time there.
+const inLane = createLanes(3);
+
 const dayOf = (v) => String(v ?? '').slice(0, 10);
 const metric = (row, key) => num(row?.[key]);
 
@@ -138,7 +143,7 @@ export function createPostHog({
     };
   }
 
-  async function query({ token, baseUrl, projectId }, body) {
+  async function query({ token, baseUrl, projectId, keySource }, body) {
     if (!PROJECT_ID.test(String(projectId || ''))) {
       throw new EngineError('No PostHog project_id yet.', {
         status: 409,
@@ -150,12 +155,12 @@ export function createPostHog({
     const url = `${base}/api/projects/${encodeURIComponent(projectId)}/query/`;
     let res;
     try {
-      res = await fetchImpl(url, {
+      res = await inLane(`${base} ${projectId}`, () => fetchImpl(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(25_000),
-      });
+      }));
     } catch (err) {
       throw new EngineError(`Couldn’t reach PostHog: ${err.message}`, { status: 502, kind: 'posthog' });
     }
@@ -163,6 +168,7 @@ export function createPostHog({
     if (res.ok) return data;
     const message = data.error || data.detail || data.message || `PostHog returned ${res.status}.`;
     if (res.status === 401 || res.status === 403) {
+      if (keySource === 'oauth') throw new EngineError(`PostHog didn’t allow that: ${message}`, { status: 502, kind: 'posthog-auth', hint: 'Settings → Integrations → PostHog → Connect PostHog.' });
       throw new EngineError(`PostHog rejected the API key: ${message}`, {
         status: 502,
         kind: 'posthog-auth',
@@ -224,7 +230,7 @@ export function createPostHog({
     const cacheKey = `sites:${base}:${project}:${key.slice(-6)}`;
     return cache.wrap(cacheKey, 10 * 60_000, fresh, async () => {
       const sql = `SELECT properties.$host AS host, count() AS views FROM events WHERE event = '${PAGEVIEW}' AND properties.$host != '' AND timestamp >= now() - INTERVAL 30 DAY GROUP BY host ORDER BY views DESC LIMIT 100`;
-      const data = await hogql({ token: key, projectId: project, baseUrl: base }, sql);
+      const data = await hogql({ token: key, projectId: project, baseUrl: base, keySource: token === undefined ? cfg.keySource : '' }, sql);
       lastError = '';
       return table(data).map((r) => ({ host: String(r.host || '').trim(), views: num(r.views) })).filter((r) => r.host);
     }).catch((err) => {

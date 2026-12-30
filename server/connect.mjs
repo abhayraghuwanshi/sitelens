@@ -2,8 +2,8 @@
 // "Connect Netlify", "Connect Cloudflare", "Connect Supabase" and "Connect OpenRouter": OAuth instead of pasting a key.
 //  - Bing Webmaster: authorization code → access token (1 h) + refresh token,
 //    scope webmaster.read. bing.mjs refreshes the access token as it expires.
-//  - Vercel: an Integration's install flow → a long-lived token for the
-//    account or team it was installed on.
+//  - Vercel: an Integration's install flow → which installation it is, on one account or
+//    team. Its tokens last an hour, and Kauzl asks for a new one with its own secret.
 //  - GitHub: a GitHub App, so access covers only the repos the user picks,
 //    with the app's permissions. Sign-in gives a user token (8 h, refreshed
 //    from a 6-month refresh token); with no installation yet, the callback
@@ -273,8 +273,12 @@ export function createConnect({ store, env = process.env, baseUrl, fetchImpl = f
       return;
     }
     const t = await exchange('vercel', { client_id: env.VERCEL_CLIENT_ID, client_secret: env.VERCEL_CLIENT_SECRET, code, redirect_uri: redirectUri('vercel') });
+    const installationId = String(t.installation_id || query.get('configurationId') || '');
+    if (!installationId) throw new EngineError('Vercel didn’t say what it connected. Try again.', { status: 502 });
     await store.update((s) => {
-      s.sources = { ...(s.sources || {}), vercelToken: t.access_token };
+      // Not this answer's own token: Vercel says to ask for one, from the first call on.
+      s.sources = { ...(s.sources || {}), vercelOAuth: { ...keptTokens(t, now, env.VERCEL_CLIENT_ID), expiresAt: 0, installationId } };
+      delete s.sources.vercelToken;
       s.vercel = { ...(s.vercel || {}), teamId: t.team_id || query.get('teamId') || '', via: 'oauth' };
     });
   }
@@ -333,7 +337,8 @@ const keptTokens = (t, now, clientId, previous = {}) => ({
 // everyone who asks at the same time shares one refresh. `id` is which sign-in; `kept` finds it in
 // what's saved, `keep` puts the new one there.
 const refreshing = new WeakMap(); // store → Map(id → promise)
-async function freshToken({ store, fetchImpl = fetch, now = Date.now }, { name, id = name, kept, keep, more = {} }) {
+const byRefreshToken = (o) => ({ grant_type: 'refresh_token', refresh_token: o.refreshToken });
+async function freshToken({ store, fetchImpl = fetch, now = Date.now }, { name, id = name, kept, keep, more = {}, grant = byRefreshToken }) {
   const { label, tokenUrl, connectAt = `Settings → Integrations → ${label} → Connect ${label}.` } = PROVIDERS[name];
   const o = kept(await store.get());
   if (!o?.accessToken) return '';
@@ -345,7 +350,7 @@ async function freshToken({ store, fetchImpl = fetch, now = Date.now }, { name, 
       const res = await fetchImpl(tokenUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: o.refreshToken, client_id: o.clientId, ...more }),
+        body: new URLSearchParams({ ...grant(o), client_id: o.clientId, ...more }),
         signal: AbortSignal.timeout(20_000),
       });
       const t = await res.json().catch(() => ({}));
@@ -362,6 +367,10 @@ const signedInToken = (name, from, more) => freshToken(from, {
   name, more, kept: (s) => s.sources?.[`${name}OAuth`], keep: (s, tokens) => { s.sources[`${name}OAuth`] = tokens; } });
 export const posthogAccessToken = (from) => signedInToken('posthog', from);
 export const plausibleAccessToken = (from) => signedInToken('plausible', from);
+export const vercelAccessToken = ({ env = process.env, ...from }) => freshToken(from, {
+  name: 'vercel', more: { client_secret: env.VERCEL_CLIENT_SECRET || '' },
+  grant: (o) => ({ grant_type: 'client_credentials', installation_id: o.installationId }),
+  kept: (s) => s.sources?.vercelOAuth, keep: (s, tokens) => { Object.assign(s.sources.vercelOAuth, tokens); } });
 export const cloudflareAccessToken = ({ env = process.env, ...from }) => signedInToken('cloudflare', from, { client_secret: env.CLOUDFLARE_CLIENT_SECRET || '' });
 
 // Which organization the user picked. It's asked for, since the answer to the sign-in doesn't say.

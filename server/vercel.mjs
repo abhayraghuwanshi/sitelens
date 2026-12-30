@@ -1,13 +1,11 @@
 // Vercel: projects, deployments and Web Analytics for the sites hosted there.
 //
-// Sources (all with a Vercel access token: Settings, else VERCEL_TOKEN in .env):
+// Sources (all with a Vercel access token: Connect Vercel or one pasted in Settings, else VERCEL_TOKEN in .env):
 //  - REST: /v2/user, /v10/projects (production aliases = domains), /v6/deployments.
-//  - Web Analytics: POST /v2/observability/query with metric
-//    `vercel.analytics_pageview.count` — the same endpoint `vercel metrics` uses
-//    (dimensions request_path, referrer_hostname…, aggregation sum or
-//    unique/visitor_id). It isn't in the REST reference yet, so errors are
-//    surfaced as-is. Hobby plans can only query the latest 31 days; a request
-//    past that is clamped and retried once.
+//  - Web Analytics: GET /v1/query/web-analytics/visits/aggregate (by day, requestPath
+//    or referrerHostname) and …/visits/count, for production. By day it answers at
+//    most 62 days at a time. Hobby plans can only query the latest 31 days; a
+//    request past that is clamped and retried once.
 //  - Charges: GET /v1/billing/charges, one JSON line per charge (FOCUS format),
 //    with the project in Tags.
 //
@@ -21,14 +19,16 @@ import { historyRange } from './github.mjs';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { idList, linksOf, placed } from './host-links.mjs';
+import { vercelAccessToken } from './connect.mjs';
 
 const API = 'https://api.vercel.com';
-const METRIC = 'vercel.analytics_pageview.count';
-const COLUMN = { sum: 'vercel_analytics_pageview_count_sum', 'unique/visitor_id': 'vercel_analytics_pageview_count_unique_visitor_id' };
 const DAY = 86_400_000;
+const ASK_DAYS = 62;
+const REST = 'Others'; // what Vercel calls everything past the ones asked for
 const PROJECT_ID = /^prj_[A-Za-z0-9]{6,64}$/;
 
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+const plusDays = (day, n) => isoDay(Date.parse(`${day}T00:00:00Z`) + n * DAY);
 const bareHost = (h) => String(h || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^www\./, '');
 
 export function createVercel({ store, env = process.env, cacheDb = null, fetchImpl = fetch, now = () => Date.now() }) {
@@ -37,14 +37,17 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
   let lastError = '';
   let who = null;
 
-  async function config() {
+  // `saved`: only what's stored is wanted, so a sign-in isn't refreshed for it.
+  async function config({ saved = false } = {}) {
     const s = await store.get();
+    const signedIn = Boolean(s.sources?.vercelOAuth) && !s.sources.vercelToken;
+    const signedInToken = () => vercelAccessToken({ store, env, fetchImpl, now }).catch((err) => { lastError = err.message; throw err; });
     return {
-      token: s.sources?.vercelToken || env.VERCEL_TOKEN || '',
-      tokenSource: s.sources?.vercelToken ? (s.vercel?.via === 'oauth' ? 'oauth' : 'settings') : env.VERCEL_TOKEN ? 'env' : '',
+      token: signedIn ? (saved ? '' : await signedInToken()) : s.sources?.vercelToken || env.VERCEL_TOKEN || '',
+      tokenSource: signedIn || (s.sources?.vercelToken && s.vercel?.via === 'oauth') ? 'oauth' : s.sources?.vercelToken ? 'settings' : env.VERCEL_TOKEN ? 'env' : '',
       teamId: s.vercel?.teamId || env.VERCEL_TEAM_ID || '',
       // A token from "Connect Vercel" already belongs to one account or team.
-      oauth: s.vercel?.via === 'oauth' && Boolean(s.sources?.vercelToken),
+      oauth: signedIn || (s.vercel?.via === 'oauth' && Boolean(s.sources?.vercelToken)),
       projectMap: s.vercel?.projectMap || {},
     };
   }
@@ -105,7 +108,7 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
   }
 
   async function status() {
-    const cfg = await config();
+    const cfg = await config({ saved: true });
     return { tokenSource: cfg.tokenSource, login: who?.login || '', teamId: cfg.teamId || who?.defaultTeamId || '', lastError };
   }
 
@@ -118,8 +121,9 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
       s.sources = { ...(s.sources || {}) };
       if (value) s.sources.vercelToken = value;
       else if (!team) delete s.sources.vercelToken;
+      if (value || !team) delete s.sources.vercelOAuth;
       s.vercel = { ...(s.vercel || {}), teamId: team };
-      delete s.vercel.via;
+      if (!s.sources.vercelOAuth) delete s.vercel.via;
     });
     cache.clear();
     lastError = '';
@@ -148,13 +152,13 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
   // siteId → { projectId, projectIds, manual }. Saved picks win (none = "not on Vercel"), else the first
   // project whose production domains include the site's host. projectId is the one that serves the site.
   async function matches(sites, { fresh = false } = {}) {
-    const [list, cfg] = await Promise.all([projects({ fresh }), config()]);
+    const [list, cfg] = await Promise.all([projects({ fresh }), config({ saved: true })]);
     return matchSites(sites, list, cfg.projectMap);
   }
 
   // The GitHub repo the site's Vercel project deploys from, or '' (no token, no match, not linked).
   async function repoFor(site) {
-    if (site.demo || !(await config()).tokenSource) return '';
+    if (site.demo || !(await config({ saved: true })).tokenSource) return '';
     try {
       const id = (await matches([site]))[site.id]?.projectId;
       return (id && (await projects()).find((p) => p.id === id)?.repo) || '';
@@ -214,8 +218,17 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     };
   }
 
-  async function query(ctx, body) {
-    return call('/v2/observability/query', { ...ctx, method: 'POST', body });
+  const visits = (ctx, what, projectId, from, to, query = {}) => call(`/v1/query/web-analytics/visits/${what}`, {
+    ...ctx, query: { projectId, since: `${from}T00:00:00.000Z`, until: `${to}T23:59:59.999Z`, ...query } });
+
+  // By day, in as many questions as the range needs.
+  async function visitsByDay(ctx, projectId, from, to) {
+    const asks = [];
+    for (let start = from; start <= to; start = plusDays(start, ASK_DAYS)) {
+      const end = plusDays(start, ASK_DAYS - 1);
+      asks.push(visits(ctx, 'aggregate', projectId, start, end < to ? end : to, { by: 'day', limit: 100 }));
+    }
+    return { data: (await Promise.all(asks)).flatMap((r) => r.data || []) };
   }
 
   // Web Analytics for one project over a history range (7d/28d/90d/1y, UTC days).
@@ -226,21 +239,10 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
     return cache.wrap(`wa:${projectId}:${range.key}:${range.end}`, 10 * 60_000, fresh, async () => {
       let start = range.start;
       let retentionDays = 0;
-      const run = (startDay) => {
-        const base = {
-          scope: { type: 'project', ownerId: ctx.teamId, projectIds: [projectId] },
-          metric: METRIC,
-          startTime: `${startDay}T00:00:00.000Z`,
-          endTime: new Date(now()).toISOString(),
-          granularity: { days: 1 },
-        };
-        const top = (dimension) => ({ ...base, aggregation: 'sum', groupBy: [dimension], limit: 10, orderBy: COLUMN.sum, orderDirection: 'desc' });
-        return Promise.all([
-          query(ctx, { ...base, aggregation: 'sum' }),
-          query(ctx, { ...base, aggregation: 'unique/visitor_id' }),
-          query(ctx, top('request_path')),
-          query(ctx, top('referrer_hostname')),
-        ]);
+      const run = (from) => {
+        const top = (by) => visits(ctx, 'aggregate', projectId, from, range.end, { by, limit: 10 })
+          .then((r) => (r.data || []).filter((x) => x[by] !== REST && x.pageviews > 0).sort((x, y) => y.pageviews - x.pageviews));
+        return Promise.all([visitsByDay(ctx, projectId, from, range.end), visits(ctx, 'count', projectId, from, range.end), top('requestPath'), top('referrerHostname')]);
       };
       let results;
       try {
@@ -252,19 +254,19 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
         start = isoDay(Math.max(Date.parse(`${range.start}T00:00:00Z`), now() - (retentionDays - 1) * DAY));
         results = await run(start);
       }
-      const [views, visitors, paths, referrers] = results;
-      const pageviews = daily(views, COLUMN.sum, range.dates, start);
+      const [days, all, paths, referrers] = results;
+      const pageviews = daily(days, 'pageviews', range.dates, start);
       return {
         range,
         dataStart: start,
         retentionDays,
-        series: { pageviews, visitors: daily(visitors, COLUMN['unique/visitor_id'], range.dates, start) },
+        series: { pageviews, visitors: daily(days, 'visitors', range.dates, start) },
         totals: {
           pageviews: pageviews.reduce((a, v) => a + (v || 0), 0),
-          visitors: Number(visitors.summary?.[0]?.[COLUMN['unique/visitor_id']]) || 0,
+          visitors: Number(all.data?.visitors) || 0,
         },
-        pages: (paths.summary || []).map((r) => ({ path: r.request_path || '/', views: Number(r[COLUMN.sum]) || 0 })).filter((r) => r.views > 0),
-        referrers: (referrers.summary || []).map((r) => ({ host: r.referrer_hostname || '', views: Number(r[COLUMN.sum]) || 0 })).filter((r) => r.views > 0),
+        pages: paths.map((r) => ({ path: r.requestPath || '/', views: r.pageviews })),
+        referrers: referrers.map((r) => ({ host: r.referrerHostname || '', views: r.pageviews })),
       };
     });
   }
@@ -301,7 +303,7 @@ export function createVercel({ store, env = process.env, cacheDb = null, fetchIm
   // Production deployments as chart annotations, scoped to the matched site.
   // Registered by the integrator with annotations.registerSource('vercel', …).
   async function annotations({ from = '', to = '', scopes = null } = {}) {
-    if (!(await config()).token) return [];
+    if (!(await config({ saved: true })).tokenSource) return [];
     const sites = await store.sites();
     const matched = await matches(sites);
     const nameOf = new Map((await projects()).map((p) => [p.id, p.name]));

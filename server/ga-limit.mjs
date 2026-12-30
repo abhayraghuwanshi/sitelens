@@ -6,32 +6,11 @@
 // on the hosted server it also covers several users reading the same property.
 
 import { runReport as gaRunReport } from '../shared/sitelens/ga4.js';
+import { createLanes } from './lanes.mjs';
 
 export const MAX_PER_PROPERTY = 5;
 
-const lanes = new Map(); // property id → { active, waiting: [resolve] }
-
 const propertyKey = (propertyId) => String(propertyId || '').replace(/^properties\//, '').trim();
+const inLane = createLanes(MAX_PER_PROPERTY);
 
-async function slot(pid) {
-  let lane = lanes.get(pid);
-  if (!lane) lanes.set(pid, (lane = { active: 0, waiting: [] }));
-  // A finished request hands its slot straight to the next one in line.
-  if (lane.active >= MAX_PER_PROPERTY) await new Promise((resolve) => lane.waiting.push(resolve));
-  else lane.active += 1;
-  return () => {
-    const next = lane.waiting.shift();
-    if (next) return next();
-    lane.active -= 1;
-    if (!lane.active) lanes.delete(pid);
-  };
-}
-
-export async function runReport(args) {
-  const release = await slot(propertyKey(args?.propertyId));
-  try {
-    return await gaRunReport(args);
-  } finally {
-    release();
-  }
-}
+export const runReport = (args) => inLane(propertyKey(args?.propertyId), () => gaRunReport(args));

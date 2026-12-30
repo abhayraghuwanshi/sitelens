@@ -106,24 +106,58 @@ test('Connect Bing: code for tokens, then API calls carry a Bearer token and ref
   assert.equal((await bing.status()).source, '');
 }));
 
-test('Connect Vercel: the install hands back a token for its team', async () => withStore(async (store) => {
+test('Connect Vercel: its tokens last an hour, so a new one is asked for when it’s needed', async () => withStore(async (store) => {
+  let clock = Date.parse('2026-12-30T12:00:00Z');
+  let installed = true;
+  const asked = [];
   const fetchImpl = async (url, init = {}) => {
     const u = String(url);
     if (u === 'https://api.vercel.com/v2/oauth/access_token') {
-      const body = new URLSearchParams(String(init.body));
-      assert.equal(body.get('redirect_uri'), 'https://x.test/auth/vercel/callback');
-      return Response.json({ token_type: 'Bearer', access_token: 'vt', team_id: 'team_abcdef123', installation_id: 'icfg_1' });
+      const body = Object.fromEntries(new URLSearchParams(String(init.body)));
+      asked.push(body.grant_type || 'code');
+      assert.deepEqual([body.client_id, body.client_secret], ['oac_x', 'vsec']);
+      if (!body.grant_type) {
+        assert.equal(body.redirect_uri, 'https://x.test/auth/vercel/callback');
+        return Response.json({ token_type: 'Bearer', access_token: 'first', expires_in: 3600, team_id: 'team_abcdef123', installation_id: 'icfg_1' });
+      }
+      assert.deepEqual([body.grant_type, body.installation_id], ['client_credentials', 'icfg_1']);
+      if (!installed) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      return Response.json({ token_type: 'Bearer', access_token: `hour${asked.length}`, expires_in: 3600, installation_id: 'icfg_1' });
+    }
+    if (u.startsWith('https://api.vercel.com/v10/projects')) {
+      assert.equal(new URL(u).searchParams.get('teamId'), 'team_abcdef123');
+      return Response.json({ projects: [{ id: 'prj_abcdef1', name: init.headers.Authorization }] });
     }
     throw new Error(`unexpected ${u}`);
   };
-  const connect = createConnect({ store, env: ENV, baseUrl: 'https://x.test', fetchImpl });
+  await store.update((s) => { s.sources = { vercelToken: 'pasted' }; });
+  const connect = createConnect({ store, env: ENV, baseUrl: 'https://x.test', fetchImpl, now: () => clock });
   const start = new URL(await connect.startUrl('vercel'));
   assert.equal(start.pathname, '/integrations/sitelens/new');
   await connect.finish('vercel', new URLSearchParams({ code: 'c', state: start.searchParams.get('state'), teamId: 'team_abcdef123' }));
-  const vercel = createVercel({ store, env: {}, fetchImpl });
+  assert.equal((await store.get()).sources.vercelToken, undefined);
+
+  const vercel = createVercel({ store, env: ENV, fetchImpl, now: () => clock });
   const status = await vercel.status();
-  assert.equal(status.tokenSource, 'oauth');
-  assert.equal(status.teamId, 'team_abcdef123');
+  assert.deepEqual([status.tokenSource, status.teamId, asked], ['oauth', 'team_abcdef123', ['code']], 'looking at the settings asks for nothing');
+  const reads = async () => (await vercel.projects({ fresh: true }))[0].name;
+  assert.deepEqual(await Promise.all([reads(), reads()]), ['Bearer hour2', 'Bearer hour2'], 'one token for everyone who asks at once');
+  clock += 50 * 60_000;
+  assert.equal(await reads(), 'Bearer hour2');
+  clock += 10 * 60_000;
+  assert.equal(await reads(), 'Bearer hour3');
+
+  // Taken away on Vercel's side: it says to connect again.
+  installed = false;
+  clock += 3_600_000;
+  await assert.rejects(reads(), (err) => err.kind === 'needs-vercel' && /connecting again/.test(err.message));
+  assert.match((await vercel.status()).lastError, /connecting again/);
+
+  // Only a team changed: still signed in. Removed: gone.
+  await vercel.saveToken('', 'team_other123');
+  assert.equal((await vercel.status()).tokenSource, 'oauth');
+  await vercel.saveToken('');
+  assert.deepEqual([(await vercel.status()).tokenSource, (await store.get()).sources.vercelOAuth], ['', undefined]);
 }));
 
 test('the Integrations overview counts a connected Bing as connected', async () => {
