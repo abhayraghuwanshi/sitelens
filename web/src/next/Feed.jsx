@@ -50,12 +50,14 @@ export function Feed({ feed, own = false, children }) {
   const [shown, setShown] = useState(DAYS_AT_ONCE);
   const items = feed.data?.items || [];
   const warnings = feed.data?.warnings || [];
-  const tabs = [['all', 'All'], ...SOURCES.filter(([k]) => items.some((x) => only(x, k)) || warnings.some((w) => isFrom(w, k)))];
+  const known = feed.data?.apps || [];
+  const tabs = [['all', 'All'], ...SOURCES.filter(([k]) => items.some((x) => only(x, k)) || warnings.some((w) => isFrom(w, k)) || known.some((a) => isFrom(a, k)))];
   const filter = tabs.some(([k]) => k === asked) ? asked : 'all';
   useEffect(() => setShown(DAYS_AT_ONCE), [filter]);
   const nearlyFull = warnings.filter((w) => filter === 'all' || isFrom(w, filter));
   const picked = filter === 'all' ? items : items.map((x) => only(x, filter)).filter(Boolean);
-  const days = [...new Set(picked.map((x) => x.date))];
+  const apps = known.filter((a) => filter === 'all' || isFrom(a, filter));
+  const days = [...new Set([...picked, ...apps].map((x) => x.date))].sort().reverse();
   return (
     <section class="nx-stream" aria-label="What’s new">
       {tabs.length > 2 && (
@@ -66,12 +68,13 @@ export function Feed({ feed, own = false, children }) {
       {children}
       {nearlyFull.map((w) => <Warning key={w.id} w={w} own={own} />)}
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
-        : !items.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
+        : !items.length && !known.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
         : !days.length ? !nearlyFull.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
         : days.slice(0, shown).map((date) => {
           const [name, on] = dayName(date, feed.data.today);
           return (
             <div key={date}>
+              {apps.filter((a) => a.date === date).map((a) => <AppPost key={a.id} a={a} own={own} />)}
               {picked.filter((x) => x.date === date).map((x) => <Entry key={x.id} item={x} own={own} when={[Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]} />)}
             </div>
           );
@@ -96,6 +99,27 @@ function Warning({ w, own }) {
         <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>Now</span><span class={`nx-pill ${w.full ? 'down' : 'warn'}`}>{w.full ? 'Full' : 'Nearly full'}</span></span>
         <LimitCard w={w} />
       </div>
+    </article>
+  );
+}
+
+// What the stores say about an app: when it first came out, who uses it, its newest version, its ratings.
+const APP_LOOK = { first: ['First release', 'release'], users: ['In use', 'download'], version: ['Newest version', 'extension'], ratings: ['Ratings', 'star'], stars: ['Stars', 'star'] };
+function AppPost({ a, own }) {
+  const [what, look] = APP_LOOK[a.about];
+  const from = fromText([a]);
+  const [name, others] = own ? placeName(from) : [a.product.label, from];
+  return (
+    <article class={`nx-fe k-app${a.url ? ' has-out' : ''}`}>
+      <a class="nx-fe-open" href={a.link} aria-label={`${a.product.label}: ${a.title}`} />
+      <Who product={a.product} brand={brandOf([a])} own={own} look={look} />
+      <div class="nx-fe-main">
+        <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>{a.when.charAt(0).toUpperCase() + a.when.slice(1)}</span><span class="nx-pill">{what}</span></span>
+        {a.figure ? <NumberCard figures={[{ ...a.figure, note: a.note }]} /> : <span class="nx-fe-line">{a.title}</span>}
+        {a.quote && <span class="nx-fe-quote"><span>{a.quote}</span></span>}
+        {a.text && <small>{a.text}</small>}
+      </div>
+      {a.url && <Out url={a.url} />}
     </article>
   );
 }
@@ -161,12 +185,16 @@ function Entry({ item, own, when: [name, on] }) {
         {item.picture && <PictureCard src={item.picture} host={product.host} />}
         {tie && <span class="nx-fe-tie"><Icon name="link" size={13} />{tie}</span>}
       </div>
-      {url && <div class="nx-fe-acts">
-        <a class="nx-fe-act" href={url} target="_blank" rel="noopener noreferrer" aria-label="Open where it lives" title="Open where it lives"><Icon name="external" size={14} /></a>
-      </div>}
+      {url && <Out url={url} />}
     </article>
   );
 }
+
+const Out = ({ url }) => (
+  <div class="nx-fe-acts">
+    <a class="nx-fe-act" href={url} target="_blank" rel="noopener noreferrer" aria-label="Open where it lives" title="Open where it lives"><Icon name="external" size={14} /></a>
+  </div>
+);
 
 // A post about one thing links to it where it lives.
 function out([e, more]) {

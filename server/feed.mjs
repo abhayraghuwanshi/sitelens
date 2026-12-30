@@ -13,10 +13,12 @@
 // Each entry has the source it came from (web, app, github, hosting or social: shared/sitelens/news.js),
 // and the sources are tied together by day: a change says what went out around it (`around`),
 // a post or release says what followed it (`after`). With `of`, it's one product's own feed.
+// `apps`: what the stores and GitHub say about an app you just added, when nothing has happened yet.
 import { isSocial } from '../shared/traffic-source.js';
 import { alertHandles, changeHandles, eventHandles, goalHandles, linkHandles } from './handles.mjs';
 import { githubIssues, githubPulls, githubRepoSeries, githubStatus } from './github.mjs';
 import { showsOnHome } from './home-repos.mjs';
+import { feedApps } from './phone-home-store.mjs';
 import { pictureDays, pictureUrl, samplePictures } from './site-pictures.mjs';
 import { ValidationError } from './store.mjs';
 
@@ -293,9 +295,16 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     if (of && sites[0]?.demo) alerts.push(...sampleChanges(visits.get(card.key) || [], card, last));
     const picturesFor = (product, ships) => (product.demo ? samplePictures(ships) : pictureDays(ships, pictures(product.host)));
     const items = buildFeed({ picturesFor, seriesOf: (key, what) => series.get(`${key}:${what}`) || null, sourceOf: (key, what) => goalFrom.get(`${key}:${what}`) || 'web', viaOf: (key, what) => via.get(`${key}:${what}`) || [], storesOf: (s) => [storeOf.get(s?.id)].filter(Boolean), trackOf: (key) => tracks.get(key) || null, events: happened?.events, alerts, pulls: pulls || [], issues: issues || [], results, links: shared.flat(), ownerOf });
+    // What anybody can see about an app, so one you just added isn't an empty feed.
+    const listed = new Map(tracked.map((x) => [x.id, x]));
+    const apps = all.map(({ card }) => {
+      const parts = list.filter((p) => card.key === `product:${p.id}` || card.key === `site:${p.siteId}`);
+      return { product: card, listings: [...new Set(parts.flatMap((p) => p.extensionIds || []))].map((id) => listed.get(id)).filter(Boolean), repos: repos.filter((r) => parts.some((p) => p.repos?.includes(r.name))) };
+    });
     return {
       today: to,
       items,
+      apps: feedApps(apps, { items, today: to, own: Boolean(of) }),
       warnings: open.map(({ w, product }) => ({ id: w.id || w.key, product, app: w.subject.label, source: ALERT_SOURCE[w.subject.type], title: sentence(w.title.replace(`${w.subject.label}: `, '')), detail: w.detail, figure: w.figure, full: w.full, link: w.link, url: w.url, via: alertHandles(w) })),
       ...(of ? { product: { ...card, ...(await about({ card, mine, own: all[0].own, days: visits.get(card.key) || [], repos, items, last, split, stores: storesIn(card.key) })) } } : {}),
       products: all.map(({ card, own }) => ({ ...card, result: mainResult({ goals: own.goals, rows: own.rows.filter((r) => r.date <= last) }, split) })),

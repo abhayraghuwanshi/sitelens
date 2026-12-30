@@ -198,3 +198,25 @@ test('in one product’s feed a post is from the place it came from', () => {
   assert.deepEqual([placeName('@supabase'), placeName('@github @reddit'), placeName('')], [['@supabase', ''], ['@github', '@reddit'], ['Kauzl', '']]);
   assert.deepEqual([logosOf(['googleanalytics', 'fly']), logosOf(undefined)], [['analytics', 'fly'], []]);
 });
+
+test('an app you just added is in the feed from its first day, and nothing is told twice', async () => {
+  const app = { id: 'own', store: 'appstore', label: 'Lab', released: '2026-03-01', versions: [{ version: '1.1', date: '2026-12-20', notes: 'Dark mode' }, { version: '1.0', date: '2026-03-01', notes: '' }], history: [{ date: '2026-12-26', users: null, rating: 5, ratings: 3, version: '1.1' }] };
+  const none = { goals: [], rows: [] };
+  const world = ({ events = [], added = '2026-12-26' } = {}) => createFeed({
+    store: { sites: async () => [{ id: 'demo', label: 'Sample', demo: true }], get: async () => ({}) }, products: { list: async () => [{ id: 'lab', label: 'Lab', siteId: '', repos: [], extensionIds: ['own'] }] },
+    extensions: { list: async () => [{ ...app, history: [{ ...app.history[0], date: added }] }] },
+    calendar: { events: async () => ({ events, alerts: [] }) }, outcomes: { claims: async () => new Map(), goalDays: async () => none, productDays: async () => none }, today: () => '2026-12-28',
+  });
+  const { apps } = await world().get();
+  assert.deepEqual(apps.map((a) => [a.about, a.date, a.product.label, a.source, a.via[0]]), ['first', 'version', 'ratings'].map((x) => [x, '2026-12-26', 'Lab', 'app', 'appstore']));
+  assert.deepEqual([apps[1].quote, apps[2].figure, apps[2].note, apps[2].text], ['Dark mode', { value: '5', label: 'Out of 5, from 3 ratings' }, 'On the App Store', '']);
+  assert.equal(apps[0].link, '#/extensions?item=own');
+  // Its newest version is a post of its own already.
+  const out = { id: 'cws-own-1.1', date: '2026-12-20', kind: 'extension', label: 'Lab v1.1', scope: 'ext:own' };
+  assert.deepEqual((await world({ events: [out] }).get()).apps.map((a) => a.about), ['first', 'ratings']);
+  // Long added, it says one thing while there's no news, and nothing once there is; its own feed has room.
+  const old = { added: '2026-08-01' };
+  assert.deepEqual((await world(old).get()).apps.map((a) => a.about), ['first']);
+  assert.deepEqual((await world({ ...old, events: [out] }).get()).apps, []);
+  assert.deepEqual((await world({ ...old, events: [out] }).get({ of: 'product:lab' })).apps.map((a) => a.about), ['first', 'ratings']);
+});
