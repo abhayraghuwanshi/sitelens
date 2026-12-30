@@ -48,7 +48,7 @@ test('every button is as wide as the others, and nothing is cut off with dots', 
 });
 
 test('what scrolls in a sheet shows no scroll bar', () => {
-  for (const name of ['talk', 'scrolls', 't-deep', 't-every']) {
+  for (const name of ['talk', 'scrolls', 'view-off', 't-every']) {
     assert.match(css, new RegExp(`\\.${name} \\{[^}]*overflow-y: auto;[^}]*scrollbar-width: none`), name);
     assert.match(css, new RegExp(`\\.${name}::-webkit-scrollbar[^{]*\\{ display: none; \\}`), name);
   }

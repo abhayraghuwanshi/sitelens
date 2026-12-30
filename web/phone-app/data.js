@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onRefreshed } from '../src/api.js';
 import { clear, drop, keeps, restore, save } from './saved.js';
+import { useComeBack } from './shown.js';
 
 // Answers so far, so going back to a number is instant. The numbers and the feed are also saved on
 // the phone (saved.js): the last ones show at once, however old, with a note of when they're from
@@ -81,28 +82,30 @@ export function useData(path, { every = 0 } = {}) {
     return () => { live = false; };
   }, [path, every]);
   useEffect(() => load(false), [load]);
+  // Back on this page: what was changed or forgotten meanwhile, without going blank.
+  const on = useComeBack(() => load(age(path) >= NEW));
   useEffect(() => onRefreshed(() => load(true)), [load]);
   useEffect(() => {
-    if (!path || (!every && !keeps(path))) return undefined;
+    if (!path || !on || (!every && !keeps(path))) return undefined;
     // Coming back to the app, or back online: newer ones, if these are from a while ago.
     const back = () => { if (document.visibilityState === 'visible' && (every || age(path) >= RECENT)) load(true); };
     const id = every && setInterval(back, every);
     document.addEventListener('visibilitychange', back);
     window.addEventListener('online', back);
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back); };
-  }, [load, every]);
+  }, [load, every, on]);
   const here = state.path === path;
   // Already known: shown at once, not after one more draw of the last one.
   const ready = here ? null : known(path);
   const retry = () => load(false, true);
   const data = ready || state.data;
   useEffect(() => {
-    if (!path || !keeps(path) || !data || !(here || ready)) return undefined;
+    if (!on || !path || !keeps(path) || !data || !(here || ready)) return undefined;
     const me = {};
     showing.set(me, { at: recent.get(path)?.at ?? Date.now(), error: missed, retry });
     tell();
     return () => { showing.delete(me); tell(); };
-  }, [path, data, missed]);
+  }, [path, data, missed, on]);
   if (ready) return { data: ready, of: path, waiting: false, error: null, retry };
   return { data: state.data, of: state.path, waiting: !here, error: here ? state.error : null, retry };
 }

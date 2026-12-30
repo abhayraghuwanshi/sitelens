@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutDay, askAbout, goes, handleOf, homePath, keepLater, leaveFor, lineOf, plainWords, readLater, readLine, sortCards, tidy, wordsOf } from '../web/phone-app/home.js';
+import { aboutDay, actOf, askAbout, goes, handleOf, homePath, keepLater, leaveFor, lineOf, plainWords, readLater, readLine, sortCards, tidy, wordsOf } from '../web/phone-app/home.js';
 
 test('Home asks for everything, a site by its id, or a product or repo by its key', () => {
   assert.equal(homePath(), '/phone/home');
@@ -32,6 +32,12 @@ test('a post is its words, and the button says where it goes', () => {
   assert.deepEqual(wordsOf({ title: 'x.com/me/status/1', text: '' }), { big: 'x.com/me/status/1', rest: '' });
   assert.deepEqual(['X', 'App Store', 'Chrome Web Store', 'example.com', ''].map(leaveFor), ['Open on X', 'Open the App Store', 'Open the Chrome Web Store', 'Open on example.com', 'Open it']);
   assert.deepEqual([['x', 'me'], ['reddit', 'me'], ['hn', 'me'], ['x', '']].map(([platform, handle]) => handleOf({ platform, handle })), ['@me', 'u/me', 'me', '']);
+});
+
+test('a button that leaves to answer says where', () => {
+  assert.equal(actOf({ label: 'Answer' }, { url: 'https://github.com/me/app/issues/2' }), 'Answer on GitHub');
+  assert.equal(actOf({ label: 'Answer' }, { item: { number: 2 } }), 'Answer');
+  assert.equal(actOf({ label: 'Open the site' }, { url: 'https://shop.example' }), 'Open the site');
 });
 
 test('GitHub text is read as plain words', () => {

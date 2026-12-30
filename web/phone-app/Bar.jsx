@@ -1,5 +1,5 @@
-// The bar at the bottom. On Home it holds Home and Trends; inside Trends, Home and one icon for each
-// number, which scroll sideways when they don't all fit. The owl opens the panel: products, days and settings.
+// The bar at the bottom. On Home it holds Home and Trends; on a graph, Home and one icon for each
+// number (`numbers`), which scroll sideways when they don't all fit. The owl opens the panel: products, days and settings.
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { useData } from './data.js';
 import { homePath } from './home.js';
@@ -8,11 +8,11 @@ import { Slide, still } from './motion.jsx';
 import { choose, useSkin } from './skin.js';
 import { iconOf, RANGES, tabNames } from './trends.js';
 
-export function Bar({ tab, go, numbers, metric, pick, name, panel, toggle }) {
-  const trends = tab === 'timeline' && numbers.length > 0;
+export function Bar({ tab, go, numbers, metric, pick, name, panel, toggle, covered }) {
+  const trends = numbers.length > 0;
   const home = <button type="button" aria-current={tab === 'home' ? 'page' : undefined} onClick={() => go('home')}><Glyph d={ICON.home} size={24} width={2} /><span>Home</span></button>;
   return (
-    <nav class="bar" aria-label="Main">
+    <nav class="bar" aria-label="Main" inert={covered}>
       {trends ? <div class="tabs-pill t-pill">{home}<i class="t-divide" /><Numbers numbers={numbers} metric={metric} pick={pick} /></div> : (
         <div class="tabs-pill">
           <Slide on={tab} />
@@ -20,7 +20,7 @@ export function Bar({ tab, go, numbers, metric, pick, name, panel, toggle }) {
           <button type="button" aria-current={tab === 'timeline' ? 'page' : undefined} onClick={() => go('timeline')}><Glyph d={ICON.time} size={24} width={1.6} /><span>Trends</span></button>
         </div>
       )}
-      {tab !== 'settings' && <button type="button" class="owl" aria-expanded={panel} aria-label={`${name}, change ${tab === 'home' ? 'product' : 'site or dates'}, or open settings`} onClick={toggle}><Owl /></button>}
+      <button type="button" class="owl" aria-expanded={panel} aria-label={`${name}, change ${trends ? 'site or dates' : 'product'}, or open settings`} onClick={toggle}><Owl /></button>
     </nav>
   );
 }

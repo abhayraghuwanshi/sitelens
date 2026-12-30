@@ -71,6 +71,14 @@ export function useLeaving(open, ms) {
   return state;
 }
 
+// A sheet, drawn as it was while it slides away. `on`: its entry in the stack, or nothing.
+export function Leaving({ on, ms = 260, children }) {
+  const is = useLeaving(Boolean(on), ms);
+  const last = useRef(on);
+  if (on) last.current = on;
+  return is ? children(last.current, is) : null;
+}
+
 // The white pill behind the chosen button: it slides to the next one.
 export function Slide({ on }) {
   const me = useRef(null);

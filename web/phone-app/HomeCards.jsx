@@ -2,7 +2,7 @@
 import { BRAND_MARKS, BRAND_NAMES } from '../../shared/brand-marks.js';
 import { Crowd } from '../src/components/crowd/Crowd.jsx';
 import { SiteIcon } from '../src/components/SiteIcon.jsx';
-import { goes } from './home.js';
+import { actOf, goes } from './home.js';
 import { Glyph, ICON } from './looks.jsx';
 
 // `to` comes from goes(). An address leaves the iPhone app for the browser.
@@ -35,7 +35,7 @@ function Post({ card: c, of, go, ask, later }) {
       {c.under?.length > 0 && <ul class="h-under">{c.under.map((r) => <li key={r.id}><Row r={r} to={goes(r.open, of)} go={go} bare /></li>)}</ul>}
       {(act || c.ask || c.later) && (
         <div class="h-btns">
-          {act && <Tap to={act} go={go} class={c.need ? 'h-btn h-solid' : 'h-btn'}>{c.act.label}</Tap>}
+          {act && <Tap to={act} go={go} class={c.need ? 'h-btn h-solid' : 'h-btn'}>{actOf(c.act, act)}</Tap>}
           {c.ask && <button type="button" class="h-btn" onClick={ask}>{c.ask.label}</button>}
           {c.later && <button type="button" class="h-btn" onClick={later}>Later</button>}
         </div>

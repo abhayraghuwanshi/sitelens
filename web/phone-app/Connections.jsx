@@ -6,6 +6,7 @@ import { forget, useData } from './data.js';
 import { Databases } from './Databases.jsx';
 import { Glyph, ICON } from './looks.jsx';
 import { AppIcon, Fail, Field, Mark, Page, Row, Wait } from './SettingsParts.jsx';
+import { useComeBack } from './shown.js';
 import { SignIn, useReturn } from './SignIn.jsx';
 
 const LIST = '/phone/connections';
@@ -16,7 +17,7 @@ export function Connections({ go, back }) {
   useReturn(again);
   const by = Object.fromEntries((list.data?.services || []).map((s) => [s.key, s]));
   return (
-    <Page title="Connections" back={back}>
+    <Page title="More connections" back={back}>
       <p class="note">All of these are optional. Kauzl only reads from them.</p>
       {!list.data ? <Wait of={list} what="your connections" /> : (
         <>
@@ -44,6 +45,7 @@ export function Connection({ here: { service }, go, back, changed }) {
   const say = SERVICES[service];
   const again = () => { forget(path); forget(LIST); setNow(null); load.retry(); };
   useReturn(again);
+  useComeBack(() => setNow(null)); // changed one step in
   const learned = (data) => { forget(path); forget(LIST); setNow(data); changed(''); };
   return (
     <Page title={it?.name || ''} icon={<Mark name={service} big />} back={back}>

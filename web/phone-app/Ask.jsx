@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../src/api.js';
 import { useData } from './data.js';
+import { useDraft } from './drafts.js';
 import { Glyph, ICON } from './looks.jsx';
 
 const IDEAS = {
@@ -17,13 +18,10 @@ export const AskButton = ({ onClick }) => <button type="button" class="ask" onCl
 export function Ask({ is, topic, site, name, close }) {
   // Keeps its words while it slides away.
   const [about] = useState(topic);
-  const [said, setSaid] = useState([]);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
+  // The same talk when you come back to it: one for each screen, and for each card.
+  const [{ said, text, busy }, change] = useDraft(`ask ${[topic?.kind, topic?.name || name, topic?.site || site, topic?.ideas && topic.about]}`, { said: [], text: '', busy: false });
   const status = useData('/claude/status');
   const talk = useRef(null);
-  const open = useRef(true);
-  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
   useEffect(() => { if (said.length) talk.current?.scrollTo({ top: talk.current.scrollHeight, behavior: 'smooth' }); }, [said]);
   const height = useKeyboard();
   const ready = Boolean(status.data?.source);
@@ -31,23 +29,18 @@ export function Ask({ is, topic, site, name, close }) {
     const q = words.trim();
     if (!q || busy) return;
     const before = said.filter((x) => x.a);
-    setText('');
-    setBusy(true);
-    setSaid([...said, { q }]);
+    change({ text: '', busy: true, said: [...said, { q }] });
     let got;
     try {
       const { id } = await api.post('/phone/ask', { site: about?.site || site, question: q, about: about?.about || '', said: before.map((x) => ({ q: x.q, a: x.a })) });
       for (let miss = 0; ;) {
         await wait(1500);
-        if (!open.current) return;
         // One lost request, such as in a lift, doesn't lose the answer.
         try { got = await api.get(`/phone/ask?id=${id}`); miss = 0; } catch (err) { miss += 1; if (miss > 4) throw err; continue; }
         if (got.state !== 'working') break;
       }
     } catch (err) { got = { error: err.message || 'That didn’t work. Try again.' }; }
-    if (!open.current) return;
-    setSaid((list) => list.map((x, i) => (i === list.length - 1 ? { q, a: got.answer, error: got.error } : x)));
-    setBusy(false);
+    change((now) => ({ busy: false, said: now.said.map((x, i) => (i === now.said.length - 1 ? { q, a: got.answer, error: got.error } : x)) }));
   };
   const ideas = (about?.ideas || IDEAS[about?.kind] || IDEAS.other).filter((q) => !said.some((x) => x.q === q));
   return (
@@ -68,7 +61,7 @@ export function Ask({ is, topic, site, name, close }) {
         </div>
         {ready && (
           <form onSubmit={(e) => { e.preventDefault(); send(text); }}>
-            <input type="text" autocomplete="off" enterkeyhint="send" aria-label="Your question" placeholder="Ask anything about your sites" value={text} onInput={(e) => setText(e.currentTarget.value)} maxLength={500} />
+            <input type="text" autocomplete="off" enterkeyhint="send" aria-label="Your question" placeholder="Ask anything about your sites" value={text} onInput={(e) => change({ text: e.currentTarget.value })} maxLength={500} />
             <button type="submit" class="send" aria-label="Send" disabled={!text.trim() || busy}><Glyph d={ICON.send} size={22} width={2} /></button>
           </form>
         )}

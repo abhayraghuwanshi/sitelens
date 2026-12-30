@@ -27,6 +27,9 @@ export function goes(open, here = '') {
 // The one button that leaves the app says where it goes.
 export const leaveFor = (place) => (!place ? 'Open it' : /\bstore$|add-ons$/i.test(place) ? `Open the ${place}` : `Open on ${place}`);
 
+// So does a card's button, where its words don't: "Answer" is written on GitHub.
+export const actOf = ({ label }, to) => (label === 'Answer' && /^https:\/\/github\.com\//.test(to?.url) ? 'Answer on GitHub' : label);
+
 // Who wrote it, the way that place writes names.
 export const handleOf = ({ platform, handle }) => (!handle ? '' : platform === 'reddit' ? `u/${handle}` : ['x', 'bluesky', 'mastodon', 'medium', 'instagram', 'tiktok'].includes(platform) ? `@${handle}` : handle);
 

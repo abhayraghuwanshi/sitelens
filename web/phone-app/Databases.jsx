@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../src/api.js';
 import { ready } from './connections.js';
 import { forget, useData } from './data.js';
+import { useDraft } from './drafts.js';
 import { Glyph, ICON } from './looks.jsx';
 import { Fail, Field, Mark, Page, Row, Wait } from './SettingsParts.jsx';
 import { SupabaseProjects } from './SupabaseProjects.jsx';
@@ -14,7 +15,7 @@ export function Databases({ list, go }) {
     <>
       <h2>Databases</h2>
       <ul>
-        {list.databases.map((d) => <Row key={d.id} icon={<Mark name={d.platform} />} name={d.name} sub={d.name === d.kind ? 'Connected' : `${d.kind}, connected`} onClick={() => go('database', { id: d.id })} />)}
+        {list.databases.map((d) => <Row key={d.id} icon={<Mark name={d.platform} />} name={d.name} sub={d.name === d.kind ? 'Connected' : `${d.kind}, connected`} onClick={() => go('database', { db: d.id })} />)}
         <Row icon={<span class="set-mark"><Glyph d={ICON.plus} size={20} width={2} /></span>} name="Add a database" sub="Its size and limits, watched for you" onClick={() => go('newdb')} />
       </ul>
     </>
@@ -34,23 +35,26 @@ export function NewDatabase({ go, back }) {
   );
 }
 
-export function DatabaseForm({ here: { platform }, setup, back, added }) {
+// `project`: picked after signing in, in place of filling in the fields. `byHand`: with the fields after all.
+export function DatabaseForm({ here: { platform, project, byHand }, setup, go, back, added }) {
   const list = useData(LIST);
   const it = list.data?.platforms.find((p) => p.key === platform);
   const sites = (setup.data?.apps || []).filter((a) => a.site);
-  const [values, setValues] = useState({});
-  const [used, setUsed] = useState([]);
+  // Going back doesn't lose what you typed; only the password isn't kept.
+  const [draft, change, saved] = useDraft(`database ${platform} ${project?.ref || ''}`, { typed: {}, used: [] });
+  const [secret, setSecret] = useState('');
+  const { used } = draft;
+  const values = { ...draft.typed, _secret: secret };
+  const set = (key) => (v) => (key === '_secret' ? setSecret(v) : change((now) => ({ typed: { ...now.typed, [key]: v } })));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [project, setProject] = useState(null); // picked after signing in, in place of filling in the fields
-  const [byHand, setByHand] = useState(false);
   if (!it) return <Page title="" back={back}><Wait of={list} what="this kind" /></Page>;
   const signIn = platform === 'supabase' && it.tap && !byHand;
   if (signIn && !project) {
     return (
       <Page title={it.name} icon={<Mark name={platform} big />} back={back}>
-        <SupabaseProjects pick={(p) => { scrollTo(0, 0); setProject(p); }} />
-        <button type="button" class="more" onClick={() => { scrollTo(0, 0); setByHand(true); }}>Use a connection string instead</button>
+        <SupabaseProjects pick={(p) => go('dbform', { platform, project: p })} />
+        <button type="button" class="more" onClick={() => go('dbform', { platform, byHand: true })}>Use a connection string instead</button>
       </Page>
     );
   }
@@ -60,20 +64,20 @@ export function DatabaseForm({ here: { platform }, setup, back, added }) {
     if (busy || !ready(fields, values)) return;
     setBusy(true);
     setError('');
-    const { _secret: secret, _name: name, ...typed } = values;
+    const { _name: name, ...typed } = draft.typed;
     const what = signIn ? { kind: 'supabase', name: name || project.name, config: project } : { name, config: typed, secret };
-    try { await api.post('/phone/databases', { platform, ...what, sites: used }); forget(LIST); forget('/supabase'); added(); } catch (err) { setError(err.message.replace(/`/g, '')); setBusy(false); }
+    try { await api.post('/phone/databases', { platform, ...what, sites: used }); forget(LIST); forget('/supabase'); saved(); added(); } catch (err) { setError(err.message.replace(/`/g, '')); setBusy(false); }
   };
   return (
-    <Page title={signIn ? project.name : it.name} icon={<Mark name={platform} big />} back={signIn ? () => setProject(null) : byHand ? () => setByHand(false) : back}>
+    <Page title={signIn ? project.name : it.name} icon={<Mark name={platform} big />} back={back}>
       <form onSubmit={save} autocomplete="off">
         <p class="note">{signIn ? `From ${project.orgName} on Supabase` : <Said text={it.help} />}</p>
-        {fields.map((f) => <Field key={f.key} f={f} value={values[f.key] || ''} set={(v) => setValues((o) => ({ ...o, [f.key]: v }))} />)}
-        <Field f={{ key: '_name', label: 'What do you call it?', hint: project?.name || it.name }} value={values._name || ''} set={(v) => setValues((o) => ({ ...o, _name: v }))} />
+        {fields.map((f) => <Field key={f.key} f={f} value={values[f.key] || ''} set={set(f.key)} />)}
+        <Field f={{ key: '_name', label: 'What do you call it?', hint: project?.name || it.name }} value={values._name || ''} set={set('_name')} />
         {sites.length > 0 && (
           <>
             <h2>Which apps use it?</h2>
-            <div class="strip set-of">{sites.map((a) => <button type="button" key={a.key} class={used.includes(a.site) ? 'site set-on' : 'site'} aria-pressed={used.includes(a.site)} onClick={() => setUsed(used.includes(a.site) ? used.filter((x) => x !== a.site) : [...used, a.site])}>{a.name}</button>)}</div>
+            <div class="strip set-of">{sites.map((a) => <button type="button" key={a.key} class={used.includes(a.site) ? 'site set-on' : 'site'} aria-pressed={used.includes(a.site)} onClick={() => change({ used: used.includes(a.site) ? used.filter((x) => x !== a.site) : [...used, a.site] })}>{a.name}</button>)}</div>
           </>
         )}
         <Fail say={error} />
@@ -83,7 +87,7 @@ export function DatabaseForm({ here: { platform }, setup, back, added }) {
   );
 }
 
-export function Database({ here: { id }, setup, back, added }) {
+export function Database({ here: { db: id }, setup, back, added }) {
   const list = useData(LIST);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);

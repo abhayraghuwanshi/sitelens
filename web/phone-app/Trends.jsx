@@ -7,7 +7,6 @@ import { Glyph, ICON } from './looks.jsx';
 import { Roll, still, useLeaving } from './motion.jsx';
 import { usePager } from './pager.js';
 import { Behind, Blocked, Trouble } from './states.jsx';
-import { Deep } from './TrendDeep.jsx';
 import { TrendLine } from './TrendLine.jsx';
 import { Did, List, listsFor } from './TrendLists.jsx';
 import { compared, datesAlong, grown, dayMonth, dayName, isYesterday, moved, scaleOf, shortDay, spanOf, unitOf } from './trends.js';
@@ -19,11 +18,32 @@ const query = (o) => new URLSearchParams(o).toString();
 export const trendPath = ({ site, metric, range }) => (metric === 'live' ? `/phone/live?${query({ site })}`
   : `/phone/trend?${query({ site, metric, days: spanOf(range) > 28 ? 90 : 28 })}`);
 
-export function Trends({ site, siteName, sites, metric, range, numbers, first, pick, ask, show, go }) {
+// The numbers a page can show, and the one it shows. `all`: the menu of all sites, until its own is here.
+export function useMenu({ site = 'all', metric = '' }, all) {
+  const menu = useData(`/phone?${query({ site })}`);
+  const own = menu.waiting ? null : menu.data;
+  const { numbers = [], sites = [] } = own || all || {};
+  const id = (is) => numbers.find(is)?.id;
+  // Opens on what matters: your first goal, else visits, else what has something to show.
+  const first = () => id((n) => n.id.startsWith('goal:') && !n.quiet) || id((n) => n.id === 'visits' && !n.quiet) || id((n) => n.id !== 'live' && !n.quiet) || numbers[0]?.id || '';
+  return { menu, numbers, name: sites.find((s) => s.id === site), metric: id((n) => n.id === metric) || (metric && !own ? '' : first()) };
+}
+
+// `here`: its entry in the stack. `back`: only on one that was opened from another page.
+export function Trends({ here: { site = 'all', metric: chosen, range = '28d', list: first }, all, named, change, ...p }) {
+  const { menu, numbers, name, metric } = useMenu({ site, metric: chosen }, all);
+  // A site that was removed.
+  useEffect(() => { if (menu.error?.kind === 'validation' && site !== 'all') change({ site: 'all' }); }, [menu.error]);
+  if (menu.error && !numbers.length) return <Trouble error={menu.error} retry={menu.retry} />;
+  if (!metric) return <div class="wait" role="status" aria-label="Loading" />;
+  return <Numbers {...p} {...{ site, metric, range, numbers, first }} siteName={name ? named(name).name : 'All your sites'} />;
+}
+
+function Numbers({ site, siteName, metric, range, numbers, first, pick, ask, show, open, back, every, setEvery }) {
   const pathOf = (id) => trendPath({ site, metric: id, range });
   const path = pathOf(metric);
   const { data, of, error, waiting, retry } = useData(path, { every: metric === 'live' ? LIVE_EVERY : 0 });
-  const { root, page, turn } = usePager({ tabs: numbers.map((n) => n.id), on: metric, pick });
+  const { root, page, turn } = usePager({ tabs: numbers.map((n) => n.id), on: metric, pick, back: Boolean(back) });
   // The numbers on either side load early, so a swipe has something to show.
   const near = numbers.findIndex((n) => n.id === metric);
   useEffect(() => {
@@ -35,13 +55,14 @@ export function Trends({ site, siteName, sites, metric, range, numbers, first, p
   // The day and the list stay from one number to the next, where both have them.
   const [day, setDay] = useState('');
   const [list, setList] = useState(first || '');
-  useEffect(() => { if (first) setList(first); }, [first]);
-  useEffect(() => { setDay(''); setDeep(null); }, [site]);
-  const [deep, setDeep] = useState(null);
-  const [kept, keep] = useState(null); // stays while the page slides away
+  useEffect(() => { setDay(''); }, [site]);
   // What a running total did after a post says nothing, so there it opens as itself.
-  const step = (to) => { if (data?.running) { show(to.open?.thing ? { thing: { ...to.open.thing, sub: dayMonth(to.date) } } : to.open); return; } keep(to); setDeep(to); };
-  const deepIs = useLeaving(Boolean(deep), 260);
+  const step = (to) => {
+    if (data?.running) { show(to.open?.thing ? { thing: { ...to.open.thing, sub: dayMonth(to.date) } } : to.open); return; }
+    const days = shownOf(data, range);
+    open({ page: 'deep', of: to, data, days, day: dayIn(days, day), siteName, name: numbers.find((n) => n.id === data.metric)?.name });
+  };
+  const frame = { siteName, waiting, list, setList, numbers, metric, pick, ask, up: back, every, setEvery };
 
   const body = () => {
     if (error) return <Trouble error={error} retry={retry} />;
@@ -52,13 +73,12 @@ export function Trends({ site, siteName, sites, metric, range, numbers, first, p
       return data.errors.length ? <Trouble error={{ status: 502, message: 'Google didn’t answer. It usually works again in a minute.' }} retry={retry} /> : <p class="quiet">No numbers here yet. Google can take a day or two to send the first ones.</p>;
     }
     const name = numbers.find((n) => n.id === (data.metric || 'live'))?.name || 'Live';
-    if (live) return <Now {...{ data, site, range, waiting, list, setList, numbers, metric, pick, siteName, ask }} />;
-    return has ? <Days key={site} {...{ data, name, range, waiting, day, setDay, list, setList, numbers, metric, pick, siteName, ask, show, open: step, act: step }} /> : <div class="wait" />;
+    if (live) return <Now {...frame} {...{ data, site, range }} />;
+    return has ? <Days key={site} {...frame} {...{ data, name, range, day, setDay, show, open: step, act: step }} /> : <div class="wait" />;
   };
   return (
     <main class="trends" ref={root}>
       <div class="page" ref={page}><Fragment key={turn}>{body()}</Fragment></div>
-      {deepIs && kept && data?.days && <Deep is={deepIs} of={kept} data={data} siteName={siteName} sites={sites} day={dayIn(shownOf(data, range), day)} days={shownOf(data, range)} name={numbers.find((n) => n.id === data.metric)?.name} show={show} close={() => setDeep(null)} go={(id, look) => { setDeep(null); setList(look); go(id); }} />}
     </main>
   );
 }
@@ -68,11 +88,10 @@ const shownOf = (data, range) => data.days.slice(-spanOf(range));
 const dayIn = (days, day) => days.find((d) => d.date === day && d.v !== null) || days.findLast((d) => d.v !== null) || days.at(-1);
 
 // The name, Ask, the number and the lists: the same frame for days and for Live.
-function Frame({ siteName, waiting, num, value, unit, say: line, how, quick, back, ask, graph, notice, lists, on, setList, numbers, metric, pick, name, children }) {
+function Frame({ siteName, waiting, num, value, unit, say: line, how, quick, back, ask, graph, notice, lists, on, setList, numbers, metric, pick, name, up, every, setEvery, children }) {
   const head = useRef(null);
   const top = useRef(null);
   const [past, setPast] = useState(false); // scrolled below the big number
-  const [every, setEvery] = useState(false);
   const everyIs = useLeaving(every, 260);
   useEffect(() => {
     const watch = new IntersectionObserver(([e]) => setPast(!e.isIntersecting && e.boundingClientRect.top < 200), { rootMargin: `-${head.current.offsetHeight + 24}px 0px 0px 0px` });
@@ -88,6 +107,7 @@ function Frame({ siteName, waiting, num, value, unit, say: line, how, quick, bac
   return (
     <div class={waiting ? 'now now-wait' : 'now'} aria-busy={waiting}>
       <header class="t-head" ref={head}>
+        {up && <button type="button" class="t-back" aria-label="Back" onClick={up}><Glyph d={ICON.back} size={22} width={2.2} /></button>}
         <b class="one">{siteName}</b>
         {back && <button type="button" class="t-backto" onClick={back.go}>{back.text}</button>}
         <button type="button" class="t-ask" onClick={ask}><span>Ask</span></button>

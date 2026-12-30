@@ -1,29 +1,33 @@
 // Home: one minute in the morning. The number, what needs you first, what happened, then plain
 // lines and the end. The server decides what is said and in which order (server/phone-home.mjs).
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { AskButton } from './Ask.jsx';
 import { useData } from './data.js';
 import { aboutDay, askAbout, goes, homePath, keepLater, lineOf, readLater, readLine, sortCards } from './home.js';
 import { Card, List, Tap } from './HomeCards.jsx';
+import { Glyph, ICON } from './looks.jsx';
 import { Rows, still } from './motion.jsx';
 import { dayName, iso, isYesterday, shift } from './trends.js';
 import { say } from './words.js';
 
-// `of`: one product by its key, '' for all of them.
-export function Home({ of, sites, look, open, show, ask, fresh, add }) {
+// `of`: one product by its key, '' for all of them. `back`: only when it was opened from another page.
+export function Home({ of, sites, look, open, graph, show, ask, fresh, add, back }) {
   const got = useData(homePath(of));
   useEffect(() => { if (fresh) got.retry(); }, [fresh]);
+  // A product that was removed.
+  useEffect(() => { if (of && got.error?.kind === 'validation') look(''); }, [got.error]);
   // One product's day never stands under another one's name.
   const data = got.of === homePath(of) ? got.data : null;
   const name = of && (got.data?.products.find((p) => p.key === of)?.name || sites.find((s) => `site:${s.id}` === of)?.name || of.split(/[:/]/).at(-1));
-  const go = (to) => (to.number ? open(to.number) : to.of ? look(to.of) : show(to.link || to));
+  const go = (to) => (to.number ? graph(to.number) : to.of ? open({ page: 'home', of: to.of }) : show(to.link || to));
   const date = data?.date || dayName(iso(new Date()));
   return (
     <main class="home h-home">
       {of && (
         <header class="h-one">
+          {back && <button type="button" class="t-back" aria-label="Back" onClick={back}><Glyph d={ICON.back} size={22} width={2.2} /></button>}
           <div><h1>{name}</h1><p>{date}</p></div>
-          <button type="button" class="h-all" onClick={() => look('')}><span>All products</span></button>
+          {!back && <button type="button" class="h-all" onClick={() => look('')}><span>All products</span></button>}
         </header>
       )}
       <Top key={`top ${of}`} top={data?.top} date={of ? '' : date} go={go} />
@@ -68,14 +72,15 @@ function Top({ top, date, go }) {
 
 const [W, H] = [148, 38];
 function Line({ line, label, children }) {
+  const id = useId(); // more than one Home can be open
   return (
     <div class="h-line">
       <small>{children}</small>
       <svg role="img" aria-label={label} viewBox={`0 0 ${W} ${H}`} fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
         {/* It fades out on the left where there are older days. */}
-        <linearGradient id="h-older"><stop offset="0" stop-color="#fff" stop-opacity={line.more ? 0 : 1} /><stop offset=".16" stop-color="#fff" /></linearGradient>
-        <mask id="h-seen" maskUnits="userSpaceOnUse" x="-4" y="-6" width={W + 4} height={H + 12}><rect x="-4" y="-6" width={W + 4} height={H + 12} fill="url(#h-older)" stroke="none" /></mask>
-        <path d={line.path} pathLength="1" mask="url(#h-seen)" /><circle cx={line.dot[0]} cy={line.dot[1]} r="5" fill="currentColor" stroke="none" />
+        <linearGradient id={`${id}-older`}><stop offset="0" stop-color="#fff" stop-opacity={line.more ? 0 : 1} /><stop offset=".16" stop-color="#fff" /></linearGradient>
+        <mask id={`${id}-seen`} maskUnits="userSpaceOnUse" x="-4" y="-6" width={W + 4} height={H + 12}><rect x="-4" y="-6" width={W + 4} height={H + 12} fill={`url(#${id}-older)`} stroke="none" /></mask>
+        <path d={line.path} pathLength="1" mask={`url(#${id}-seen)`} /><circle cx={line.dot[0]} cy={line.dot[1]} r="5" fill="currentColor" stroke="none" />
       </svg>
     </div>
   );

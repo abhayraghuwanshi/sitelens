@@ -11,33 +11,35 @@ import { Glyph, ICON } from './looks.jsx';
 import { Slide } from './motion.jsx';
 import { AppIcon, Mark, Page, Row, Wait } from './SettingsParts.jsx';
 import { belongsTo, canJoin, country, lostWith, nextOf, partsOf, stars } from './setup.js';
+import { back, cut, edit, isSetting, push, stillOn, swap } from './stack.js';
 import { DESK, HOSTED } from './states.jsx';
 import { Username, Usernames } from './Usernames.jsx';
 
-const SETUP = '/phone/setup';
+export const SETUP = '/phone/setup';
 const PAUSE = 400; // typing has stopped
 
-// `first`: the page to open on, 'add' from Home's button. `changed(key)`: numbers may be others now; the key is one that's gone.
-export function Settings({ canSet, first, goals, changed }) {
-  const [at, setAt] = useState(() => (first && canSet ? [{ page: 'main' }, { page: first }] : [{ page: 'main' }]));
-  const setup = useData(canSet ? SETUP : '');
-  const here = at.at(-1);
-  const go = (page, more) => { scrollTo(0, 0); setAt([...at, { page, ...more }]); };
-  const back = () => { scrollTo(0, 0); setAt(at.slice(0, -1)); };
-  // This page only led to the next one: Back skips it.
-  const swap = (page, more) => setAt([...at.slice(0, -1), { page, ...more }]);
+// One page of it, `here` in the stack. `changed(key)`: numbers may be others now; the key is one that's gone.
+export function Settings({ here, canSet, setup, go: step, goals, changed }) {
+  const move = (change) => step(stillOn(here.id, change));
   const reload = () => { forget(SETUP); setup.retry(); };
   const app = setup.data?.apps.find((a) => a.key === here.key);
-  const all = { setup, go, swap, back, here, changed };
+  const all = {
+    setup, here, changed,
+    go: (page, more) => move((s) => push(s, { ...more, page })),
+    // This page only led to the next one: Back skips it.
+    swap: (page, more) => move((s) => swap(s, { ...more, page })),
+    back: () => move(back),
+  };
   // An app gets another key when it gets its first repo.
-  const swapKey = (key) => setAt((all_) => all_.map((x) => (x.key === here.key ? { ...x, key } : x)));
+  const swapKey = (key) => step((s) => edit(s, (e) => (here.key && e.key === here.key ? { ...e, key } : e)));
   // Back to the list of connections, past the pages that led here.
-  const toList = () => { changed(''); scrollTo(0, 0); setAt([{ page: 'main' }, { page: 'connections' }]); };
-  // Added or connected: its own page, one step from the list.
-  const done = ({ key }) => { reload(); changed(''); scrollTo(0, 0); setAt([{ page: 'main' }, { page: 'app', key, fresh: true }]); };
-  const removed = (key) => { reload(); changed(key); scrollTo(0, 0); setAt([{ page: 'main' }]); };
+  const toList = () => { changed(''); move((s) => cut(s, (e) => !isSetting(e) || e.page === 'connections')); };
+  // Added, connected or removed: past the pages for it, to where it started.
+  const toStart = (s) => cut(s, (e) => !isSetting(e) || e.page === 'main');
+  const done = ({ key }) => { reload(); changed(''); move((s) => push(toStart(s), { page: 'app', key, fresh: true })); };
+  const removed = (key) => { reload(); changed(key); move(toStart); };
   return (
-    <main class="home settings" key={at.length + here.page}>
+    <main class="home settings">
       {here.page === 'main' && <Main {...all} canSet={canSet} />}
       {here.page === 'add' && <Find {...all} />}
       {here.page === 'new' && <New {...all} apps={setup.data?.apps || []} done={done} />}
@@ -52,45 +54,42 @@ export function Settings({ canSet, first, goals, changed }) {
       {here.page === 'usernames' && <Usernames {...all} />}
       {here.page === 'username' && <Username {...all} />}
       {here.page === 'websites' && <Websites {...all} app={setup.data?.apps.find((a) => a.site && a.site === here.site)} done={done} />}
-      {here.page === 'app' && (app ? <One {...all} app={app} goals={goals} removed={removed} /> : <Page title="" back={back}><Wait of={setup} /></Page>)}
+      {here.page === 'app' && (app ? <One {...all} app={app} goals={goals} removed={removed} /> : <Page title="" back={all.back}><Wait of={setup} /></Page>)}
     </main>
   );
 }
 
-function Main({ setup, go, canSet }) {
+function Main({ setup, go, back: up, canSet }) {
   const { data } = setup;
   const google = data?.google;
   const github = data?.github;
   return (
-    <>
-      <h1 class="set-h1">Settings</h1>
-      <section class="sheet">
-        {canSet && (
-          <>
-            <button type="button" class="main set-add" onClick={() => go('add')}><Glyph d={ICON.plus} size={20} width={2.2} />Add an app</button>
-            <h2>Your apps</h2>
-            {!data ? <Wait of={setup} /> : data.apps.length ? <ul>{data.apps.map((a) => <Row key={a.key} icon={<AppIcon app={a} />} name={a.name} sub={partsOf(a)} onClick={() => go('app', { key: a.key })} />)}</ul>
-              : <p class="note">None yet. Add one by its name or its website.</p>}
-            <h2>Connections</h2>
-            {data && (
-              <ul>
-                <Row icon={<Mark name="analytics" />} name="Google Analytics" sub={google.connected ? google.email || 'Connected' : google.again ? 'Sign in again' : 'See who visits your websites'} onClick={() => go('google')} />
-                <Row icon={<Mark name="github" />} name="GitHub" sub={github.connected ? github.login || 'Connected' : github.again ? 'Connect it again' : 'Your stars, releases and issues'} onClick={() => go('github')} />
-                <Row icon={<span class="set-mark"><Glyph d={ICON.plus} size={20} width={2} /></span>} name="More" sub="Visits, search, hosting and databases" onClick={() => go('connections')} />
-              </ul>
-            )}
-            <h2>You on other sites</h2>
-            <ul><Row name="Your usernames" sub="X, Instagram, LinkedIn, Reddit and more" onClick={() => go('usernames')} /></ul>
-          </>
-        )}
-        <h2>Account</h2>
-        {HOSTED ? <Account /> : <p class="note">This is Kauzl on your own computer, so there’s no account to sign out of.</p>}
-        <h2>Everything else</h2>
-        {/* target=_blank leaves the iPhone app for the browser, which has its own sign-in. */}
-        {HOSTED ? <><p class="note">BigQuery and alerts are set up on the web. You may need to sign in there once.</p><a class="wide" href="/#/account?tab=sites" target="_blank" rel="noopener">Open kauzl.com</a></>
-          : <p class="note">{canSet ? 'BigQuery and alerts are set up' : 'To add an app or connect Google, open Kauzl'} {canSet ? `in ${DESK} on your computer.` : 'on your computer.'}</p>}
-      </section>
-    </>
+    <Page title="Settings" back={up}>
+      {canSet && (
+        <>
+          <button type="button" class="main set-add" onClick={() => go('add')}><Glyph d={ICON.plus} size={20} width={2.2} />Add an app</button>
+          <h2>Your apps</h2>
+          {!data ? <Wait of={setup} /> : data.apps.length ? <ul>{data.apps.map((a) => <Row key={a.key} icon={<AppIcon app={a} />} name={a.name} sub={partsOf(a)} onClick={() => go('app', { key: a.key })} />)}</ul>
+            : <p class="note">None yet. Add one by its name or its website.</p>}
+          <h2>Connections</h2>
+          {data && (
+            <ul>
+              <Row icon={<Mark name="analytics" />} name="Google Analytics" sub={google.connected ? google.email || 'Connected' : google.again ? 'Sign in again' : 'See who visits your websites'} onClick={() => go('google')} />
+              <Row icon={<Mark name="github" />} name="GitHub" sub={github.connected ? github.login || 'Connected' : github.again ? 'Connect it again' : 'Your stars, releases and issues'} onClick={() => go('github')} />
+              <Row icon={<span class="set-mark"><Glyph d={ICON.plus} size={20} width={2} /></span>} name="More connections" sub="Visits, search, hosting and databases" onClick={() => go('connections')} />
+            </ul>
+          )}
+          <h2>You on other sites</h2>
+          <ul><Row name="Your usernames" sub="X, Instagram, LinkedIn, Reddit and more" onClick={() => go('usernames')} /></ul>
+        </>
+      )}
+      <h2>Account</h2>
+      {HOSTED ? <Account /> : <p class="note">This is Kauzl on your own computer, so there’s no account to sign out of.</p>}
+      <h2>Everything else</h2>
+      {/* target=_blank leaves the iPhone app for the browser, which has its own sign-in. */}
+      {HOSTED ? <><p class="note">BigQuery and alerts are set up on the web. You may need to sign in there once.</p><a class="wide" href="/#/account?tab=sites" target="_blank" rel="noopener">Open kauzl.com</a></>
+        : <p class="note">{canSet ? 'BigQuery and alerts are set up' : 'To add an app or connect Google, open Kauzl'} {canSet ? `in ${DESK} on your computer.` : 'on your computer.'}</p>}
+    </Page>
   );
 }
 

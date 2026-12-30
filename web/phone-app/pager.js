@@ -1,16 +1,17 @@
 // Swiping sideways between numbers. The page follows the finger from the first moment.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { EASE, still } from './motion.jsx';
-import { direction, landing } from './swipe.js';
+import { direction, EDGE, landing, speed } from './swipe.js';
 
 // `tabs` are ids in order, `on` the chosen one. Returns refs for the whole screen and the part that moves,
 // and `turn`, a new key for each page swiped in: it arrives as itself, not changing out of the last one.
-export function usePager({ tabs, on, pick }) {
+// `back`: a swipe from the left edge goes back instead (nav.jsx).
+export function usePager({ tabs, on, pick, back }) {
   const root = useRef(null);
   const page = useRef(null);
   const [turn, setTurn] = useState(0);
   const now = useRef(null);
-  now.current = { at: tabs.indexOf(on), tabs, pick };
+  now.current = { at: tabs.indexOf(on), tabs, pick, edge: back ? EDGE : 12 };
 
   useEffect(() => {
     const el = root.current;
@@ -24,9 +25,9 @@ export function usePager({ tabs, on, pick }) {
     const start = (e) => {
       if (leaving) return;
       const p = e.touches[0];
-      // Two fingers, the screen's very edge (Safari's back), rows that scroll sideways themselves and a graph in the feed
+      // Two fingers, the screen's very edge (Safari's back, and ours), rows that scroll sideways themselves and a graph in the feed
       // (sliding reads its days) are not ours, nor is anything that opened on top.
-      const ours = e.touches.length === 1 && p.clientX > 12 && p.clientX < innerWidth - 12 && !e.target.closest('.looks, .t-graph, .t-deep, .cover');
+      const ours = e.touches.length === 1 && p.clientX > now.current.edge && p.clientX < innerWidth - 12 && !e.target.closest('.looks, .t-graph, .cover');
       t = ours ? { x: p.clientX, y: p.clientY, dx: 0, axis: '', trail: [], target: e.target } : null;
     };
     const move = (e) => {
@@ -61,9 +62,7 @@ export function usePager({ tabs, on, pick }) {
       t = null;
       if (!s || s.axis !== 'x') return;
       const width = el.clientWidth;
-      const first = s.trail.find(([at]) => e.timeStamp - at < 100) || s.trail.at(-1);
-      const last = s.trail.at(-1);
-      const v = last[0] > first[0] ? (last[1] - first[1]) / (last[0] - first[0]) : 0;
+      const v = speed(s.trail, e.timeStamp);
       const way = e.type === 'touchcancel' ? 0 : landing({ dx: s.dx, v, width });
       const to = way && next(way);
       if (!to) return back(s.dx);
