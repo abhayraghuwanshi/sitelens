@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGitHubSync, openWritable, readable, saidText } from '../server/github-sync.mjs';
-import { githubIssues, githubLastWords, githubOverview, githubRepo, githubRepoSeries } from '../server/github.mjs';
+import { githubIssues, githubLastWords, githubOverview, githubRepo, githubRepoSeries, githubStarDays } from '../server/github.mjs';
 
 const today = new Date().toISOString().slice(0, 10);
 const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -309,4 +309,110 @@ test('a comment is kept as short plain words', () => {
   const long = saidText('word '.repeat(200));
   assert.ok(long.length <= 301 && long.endsWith('word…'));
   assert.equal(saidText(null), '');
+});
+
+// The fake GitHub with a list of people who starred me/app, oldest first: [login, days ago].
+function withStars(state) {
+  const base = fakeGitHub().fetchImpl;
+  const asked = [];
+  const fetchImpl = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname === '/user/repos') {
+      const [repo] = await (await base(url, init)).json();
+      return new Response(JSON.stringify([{ ...repo, stargazers_count: state.count ?? state.people.length }]), { status: 200 });
+    }
+    if (u.pathname !== '/repos/me/app/stargazers') return base(url, init);
+    assert.equal(init.headers.Accept, 'application/vnd.github.star+json');
+    const page = Number(u.searchParams.get('page'));
+    asked.push(page);
+    if (state.status) return new Response('{"message":"no"}', { status: state.status });
+    const rows = state.people.slice((page - 1) * 100, page * 100).map(([login, ago]) => ({ starred_at: `${daysAgo(ago)}T10:00:00Z`, user: { login } }));
+    return new Response(JSON.stringify(state.answer ?? rows), { status: 200 });
+  };
+  return { fetchImpl, asked };
+}
+const lastDays = (n) => Array.from({ length: n }, (_, i) => daysAgo(n - 1 - i));
+
+test('who starred a repo gives its stars on every day, and is read only when the number changes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghsync-'));
+  try {
+    const state = { people: [['ana', 4], ['bo', 2], ['cosi', 2]] };
+    const { fetchImpl, asked } = withStars(state);
+    const sync = createGitHubSync({ dbPath: join(dir, 'github.db'), getToken: async () => 'tok', fetchImpl, log: {} });
+    const stars = (names = null) => githubStarDays(sync.dbPath, names, lastDays(6));
+    await sync.sync();
+    assert.deepEqual(stars(), {
+      repos: [{ name: 'me/app', stars: 3, days: [0, 1, 1, 3, 3, 3] }],
+      people: [{ repo: 'me/app', login: 'bo', at: daysAgo(2) }, { repo: 'me/app', login: 'cosi', at: daysAgo(2) }, { repo: 'me/app', login: 'ana', at: daysAgo(4) }],
+    });
+    assert.deepEqual(stars(['me/other']), { repos: [], people: [] });
+    await sync.sync();
+    assert.deepEqual(asked, [1], 'nothing changed, so nothing is asked');
+
+    state.people = [['ana', 4], ['cosi', 2]];
+    await sync.sync();
+    assert.deepEqual([stars().repos[0].days, stars().people.map((p) => p.login)], [[0, 1, 1, 2, 2, 2], ['cosi', 'ana']], 'bo took the star back');
+
+    // Refused or broken: the new count is only today's, and it's asked again next time.
+    state.people = [...state.people, ['dee', 1]];
+    for (const broken of [{ status: 403 }, { status: 500 }, { answer: { message: 'odd' } }, { answer: [{ login: 'dee' }] }]) {
+      Object.assign(state, { status: 0, answer: undefined }, broken);
+      await sync.sync();
+      assert.equal(sync.status().lastError, '');
+      assert.deepEqual([stars().repos[0].days, stars().people.length], [[0, 1, 1, 2, 2, 3], 2]);
+    }
+    Object.assign(state, { status: 0, answer: undefined });
+    await sync.sync();
+    assert.equal(asked.length, 7);
+    assert.deepEqual([stars().repos[0].days, stars().people[0].login], [[0, 1, 1, 2, 3, 3], 'dee']);
+
+    state.people = [];
+    await sync.sync();
+    assert.deepEqual([asked.length, stars()], [7, { repos: [{ name: 'me/app', stars: 0, days: [0, 0, 0, 0, 0, 0] }], people: [] }], 'no stars: nobody to ask about');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('a repo with many stars has its newest ones read, and says nothing about the days before', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghsync-'));
+  try {
+    const some = (prefix, n, ago) => Array.from({ length: n }, (_, i) => [`${prefix}${i}`, ago]);
+    // Pages 3 to 5 begin among the ones from 9 days ago.
+    const state = { people: [...some('old', 150, 30), ...some('mid', 200, 9), ...some('new', 100, 3)] };
+    const { fetchImpl, asked } = withStars(state);
+    const sync = createGitHubSync({ dbPath: join(dir, 'github.db'), getToken: async () => 'tok', fetchImpl, log: {} });
+    const days = () => githubStarDays(sync.dbPath, null, [daysAgo(31), daysAgo(10), daysAgo(9), daysAgo(4), daysAgo(3), today]).repos[0].days;
+    await sync.sync();
+    assert.deepEqual([asked.splice(0).sort(), days()], [[3, 4, 5], [null, null, 350, 350, 450, 450]]);
+    const { people } = githubStarDays(sync.dbPath, null, [today]);
+    assert.deepEqual([people.length, people[0].at], [60, daysAgo(3)]);
+
+    // Pages 4 to 6 meet what was read before, so it still goes back as far; one of the new ones left.
+    state.people = [...state.people.filter(([login]) => login !== 'new7'), ...some('late', 60, 1)];
+    await sync.sync();
+    assert.deepEqual([asked.splice(0).sort(), days()], [[4, 5, 6], [null, null, 350, 350, 449, 509]]);
+
+    // Too many at once to meet it: complete only from the oldest one read.
+    state.people = [...state.people, ...some('rush', 400, 0)];
+    await sync.sync();
+    assert.deepEqual([asked.splice(0).sort((a, b) => a - b), days()], [[8, 9, 10], [null, null, null, null, null, 909]]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('stars come from the counts kept at each sync where nobody was read, also in an older database', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ghsync-'));
+  try {
+    const path = join(dir, 'github.db');
+    const db = openWritable(path);
+    db.exec("DROP TABLE stargazers; INSERT INTO repos (id, name, hidden) VALUES (1, 'me/app', 0), (2, 'me/gone', 1)");
+    // The first day is known only from GitHub's traffic history: its 0 isn't a count.
+    for (const [ago, stars] of [[5, 0], [3, 7], [1, 9]]) db.prepare('INSERT INTO repo_stats (repo_id, date, stars) VALUES (1, ?, ?)').run(`${daysAgo(ago)}T00:00:00Z`, stars);
+    db.close();
+    assert.deepEqual(githubStarDays(path, null, lastDays(6)), { repos: [{ name: 'me/app', stars: 9, days: [null, null, 7, 7, 9, 9] }], people: [] });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

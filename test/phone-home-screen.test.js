@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutDay, askAbout, goes, homePath, keepLater, lineOf, readLater, readLine, sortCards, tidy } from '../web/phone-app/home.js';
+import { aboutDay, askAbout, goes, handleOf, homePath, keepLater, leaveFor, lineOf, plainWords, readLater, readLine, sortCards, tidy, wordsOf } from '../web/phone-app/home.js';
 
 test('Home asks for everything, a site by its id, or a product or repo by its key', () => {
   assert.equal(homePath(), '/phone/home');
@@ -13,12 +13,32 @@ test('a tap goes somewhere real, or it isn’t one', () => {
   assert.deepEqual(goes({ number: { site: 'a', metric: 'visits' } }), { number: { site: 'a', metric: 'visits' } });
   assert.deepEqual(goes({ link: { name: 'dock' } }), { link: { name: 'dock' } });
   assert.deepEqual(goes({ limit: { app: 'Vercel' } }), { limit: { app: 'Vercel' } });
+  // What can be read here is read here, though it has an address too.
+  assert.deepEqual(goes({ post: 'manual:a', url: 'https://x.com/me/status/1' }), { post: 'manual:a' });
+  assert.deepEqual(goes({ item: { repo: 'me/app', number: 12 }, url: 'https://github.com/me/app/pull/12' }), { item: { repo: 'me/app', number: 12 } });
+  assert.deepEqual(goes({ thing: { title: 'Version 2' } }), { thing: { title: 'Version 2' } });
   assert.deepEqual(goes({ url: 'https://github.com/me' }), { url: 'https://github.com/me' });
   assert.equal(goes({ url: 'javascript:alert(1)' }), null);
   assert.deepEqual(goes({ of: 'site:a' }), { of: 'site:a' });
   assert.equal(goes({ of: 'site:a' }, 'site:a'), null); // already there
   assert.equal(goes(null), null);
   assert.equal(goes({}), null);
+});
+
+test('a post is its words, and the button says where it goes', () => {
+  assert.deepEqual(wordsOf({ title: 'Shop is out', text: 'Shop is out\n\nTry it' }), { big: 'Shop is out\n\nTry it', rest: '' });
+  assert.deepEqual(wordsOf({ title: 'Shop is out and…', text: 'Shop is out and about, everyone' }), { big: 'Shop is out and about, everyone', rest: '' });
+  assert.deepEqual(wordsOf({ title: 'I built Shop', text: 'It sells socks.' }), { big: 'I built Shop', rest: 'It sells socks.' });
+  assert.deepEqual(wordsOf({ title: 'x.com/me/status/1', text: '' }), { big: 'x.com/me/status/1', rest: '' });
+  assert.deepEqual(['X', 'App Store', 'Chrome Web Store', 'example.com', ''].map(leaveFor), ['Open on X', 'Open the App Store', 'Open the Chrome Web Store', 'Open on example.com', 'Open it']);
+  assert.deepEqual([['x', 'me'], ['reddit', 'me'], ['hn', 'me'], ['x', '']].map(([platform, handle]) => handleOf({ platform, handle })), ['@me', 'u/me', 'me', '']);
+});
+
+test('GitHub text is read as plain words', () => {
+  assert.equal(plainWords('<!-- template -->\r\n## Why\n\nThe **cart** _forgets_ `my_long_name` and [this page](https://a.b).\n\n\n\n- [x] one\n* two\n> said\n\n---\n![shot](https://a.b/c.png)\n```js\nconst a = 2 * 3 * 4;\n```\n<details><summary>More</summary>a < b</details>'),
+    'Why\n\nThe cart forgets my_long_name and this page.\n\n• one\n• two\nsaid\n\nconst a = 2 * 3 * 4;\n\nMore\na < b');
+  assert.equal(plainWords('snake_case_name and 2*3*4 stay'), 'snake_case_name and 2*3*4 stay');
+  assert.equal(plainWords(undefined), '');
 });
 
 test('Later hides a card until the next day, and yesterday’s are forgotten', () => {

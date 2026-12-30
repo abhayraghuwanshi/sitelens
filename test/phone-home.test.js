@@ -218,7 +218,7 @@ test('a shown repo has a Home of its own', async () => {
   const kit = { key: 'repo:me/kit', label: 'kit', site: '' };
   const { home } = make({ items: [item('pull', kit, Y, pull), result(desk, Y, 'Sign-ups', 1)], issues: [{ number: 1, repo: 3, created: Y }, { number: 2, created: Y }], store: { sites: async () => SITES, get: async () => ({ homeRepos: { 'me/kit': true } }) } });
   const got = await home({ of: 'repo:me/kit' });
-  assert.deepEqual([titles(got), rows(got, 'needs')], [['ana has waited 1 day'], []]);
+  assert.deepEqual([titles(got), rows(got, 'needs')], [['ana has waited 1 day', '5 people gave kit a star'], []]);
   assert.deepEqual(rows(got, 'minute').map((r) => r.title), ['ana suggested a change on GitHub']);
 });
 

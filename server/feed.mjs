@@ -92,7 +92,7 @@ export function buildFeed({ events = [], alerts = [], pulls = [], issues = [], r
   for (const { date, product, ...link } of [...links].sort((a, b) => b.value - a.value)) put(date, 'link', product, { ...link, source: 'web', ...(linkHandles(link.from).some(isSocial) ? { also: 'social' } : {}), via: linkHandles(link.from) });
   for (const e of events) {
     const [type, ...rest] = String(e.scope || '').split(':');
-    put(e.date, EVENT_KIND[e.kind] || 'note', ownerOf({ type, id: rest.join(':') }), { type: e.kind, text: e.label, ...(e.at ? { at: e.at } : {}), url: e.url || '', source: EVENT_SOURCE[e.kind] || '', via: eventHandles(e) });
+    put(e.date, EVENT_KIND[e.kind] || 'note', ownerOf({ type, id: rest.join(':') }), { type: e.kind, text: e.label, ...(e.at ? { at: e.at } : {}), ...(e.kind === 'post' || e.kind === 'extension' ? { event: e.id } : {}), ...(e.first ? { first: true } : {}), ...(e.version ? { version: e.version, notes: e.notes || '' } : {}), ...(e.place ? { place: e.place } : {}), url: e.url || '', source: EVENT_SOURCE[e.kind] || '', via: eventHandles(e) });
   }
   for (const p of pulls) put(p.date, 'pull', ownerOf({ type: 'repo', id: p.repo }), { text: p.title, repo: p.repo, number: p.number, by: p.author, state: p.state, source: 'github', via: ['github'] });
   for (const x of issues) put(x.date, 'issue', ownerOf({ type: 'repo', id: x.repo }), { text: x.title, repo: x.repo, number: x.number, by: x.author, state: x.state, comments: x.comments ?? null, source: 'github', via: ['github'] });

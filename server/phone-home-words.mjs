@@ -72,4 +72,11 @@ export const sentences = (...parts) => parts.filter(Boolean).join(' ');
 const HOME = /^(site|product|repo):/;
 export const openHome = (key, own) => (!own && HOME.test(key || '') ? { of: key } : null);
 export const openUrl = (url) => (/^https?:\/\//i.test(url || '') ? { url } : null);
+// What stays inside the app: a post you made, an issue or pull request with its comments, and
+// anything else with what is known about it (`url` is its one way out).
+export const openPost = (id) => (id ? { post: id } : null);
+export const openItem = ({ repo, number, text = '', title = text, by = '' }) => (repo && number ? { item: { repo, number, title, by } } : null);
+export const openThing = (thing) => ({ thing: { sub: '', text: '', rows: [], url: '', place: '', ...thing } });
+// A repo without a product is part of everybody's.
+export const openStars = ({ site, key = '' }) => openNumber(site || (key.startsWith('product:') ? key : 'all'), 'stars');
 export const openNumber = (site, metric) => (site && metric ? { number: { site, metric } } : null);

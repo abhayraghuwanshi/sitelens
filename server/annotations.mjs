@@ -11,7 +11,7 @@
 //   kind: 'release' | 'extension' | 'deploy' | 'note' | 'claude' | 'alert'
 //   scope: 'site:<id>' | 'repo:<owner/name>' | 'ext:<id>'; no scope = global.
 
-import { STORES } from './cws.mjs';
+import { firstVersion, isoDay, STORES } from './cws.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -148,29 +148,28 @@ export function githubReleases(path, { from = '', to = '' } = {}) {
   }
 }
 
-// A version change is the first snapshot day showing a new version; the first
-// snapshot is a baseline, not a release.
+// The versions of each listing, on the day each came out where the store says it, else on the first
+// day it was seen. The first one seen is a baseline: it's here only when its own day is known.
 export function extensionVersions(list) {
-  const out = [];
-  for (const ext of list) {
+  return list.flatMap((ext) => {
+    const name = ext.label || ext.title || 'Extension';
+    const seen = new Map();
+    for (const { version, date, notes } of [...(ext.versions || [])].reverse()) if (version && !seen.has(version)) seen.set(version, { date, notes });
     let prev = null;
-    for (const point of ext.history || []) {
-      if (!point.version) continue;
-      if (prev && point.version !== prev) {
-        out.push({
-          id: `cws-${ext.id}-${point.version}`,
-          date: point.date,
-          label: `${ext.label || ext.title || 'Extension'} v${point.version}`,
-          kind: 'extension',
-          source: 'cws',
-          url: (STORES[ext.store] || STORES.chrome).url(ext.id, ext.country),
-          scope: `ext:${ext.id}`,
-        });
-      }
-      prev = point.version;
+    for (const p of ext.history || []) {
+      if (!p.version) continue;
+      // A store says the day it was updated, and a listing edited later isn't a new version.
+      const date = prev === null ? p.out || (p.version === ext.version && isoDay(ext.updated)) : p.version !== prev ? p.date : '';
+      if (date && !seen.has(p.version)) seen.set(p.version, { date });
+      prev = p.version;
     }
-  }
-  return out;
+    const event = (id, date, label, more) => ({ id: `cws-${ext.id}-${id}`, date, label, kind: 'extension', source: 'cws', place: (STORES[ext.store] || STORES.chrome).label, url: (STORES[ext.store] || STORES.chrome).url(ext.id, ext.country), scope: `ext:${ext.id}`, ...more });
+    const first = firstVersion(ext)?.version;
+    return [
+      ...(ext.released ? [event('first', ext.released, `${name} first came out`, { first: true })] : []),
+      ...[...seen].filter(([version]) => version !== first).map(([version, v]) => event(version, v.date, `${name} v${version}`, { version, ...(v.notes ? { notes: v.notes } : {}) })),
+    ];
+  });
 }
 
 export function annotationRoutes({ annotations }) {

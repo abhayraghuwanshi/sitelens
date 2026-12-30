@@ -6,7 +6,7 @@ import { tidyDeploy } from '../shared/sitelens/deploy.js';
 import { addDays } from './calendar.mjs';
 import { newsRow } from './phone-news.mjs';
 import { resultWords } from './phone-home-results.mjs';
-import { big, crowd, dayName, eachText, firstWords, fullDay, inWords, lasting, line, listed, num, openHome, openNumber, openUrl, plainTie, post, sentences, some, times, usually } from './phone-home-words.mjs';
+import { big, crowd, dayName, eachText, firstWords, fullDay, inWords, lasting, line, listed, num, openHome, openItem, openNumber, openPost, openStars, openThing, openUrl, plainTie, post, sentences, some, times, usually } from './phone-home-words.mjs';
 
 const CARDS = 4;
 const PER_PRODUCT = 2;
@@ -26,6 +26,8 @@ export const bitsOf = (items) => items.flatMap((x) => (['result', 'link', 'issue
 
 const where = (e) => BRAND_NAMES[brandOf([e])] || '';
 const cleanTalk = (b) => newsRow(b).title;
+const onWeb = (url) => openUrl(url)?.url || '';
+const postOf = (e) => (/^post:/.test(e.event || '') ? e.event.slice(5) : '');
 
 /* --- one row, the same words wherever it stands --- */
 
@@ -34,7 +36,7 @@ function told(b, { own, login = '' }) {
   const n = b.entries.length;
   const { label } = b.product;
   const base = newsRow(b);
-  if (b.kind === 'result') return { title: isStar(b) ? some(e.value, 'new star') : resultWords(e, { name: label, own }).title, open: openNumber(base.site, e.metric || base.metric) };
+  if (b.kind === 'result') return { title: isStar(b) ? some(e.value, 'new star') : resultWords(e, { name: label, own }).title, open: isStar(b) ? openStars(b.product) : openNumber(base.site, e.metric || base.metric) };
   if (b.kind === 'link') return { title: `${some(e.value, 'visit')} from your link ${e.name}`, open: base.site ? { link: { name: e.name, site: base.site, product: label } } : null };
   if (b.kind === 'change') return { title: changeTitle(b, own), more: `${e.up ? 'More' : 'Fewer'} than usual`, open: openNumber(base.site, base.metric) };
   if (b.kind === 'ship') {
@@ -42,16 +44,20 @@ function told(b, { own, login = '' }) {
     const out = went.filter((x) => x.type !== 'deploy').length;
     if (!went.length) return { title: own ? 'An update didn’t go live' : `An update to ${label} didn’t go live`, open: openUrl(base.url) };
     const more = went.length === 1 ? firstWords(tidyDeploy(went[0].text).text) : '';
-    if (out) return { title: own ? 'A new version came out' : `A new version of ${label} came out`, more, open: openUrl(went.find((x) => x.type !== 'deploy').url) };
+    if (out) {
+      const it = went.find((x) => x.type !== 'deploy');
+      const title = it.first ? `${own ? 'It' : label} first came out` : own ? 'A new version came out' : `A new version of ${label} came out`;
+      return { title, more: it.first ? '' : more, open: openThing({ title: tidyDeploy(it.text).text || it.text, sub: big(fullDay(b.date)), text: it.notes || '', url: onWeb(it.url), place: it.place || where(it) }) };
+    }
     return { title: `${own ? 'Updated' : `${label} was updated`}${went.length > 1 ? ` ${times(went.length)}` : ''}`, more };
   }
   const you = Boolean(login) && e.by?.toLowerCase() === login.toLowerCase();
-  if (b.kind === 'issue') return { title: `${you ? 'You' : e.by || 'Somebody'} wrote on GitHub`, more: e.text && `“${firstWords(e.text)}”`, open: openUrl(base.url) };
-  if (b.kind === 'pull') return { title: n > 1 ? `${num(n)} changes were suggested on GitHub` : `${you ? 'You' : e.by || 'Somebody'} suggested a change on GitHub`, more: n > 1 ? '' : e.text && `“${firstWords(e.text)}”`, open: openUrl(base.url) };
+  if (b.kind === 'issue') return { title: `${you ? 'You' : e.by || 'Somebody'} wrote on GitHub`, more: e.text && `“${firstWords(e.text)}”`, open: openItem(e) };
+  if (b.kind === 'pull') return { title: n > 1 ? `${num(n)} changes were suggested on GitHub` : `${you ? 'You' : e.by || 'Somebody'} suggested a change on GitHub`, more: n > 1 ? '' : e.text && `“${firstWords(e.text)}”`, open: n > 1 ? openThing({ title: `${num(n)} changes were suggested`, sub: `${b.entries[0].repo}, ${fullDay(b.date)}`, rows: b.entries.map((x) => ({ title: x.text || `Number ${x.number}`, sub: x.by || '' })), url: onWeb(base.url), place: 'GitHub' }) : openItem(e) };
   if (b.kind === 'talk') {
     const place = where(e);
     const mine = e.type === 'post';
-    return { title: `${mine ? 'You posted' : 'Somebody mentioned you'}${place ? ` on ${place}` : ''}${n > 1 ? `, and ${inWords(n - 1)} more` : ''}`, more: `“${firstWords(cleanTalk(b))}”`, open: openUrl(base.url) };
+    return { title: `${mine ? 'You posted' : 'Somebody mentioned you'}${place ? ` on ${place}` : ''}${n > 1 ? `, and ${inWords(n - 1)} more` : ''}`, more: `“${firstWords(cleanTalk(b))}”`, open: (mine && openPost(postOf(e))) || openThing({ title: firstWords(cleanTalk(b), 160), sub: [place, fullDay(b.date)].filter(Boolean).join(', '), url: onWeb(base.url), place }) };
   }
   return { title: base.title, more: base.more, open: openUrl(e.url) };
 }
@@ -94,6 +100,13 @@ function mentionCard(b, ctx) {
   return { rank: 3, card: post({ id: b.id, product: b.product, logo: brandOf(said.entries), when: dayName(b.date, ctx.today), title, quote: firstWords(cleanTalk(said)), art: said.entries.length === 1 ? crowd(1) : null, open }) };
 }
 
+// Your own post, in its own words, the day it's added and the two after.
+function postCard(b, ctx) {
+  const { title, open } = told(b, ctx);
+  return { rank: 3, card: post({ id: b.id, product: b.product, logo: brandOf(b.entries), when: dayName(b.date, ctx.today), title, quote: firstWords(cleanTalk(b), 160), open }) };
+}
+const talkCard = (b, ctx) => (b.entries.some((e) => e.type === 'mention') ? mentionCard : postCard)(b, ctx);
+
 function changeCard(b, ctx) {
   const [e] = b.entries;
   const { title, open } = told(b, ctx);
@@ -101,7 +114,8 @@ function changeCard(b, ctx) {
 }
 
 // stars: [{ repo, name, n }] over the last 7 days. Stars on two repos may be one person, so then they're only stars.
-export function starsCard(stars, { own }) {
+// `site`: whose stars they are, for the graph they open.
+export function starsCard(stars, { own, site = 'all' }) {
   const got = stars.filter((s) => s.n > 0).sort((a, b) => b.n - a.n);
   if (!got.length) return null;
   const n = got.reduce((a, s) => a + s.n, 0);
@@ -110,7 +124,7 @@ export function starsCard(stars, { own }) {
   const each = one ? eachText(art) : art.each > 1 ? `Each figure stands for about ${num(art.each)} stars.` : '';
   return post({
     id: 'stars', name: 'GitHub', logo: 'github', when: 'last 7 days', title: one ? `${n === 1 ? 'Somebody' : `${num(n)} people`} gave you a star` : `You got ${num(n)} new stars`,
-    text: sentences(own ? 'On GitHub.' : `On GitHub, for ${listed([...new Set(got.map((s) => s.name))])}.`, each), art, open: { url: `https://github.com/${got[0].repo}/stargazers` },
+    text: sentences(own ? 'On GitHub.' : `On GitHub, for ${listed([...new Set(got.map((s) => s.name))])}.`, each), art, open: openNumber(site, 'stars'),
   });
 }
 
@@ -121,7 +135,7 @@ export function backCards(sites, uptime, { own }) {
   });
 }
 
-const MAKE = { result: resultCard, link: linkCard, change: changeCard, talk: mentionCard };
+const MAKE = { result: resultCard, link: linkCard, change: changeCard, talk: talkCard };
 
 // → { cards, used, goals (whose day is on a card) }: at most 4, and at most 2 about one product unless this is that product's Home.
 // `day`: the last whole day that was counted, which results are told from.
@@ -137,7 +151,7 @@ export function happened({ bits, day, stars = [], back = [], ctx }) {
   // A result far from its usual is told once, as the result.
   const same = (b) => results.filter((r) => r.date === b.date && r.product.key === b.product.key && r.entries[0].label === b.entries[0].what);
   const twice = new Set(bits.filter((b) => b.kind === 'change' && same(b).length).map((b) => b.id));
-  const others = bits.filter((b) => ['link', 'change', 'talk'].includes(b.kind) && !twice.has(b.id) && b.date >= addDays(today, -RECENT) && (b.kind !== 'talk' || b.entries.some((e) => e.type === 'mention')));
+  const others = bits.filter((b) => ['link', 'change', 'talk'].includes(b.kind) && !twice.has(b.id) && b.date >= addDays(today, -RECENT) && (b.kind !== 'talk' || b.entries.some((e) => e.type === 'mention' || e.type === 'post')));
   const found = [
     ...[...results, ...others].map((b) => ({ ...MAKE[b.kind](b, ctx), date: b.date, key: b.product.key, n: b.entries[0].value || 0, used: [b.id] })),
     ...(starred ? [{ rank: 2, date: today, key: '', used: starBits.map((b) => b.id), card: starred }] : []), ...back,

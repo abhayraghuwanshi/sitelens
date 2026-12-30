@@ -16,7 +16,7 @@ export function Home({ of, sites, look, open, show, ask, fresh, add }) {
   // One product's day never stands under another one's name.
   const data = got.of === homePath(of) ? got.data : null;
   const name = of && (got.data?.products.find((p) => p.key === of)?.name || sites.find((s) => `site:${s.id}` === of)?.name || of.split(/[:/]/).at(-1));
-  const go = (to) => (to.number ? open(to.number) : to.of ? look(to.of) : show(to.limit ? to : to.link));
+  const go = (to) => (to.number ? open(to.number) : to.of ? look(to.of) : show(to.link || to));
   const date = data?.date || dayName(iso(new Date()));
   return (
     <main class="home h-home">

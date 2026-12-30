@@ -360,3 +360,40 @@ export function githubLastWords(path) {
     })),
   }));
 }
+
+// Stars on each of `dates`, and who gave the latest: { repos: [{ name, stars, days }], people: [{ repo, login, at }] }.
+// A day is today's stars minus the people who starred after it; null when that isn't known. Where GitHub
+// hasn't said who starred a repo, the days come from the count kept at each sync. `names` null: every repo.
+export function githubStarDays(path, names, dates) {
+  return withDb(path, (db) => {
+    const wanted = names && new Set(names);
+    const repos = db.prepare('SELECT id, name FROM repos WHERE hidden = 0 ORDER BY name').all().filter((r) => !wanted || wanted.has(r.name));
+    const read = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'stargazers'").get());
+    const starred = read ? db.prepare('SELECT login, at FROM stargazers WHERE repo_id = ? ORDER BY at DESC, login') : null;
+    const counts = db.prepare('SELECT date, stars FROM repo_stats WHERE repo_id = ? ORDER BY date');
+    const meta = readMeta(db);
+    const people = [];
+    const out = repos.map((r) => {
+      const snapshots = counts.all(r.id);
+      const stars = snapshots.at(-1)?.stars || 0;
+      const who = starred ? starred.all(r.id) : [];
+      people.push(...who.map((p) => ({ repo: r.name, login: p.login, at: p.at })));
+      const readAt = meta[`stars:${r.id}`];
+      if (who.length || readAt === '0') {
+        // The people were read at `total` stars; a newer count whose people couldn't be read is only today's.
+        const total = Number(readAt ?? stars);
+        const latest = day(snapshots.at(-1)?.date || '');
+        const from = day(meta[`starsfrom:${r.id}`] || '');
+        return { name: r.name, stars, days: dates.map((d) => {
+          if (d < from) return null;
+          return latest && d >= latest ? stars : Math.max(0, total - who.filter((p) => day(p.at) > d).length);
+        }) };
+      }
+      // Days known only from GitHub's traffic history have 0 here, which isn't a count.
+      const known = snapshots.filter((s) => s.stars > 0);
+      return { name: r.name, stars, days: dates.map((d) => known.findLast((s) => day(s.date) <= d)?.stars ?? null) };
+    });
+    people.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    return { repos: out, people: people.slice(0, 60).map((p) => ({ ...p, at: day(p.at) })) };
+  });
+}

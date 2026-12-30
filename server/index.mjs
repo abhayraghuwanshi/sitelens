@@ -73,6 +73,7 @@ import { createPhoneLens } from './phone-lens.mjs';
 import { createVisits } from './visits.mjs';
 import { createPhoneTrend, phoneTrendRoutes } from './phone-trend.mjs';
 import { createPhoneNews, phoneNewsRoutes } from './phone-news.mjs';
+import { createPhonePublic } from './phone-public.mjs';
 import { createPhoneHome, phoneHomeRoutes } from './phone-home.mjs';
 import { createUptime } from './phone-home-uptime.mjs';
 import { createPhoneConnect, phoneConnectRoutes } from './phone-connect.mjs';
@@ -254,7 +255,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const supabase = createSupabase({ store, metrics: customMetrics, connect, env, fetchImpl });
   const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
-  const phone = createPhone({ calendar, history, engines, store, customMetrics });
+  const phone = createPhone({ calendar, history, engines, store, customMetrics, open: createPhonePublic({ store, calendar, githubDbPath: () => (github.hasDb() ? github.dbPath : null) }) });
   const trends = createPhoneTrend({ phone, calendar });
   const links = createLinks({ store, auth, cache: createCache({ db: cacheDb, name: 'links', staleFor: cacheDb ? STALE_FOR : 0 }) });
   // Host → when its newest deploy of the last two days went live.
@@ -270,7 +271,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   }
   const feed = createFeed({ pictures: vitals.pictures, warnings: () => alerts.warnings(), links, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
-  const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), registeredOn: journey.registeredOn, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneSetup = createPhoneSetup({
     store, auth, products, extensions, cache: sourceCache, find: createStoreSearch({ cache: sourceCache, fetchImpl }),
     saved: (id) => engines.clearSite(id),
@@ -575,8 +576,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       const scope = await siteRepoScope(site);
       return { ...githubOverview(githubDb(), range, new Set(scope.repos)), scope };
     }],
-    // One issue or pull request with its text and comments: ?repo=me/app&number=12
-    ['GET', /^\/api\/github\/item$/, async ({ query }) => {
+    // One issue or pull request with its text and comments: ?repo=me/app&number=12. The phone asks for the same.
+    ['GET', /^\/api\/(github|phone)\/item$/, async ({ query }) => {
       const repo = query.get('repo') || '';
       const number = Number(query.get('number'));
       if (!Number.isInteger(number) || number < 1 || !githubOverview(githubDb(), '7d').repos.some((r) => r.name === repo)) throw new ValidationError('That isn’t an issue or pull request in your synced repos.');

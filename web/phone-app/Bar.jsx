@@ -6,7 +6,7 @@ import { homePath } from './home.js';
 import { Glyph, ICON, Owl } from './looks.jsx';
 import { Slide, still } from './motion.jsx';
 import { choose, useSkin } from './skin.js';
-import { iconOf, RANGES, tabName } from './trends.js';
+import { iconOf, RANGES, tabNames } from './trends.js';
 
 export function Bar({ tab, go, numbers, metric, pick, name, panel, toggle }) {
   const trends = tab === 'timeline' && numbers.length > 0;
@@ -28,6 +28,7 @@ export function Bar({ tab, go, numbers, metric, pick, name, panel, toggle }) {
 function Numbers({ numbers, metric, pick }) {
   const row = useRef(null);
   const seen = useRef(false);
+  const names = tabNames(numbers);
   useLayoutEffect(() => {
     const b = row.current.querySelector('[aria-pressed=true]');
     if (b) row.current.scrollTo({ left: b.offsetLeft - (row.current.clientWidth - b.offsetWidth) / 2, behavior: seen.current && !still() ? 'smooth' : 'auto' });
@@ -36,7 +37,7 @@ function Numbers({ numbers, metric, pick }) {
   return (
     <div class="t-nums" ref={row} role="group" aria-label="Numbers">
       <Slide on={`${metric}${numbers.length}`} />
-      {numbers.map((n) => <button type="button" key={n.id} aria-pressed={n.id === metric} aria-label={n.name} onClick={() => pick(n.id)}><Glyph d={iconOf(n)} size={24} width={1.7} /><span>{tabName(n.name)}</span></button>)}
+      {numbers.map((n) => <button type="button" key={n.id} aria-pressed={n.id === metric} aria-label={n.name} onClick={() => pick(n.id)}><Glyph d={iconOf(n)} size={24} width={1.7} /><span>{names[n.id]}</span></button>)}
     </div>
   );
 }

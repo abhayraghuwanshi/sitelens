@@ -15,9 +15,48 @@ export function goes(open, here = '') {
   if (open.number) return { number: { site: open.number.site, metric: open.number.metric } };
   if (open.link) return { link: open.link };
   if (open.limit) return { limit: open.limit };
+  if (open.post) return { post: open.post };
+  if (open.item) return { item: open.item };
+  if (open.thing) return { thing: open.thing };
   if (open.url) return /^https?:\/\//i.test(open.url) ? { url: open.url } : null;
   return open.of && open.of !== here ? { of: open.of } : null;
 }
+
+/* --- One thing, read in its sheet --- */
+
+// The one button that leaves the app says where it goes.
+export const leaveFor = (place) => (!place ? 'Open it' : /\bstore$|add-ons$/i.test(place) ? `Open the ${place}` : `Open on ${place}`);
+
+// Who wrote it, the way that place writes names.
+export const handleOf = ({ platform, handle }) => (!handle ? '' : platform === 'reddit' ? `u/${handle}` : ['x', 'bluesky', 'mastodon', 'medium', 'instagram', 'tiktok'].includes(platform) ? `@${handle}` : handle);
+
+// A post is its words. One with a title of its own has it on top; one whose title is only its first line hasn't.
+export function wordsOf({ title, text }) {
+  const flat = (s) => (s || '').replace(/\s+/g, ' ').trim();
+  if (!flat(text)) return { big: title, rest: '' };
+  return flat(text).startsWith(flat(title).replace(/…$/, '')) ? { big: text, rest: '' } : { big: title, rest: text };
+}
+
+// What GitHub text says, without the marks that shape it.
+const TAGS = /<\/?(a|b|br|blockquote|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|picture|pre|source|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul|video)\b[^>]*>/gi;
+export const plainWords = (md) => String(md || '').replace(/\r\n?/g, '\n')
+  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/^[ \t]*(```|~~~).*$/gm, '')
+  .replace(/<br\s*\/?>|<\/(li|p|summary)>/gi, '\n')
+  .replace(TAGS, '')
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  .replace(/^ {0,3}([-*_])( *\1){2,} *$/gm, '')
+  .replace(/^ {0,3}#{1,6} +/gm, '')
+  .replace(/^ {0,3}(> ?)+/gm, '')
+  .replace(/^(\s*)[-*+] +(\[[ x]\] +)?/gim, '$1• ')
+  .replace(/(\*\*|__)(?=\S)(.+?)\1/g, '$2')
+  .replace(/(^|[^\w*])[*_](?=\S)([^*_\n]+?)[*_](?![\w*])/gm, '$1$2')
+  .replace(/~~(.+?)~~/g, '$1')
+  .replace(/`([^`\n]+)`/g, '$1')
+  .replace(/[ \t]+$/gm, '')
+  .replace(/\n{3,}/g, '\n\n')
+  .trim();
 
 /* --- Later: gone from Home until tomorrow, on this phone only --- */
 

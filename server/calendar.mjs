@@ -300,14 +300,16 @@ export function createCalendar({ store, history, annotations, extensions = null,
       const real = all.filter((s) => !s.demo);
       return { key: 'all', sites: real.length ? real : all.filter((s) => s.demo), repos: null, extIds: null, scopes: null };
     }
+    // A product without a website is a place of its own: its apps and repos, and no visits.
+    const alone = /^product:/.test(siteParam);
     const site = all.find((s) => s.id === siteParam);
-    if (!site) throw new ValidationError('Unknown site.');
-    const products = ((await store.get()).products || []).filter((p) => p.siteId === site.id);
+    const products = ((await store.get()).products || []).filter((p) => (alone ? `product:${p.id}` === siteParam : p.siteId === site?.id));
+    if (alone ? !products.length : !site) throw new ValidationError('Unknown site.');
     const repos = [...new Set(products.flatMap((p) => p.repos || []))];
     const extIds = [...new Set(products.flatMap((p) => p.extensionIds || []))];
     return {
-      key: site.id, sites: [site], repos, extIds,
-      scopes: [`site:${site.id}`, ...repos.map((r) => `repo:${r}`), ...extIds.map((e) => `ext:${e}`)],
+      key: siteParam, sites: site ? [site] : [], repos, extIds,
+      scopes: [...(site ? [`site:${site.id}`] : []), ...repos.map((r) => `repo:${r}`), ...extIds.map((e) => `ext:${e}`)],
     };
   }
 
@@ -855,13 +857,13 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const [events, alerts, customTypes] = await Promise.all([eventsFor(sc, r.from, r.to), alertsFor(sc, r.from, r.to), annotations.customTypes?.(sc.scopes) || []]);
     return {
       from: r.from, to: r.to, site: sc.key,
-      events: events.map(({ id, date, at, label, kind, source, url, scope: sc2, page, author, body, eventType, value }) => ({ id, date, label, kind, source, url, scope: sc2, ...(kind === 'deploy' && at ? { at } : {}), ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, 400) : undefined } : {}) })),
+      events: events.map(({ id, date, at, label, kind, source, url, scope: sc2, page, author, body, eventType, value, first, version, notes, place }) => ({ id, date, label, kind, source, url, scope: sc2, ...(place ? { place } : {}), ...(first ? { first } : {}), ...(version ? { version } : {}), ...(notes ? { notes } : {}), ...(kind === 'deploy' && at ? { at } : {}), ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, 400) : undefined } : {}) })),
       customTypes,
       alerts: alerts.map((a) => ({ ...timelineAlert(a), date: a.day, key: a.key, subject: a.subject, siteId: a.siteId || '', read: Boolean(a.read) })),
     };
   }
 
-  return { month, day, metrics, breakdown: rangeBreakdown, events: rangeEvents, counts };
+  return { scope, month, day, metrics, breakdown: rangeBreakdown, events: rangeEvents, counts };
 }
 
 export function calendarRoutes({ calendar, history }) {

@@ -70,7 +70,7 @@ test('an app is tracked in the country of its link, then and on every later chec
   const dir = await mkdtemp(join(tmpdir(), 'studio-appstore-'));
   const urls = [];
   let results = [{ trackName: 'Desk', version: '1.0', userRatingCount: 0 }];
-  const tracker = createExtensionTracker({ store: createStore(dir), log: {}, fetchImpl: async (url) => { urls.push(String(url)); return { ok: true, status: 200, json: async () => ({ results }) }; } });
+  const tracker = createExtensionTracker({ store: createStore(dir), log: {}, fetchImpl: async (url) => { urls.push(String(url)); return { ok: true, status: 200, json: async () => ({ results }), text: async () => '' }; } });
   try {
     assert.equal((await tracker.add('https://apps.apple.com/de/app/desk/id111111', '', 'chrome')).id, 'ios-111111');
     await tracker.snapshot('ios-111111');

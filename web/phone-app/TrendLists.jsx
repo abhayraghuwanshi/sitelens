@@ -4,17 +4,20 @@ import { useState } from 'preact/hooks';
 import { useData } from './data.js';
 import { Glyph, ICON } from './looks.jsx';
 import { Slide } from './motion.jsx';
-import { dayName, shortDay, sourceName, total, unitOf, weekday, weeksOf } from './trends.js';
+import { dayMonth, dayName, shortDay, sourceName, total, unitOf, weekday, weeksOf } from './trends.js';
 import { ago, gap, lastOn, nth, say } from './words.js';
 
 const query = (o) => new URLSearchParams(o).toString();
 const FIRST = 10;
 
 // Which lists a number has. `why`: the picked day was far enough from usual to look into.
-export function listsFor(metric, why) {
+export function listsFor(metric, why, repos = 0) {
   if (metric === 'live') return [['now', 'Latest'], ['half', 'Last half hour']];
   if (metric === 'search') return [['query', 'Searches'], ['page', 'Pages'], ['country', 'Countries'], ['device', 'Devices']];
   if (metric === 'visits') return [...(why ? [['why', 'Why']] : []), ['source', 'From'], ['page', 'Pages'], ['link', 'UTM links'], ['country', 'Countries'], ['device', 'Devices'], ['browser', 'Browsers'], ['posts', 'Posts']];
+  // Numbers anybody can see: they start with what happened, since the line itself moves slowly.
+  if (metric === 'stars') return [['who', 'Who'], ...(repos > 1 ? [['repo', 'Repos']] : []), ['week', 'By week'], ['did', 'What you did']];
+  if (/^store:/.test(metric)) return [['did', 'What happened'], ['week', 'By week']];
   return [['week', 'By week'], ['did', 'What you did']];
 }
 
@@ -24,7 +27,7 @@ function Row({ name, sub, note, v, go, quiet }) {
     <>
       <span class="grow"><span class="t-name">{name}</span>{sub && <small>{sub}</small>}</span>
       {note && <small>{note}</small>}
-      <b>{v}</b>
+      {v !== undefined && v !== '' && <b>{v}</b>}
       {go && <Glyph d={ICON.go} size={18} width={2} />}
     </>
   );
@@ -121,6 +124,23 @@ function Live({ data, list }) {
   return <RowList rows={data.feed.map((x) => ({ name: x.title, sub: x.detail, v: ago(x.ago) }))} />;
 }
 
+// Who gave the stars, the newest first. The figure beside a name would only say 1, so there is none.
+function Stars({ data, show }) {
+  if (!data.people.length) return <p class="t-say">GitHub hasn’t said who yet. Their names show up here after the next check, within a few hours.</p>;
+  const many = data.repos.length > 1;
+  return <RowList rows={data.people.map((p) => {
+    const repo = p.repo.split('/').pop();
+    const day = dayName(p.at);
+    return { name: p.login, sub: many ? `${day}, ${repo}` : day, go: () => show({ thing: { title: `${p.login} gave you a star`, sub: `${day}, ${repo}`, url: `https://github.com/${p.login}`, place: 'GitHub' } }) };
+  })} />;
+}
+
+// A store only tells today's number, so its line starts on the day it was first looked at.
+function sinceWhen({ metric }, days) {
+  const first = days.find((d) => d.v !== null);
+  return /^store:/.test(metric) && first && first !== days[0] && <p class="t-note">Counted since {dayMonth(first.date)}. The store only tells the number of today.</p>;
+}
+
 const LESS = 3;
 // What you did in these days, and what this number did after each.
 export function Did({ data, title, fig, open }) {
@@ -129,7 +149,7 @@ export function Did({ data, title, fig, open }) {
   return (
     <section class={title ? 't-did' : ''}>
       {title && <h2><i class="t-o" aria-hidden="true" />What you did lately</h2>}
-      {!did.length ? <p class="t-say">Nothing in these days. Add one from the owl on Home, or connect GitHub in Settings to see releases here.</p> : <p class="t-note">{fig} that day and the next, compared with usual</p>}
+      {!did.length ? <p class="t-say">{data.running ? 'Nothing in the last year.' : 'Nothing in these days.'} Add one from the owl on Home, or connect GitHub in Settings to see releases here.</p> : !data.running && <p class="t-note">{fig} that day and the next, compared with usual</p>}
       <ul>{(all ? did : did.slice(0, LESS)).map((e) => <Row key={e.id} name={e.title} sub={dayName(e.date)} v={e.effect} go={() => open(e)} />)}</ul>
       {!all && did.length > LESS && <button type="button" class="t-more" onClick={() => setAll(true)}>Show {did.length - LESS} more<Glyph d={ICON.go} size={18} width={2} /></button>}
     </section>
@@ -139,7 +159,9 @@ export function Did({ data, title, fig, open }) {
 export function List({ list, data, name, day, days, whole, setWhole, open, act, show }) {
   if (data.metric === undefined) return <Live data={data} list={list} />;
   if (list === 'week') return <RowList rows={weeksOf(days, data.summary).map((w) => ({ name: w.name, v: say(w.v, data) }))} />;
-  if (list === 'did') return <Did data={data} fig={name} open={act} />;
+  if (list === 'did') return <>{sinceWhen(data, days)}<Did data={data} fig={name} open={act} /></>;
+  if (list === 'who') return <Stars data={data} show={show} />;
+  if (list === 'repo') return <RowList rows={[...data.repos].sort((a, b) => b.stars - a.stars).map((r) => ({ name: r.name.split('/').pop(), sub: r.name.split('/')[0], v: say(r.stars) }))} />;
   if (list === 'why') return <Why site={data.site} day={day} open={open} />;
   if (list === 'link') return <Links site={data.site} last={days.at(-1).date} show={show} />;
   if (list === 'posts') {

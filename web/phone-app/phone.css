@@ -21,6 +21,8 @@
 [data-look=dark] :is(.panel, .card) { --sheet: #2a2e3a; --fill: #3a3f4f; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--page); overscroll-behavior-y: none; }
+/* The page stays still under an open sheet; its scroll bar showed on top of the sheet. */
+html:has([aria-modal="true"]) { overflow: hidden; }
 body, button, textarea { font-family: 'Google Sans Variable', -apple-system, system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
 body { font-size: 16px; line-height: 22px; }
 ::placeholder { color: var(--soft); opacity: 1; }
@@ -72,14 +74,14 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .facts small { display: block; }
 
 .looks { position: relative; flex: 1; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
-.looks::-webkit-scrollbar, .strip::-webkit-scrollbar { display: none; }
+.looks::-webkit-scrollbar, .strip::-webkit-scrollbar, .talk::-webkit-scrollbar, .scrolls::-webkit-scrollbar { display: none; }
 .ask { flex: none; height: 40px; padding: 0 14px 0 11px; border-radius: 20px; background: var(--fill); font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 5px; }
 .more { height: 44px; font-size: 15px; font-weight: 600; color: var(--soft); }
 
 /* Ask: questions on the right, answers across the sheet. */
 .card.chat { height: min(82dvh, 720px); padding: 14px 0 0; gap: 0; }
 .chat header { flex: none; padding: 0 14px 0 24px; display: flex; align-items: center; justify-content: space-between; }
-.talk { flex: 1; min-height: 0; padding: 4px 24px 16px; overflow-y: auto; overscroll-behavior: contain; }
+.talk { flex: 1; min-height: 0; padding: 4px 24px 16px; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
 .q { width: fit-content; max-width: 82%; margin: 16px 0 0 auto; padding: 9px 15px; border-radius: 18px 18px 5px 18px; background: var(--fill); font-weight: 500; overflow-wrap: anywhere; }
 .a { margin-top: 14px; font-size: 17px; line-height: 24px; white-space: pre-line; overflow-wrap: anywhere; }
 .a.busy { color: var(--soft); animation: wait 1.6s ease-in-out infinite; }
@@ -115,6 +117,16 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .thing-to { flex: none; display: flex; flex-wrap: wrap; gap: 10px; }
 .thing-to .wide { flex: 1 1 40%; width: auto; margin: 0; }
 .thing-to .main { flex-basis: 100%; background: var(--ink); color: var(--on-ink); }
+/* A post, an issue or anything else you can read, in the same sheet. */
+.thing-now p { overflow-wrap: anywhere; }
+.thing-now .words { font-size: 20px; line-height: 28px; font-weight: 500; white-space: pre-line; }
+.thing-now .text { font-size: 16px; line-height: 23px; white-space: pre-line; }
+.thing-now .words + .text, .thing-now .by { margin-top: 10px; }
+.thing-now .by, .thing-now .said span { color: var(--soft); }
+.thing-now .none { margin-top: 14px; color: var(--softer); }
+.thing-now .said { padding: 12px 0; }
+.thing-now .said + .said { border-top: 1px solid var(--hair); }
+.thing-now .said b { font-weight: 600; }
 /* Goals: the sheet where a site's results are picked. */
 .goal-sites button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 500; text-align: left; }
 .goal-sites small { font-size: 15px; color: var(--soft); white-space: nowrap; }
@@ -122,7 +134,7 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .goals { display: flex; flex-direction: column; gap: 12px; max-height: 86%; }
 .goals header { display: flex; align-items: center; justify-content: space-between; }
 .goals header small, .goals li small { display: block; font-size: 14px; line-height: 19px; font-weight: 400; color: var(--soft); }
-.goals .scrolls { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.goals .scrolls { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; }
 .goals ul { margin: 0; padding: 0; list-style: none; }
 .goals li { min-height: 58px; display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 500; }
 .goals .grow { flex: 1; min-width: 0; }

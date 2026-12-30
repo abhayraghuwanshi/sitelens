@@ -4,7 +4,7 @@
 import { tidyDeploy } from '../shared/sitelens/deploy.js';
 import { brandOf, fromText } from '../shared/sitelens/news.js';
 import { addDays } from './calendar.mjs';
-import { dayName, daysBetween, firstWords, lasting, line, localDay, onDay, openHome, openUrl, post, sentences, some, thing } from './phone-home-words.mjs';
+import { dayName, daysBetween, firstWords, lasting, line, localDay, onDay, openHome, openItem, openUrl, post, sentences, some, thing } from './phone-home-words.mjs';
 
 const WAITING = 30; // days; after that it's no longer urgent, but still not answered
 const FORGOTTEN = 365;
@@ -65,7 +65,7 @@ export function questionNeeds(waiting, today) {
       title: x.days ? `${x.by} has waited ${some(x.days, 'day')}` : `${x.by} is waiting for you`,
       text: 'They wrote on GitHub and nobody has answered yet.', quote: said || x.title,
       art: { kind: 'people', n: 1, fresh: 0, pose: 'up', each: 1 },
-      act: { label: 'Answer', open: { url: x.url } },
+      open: openItem({ ...x, by: x.author }), act: { label: 'Answer', open: { url: x.url } },
       ask: { label: 'What went wrong?', about: `An open question on GitHub for ${x.product.label} (${x.repo} number ${x.number}): “${x.title}”, opened by ${x.author || 'somebody'}. ${x.by} wrote last, ${onDay(x.date, today)}${said ? `: “${x.text}”` : ''}. Nobody has answered since.` },
       later: true,
     }) };
@@ -74,7 +74,7 @@ export function questionNeeds(waiting, today) {
 
 // Waiting for more than a month: for a quiet minute, the latest first.
 export const oldQuestions = (waiting, today) => waiting.filter((x) => x.days > WAITING).reverse()
-  .map((x) => ({ repo: x.repo, number: x.number, row: line({ id: `issue:${x.repo}:${x.number}`, title: `${x.by} never got an answer`, sub: `${x.product.label}, ${dayName(x.date, today)}`, open: { url: x.url } }) }));
+  .map((x) => ({ repo: x.repo, number: x.number, row: line({ id: `issue:${x.repo}:${x.number}`, title: `${x.by} never got an answer`, sub: `${x.product.label}, ${dayName(x.date, today)}`, open: openItem({ ...x, by: x.author }) }) }));
 
 /* --- an update that didn't go live --- */
 

@@ -10,7 +10,7 @@ import { Behind, Blocked, Trouble } from './states.jsx';
 import { Deep } from './TrendDeep.jsx';
 import { TrendLine } from './TrendLine.jsx';
 import { Did, List, listsFor } from './TrendLists.jsx';
-import { compared, datesAlong, dayName, isYesterday, moved, scaleOf, shortDay, spanOf, unitOf } from './trends.js';
+import { compared, datesAlong, grown, dayMonth, dayName, isYesterday, moved, scaleOf, shortDay, spanOf, unitOf } from './trends.js';
 import { say, short } from './words.js';
 
 const LIVE_EVERY = 30_000;
@@ -39,7 +39,8 @@ export function Trends({ site, siteName, sites, metric, range, numbers, first, p
   useEffect(() => { setDay(''); setDeep(null); }, [site]);
   const [deep, setDeep] = useState(null);
   const [kept, keep] = useState(null); // stays while the page slides away
-  const step = (to) => { keep(to); setDeep(to); };
+  // What a running total did after a post says nothing, so there it opens as itself.
+  const step = (to) => { if (data?.running) { show(to.open?.thing ? { thing: { ...to.open.thing, sub: dayMonth(to.date) } } : to.open); return; } keep(to); setDeep(to); };
   const deepIs = useLeaving(Boolean(deep), 260);
 
   const body = () => {
@@ -57,7 +58,7 @@ export function Trends({ site, siteName, sites, metric, range, numbers, first, p
   return (
     <main class="trends" ref={root}>
       <div class="page" ref={page}><Fragment key={turn}>{body()}</Fragment></div>
-      {deepIs && kept && data?.days && <Deep is={deepIs} of={kept} data={data} siteName={siteName} sites={sites} day={dayIn(shownOf(data, range), day)} days={shownOf(data, range)} name={numbers.find((n) => n.id === data.metric)?.name} close={() => setDeep(null)} go={(id, look) => { setDeep(null); setList(look); go(id); }} />}
+      {deepIs && kept && data?.days && <Deep is={deepIs} of={kept} data={data} siteName={siteName} sites={sites} day={dayIn(shownOf(data, range), day)} days={shownOf(data, range)} name={numbers.find((n) => n.id === data.metric)?.name} show={show} close={() => setDeep(null)} go={(id, look) => { setDeep(null); setList(look); go(id); }} />}
     </main>
   );
 }
@@ -126,10 +127,10 @@ function Days({ data, name, range, day, setDay, list, setList, ask, show, open, 
   const here = dayIn(days, day);
   const now = over ? dayIn(days, over) : here;
   const at = days.indexOf(now);
-  const lists = listsFor(data.metric, moved(here));
+  const lists = listsFor(data.metric, moved(here), data.repos?.length);
   const on = lists.some(([id]) => id === list) ? list : lists[0][0];
   const unit = unitOf(data, name, now.v);
-  const how = compared(now, now.date === last && isYesterday(last) ? last : '', data);
+  const how = data.running ? grown(now, days, data) : compared(now, now.date === last && isYesterday(last) ? last : '', data);
   const known = days.filter((d) => d.v !== null).map((d) => d.v);
   const scale = scaleOf(known, data);
   // Deploys are many and small: they are in the list, not on the line.
@@ -142,12 +143,12 @@ function Days({ data, name, range, day, setDay, list, setList, ask, show, open, 
   );
   return (
     <Frame {...frame} name={name} num={say(now.v, data)} value={now.v} unit={unit} say={dayName(now.date)} how={how} quick={Boolean(over)} graph={graph} lists={lists} on={on} setList={setList}
-      back={here.date !== last && { text: isYesterday(last) ? 'Show yesterday' : 'Show the latest', go: () => setDay('') }}
+      back={here.date !== last && { text: isYesterday(last) ? 'Show yesterday' : data.running ? 'Show today' : 'Show the latest', go: () => setDay('') }}
       ask={() => ask({ kind: data.metric, about: `${name}: ${say(now.v, data)} ${unit} on ${now.date}, ${how}. On screen: ${days[0].date} to ${last}.` })} notice={<Behind {...data} />}>
       <div class={over ? 't-lists t-lists-wait' : 't-lists'}>
         <List key={`${data.metric}${on}`} list={on} data={data} name={name} day={here} days={days} whole={whole} setWhole={setWhole} open={open} act={act} show={show} />
         {data.errors.length > 0 && <p class="t-note">{[...new Set(data.errors)].join(', ')} didn’t answer, so this may be low.</p>}
-        {on === lists[0][0] && on !== 'week' && <Did data={data} title fig={name} open={act} />}
+        {on === lists[0][0] && on !== 'week' && !data.running && <Did data={data} title fig={name} open={act} />}
       </div>
     </Frame>
   );

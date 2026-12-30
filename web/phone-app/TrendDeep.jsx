@@ -92,7 +92,7 @@ function Typed({ site, date }) {
   );
 }
 
-function Act({ e, data, name, days: near }) {
+function Act({ e, data, name, days: near, show }) {
   // Something from before the 7 days on the line gets every day there is.
   const days = near.some((d) => d.date === e.date) ? near : data.days;
   const at = days.findIndex((d) => d.date === e.date);
@@ -109,7 +109,7 @@ function Act({ e, data, name, days: near }) {
       <section class="t-sheet">
         <Say text={afterIt(e.effect)} />
         <p class="t-note">The line and the three numbers are your {unit}.</p>
-        {e.url && <a class="wide" href={e.url} target="_blank" rel="noopener">Open it</a>}
+        {e.open && <button type="button" class="wide" onClick={() => show(e.open.thing ? { thing: { ...e.open.thing, sub: dayName(e.date) } } : e.open)}>{e.kind === 'post' ? 'See the post' : 'Read more'}</button>}
       </section>
     </>
   );

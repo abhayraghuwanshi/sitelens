@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../src/api.js';
 import { Ask } from './Ask.jsx';
 import { Bar, Panel } from './Bar.jsx';
-import { forgetNumbers, useData, useOld, warm } from './data.js';
+import { forget, forgetNumbers, useData, useOld, warm } from './data.js';
 import { Goals } from './Goals.jsx';
 import { homePath } from './home.js';
 import { Home } from './Home.jsx';
@@ -12,6 +12,7 @@ import { LinkSheet } from './LinkSheet.jsx';
 import { Settings } from './Settings.jsx';
 import { CAN_SET, DESK, Empty, Trouble } from './states.jsx';
 import { useSkin } from './skin.js';
+import { postPath, ThingSheet } from './ThingSheet.jsx';
 import { trendPath, Trends } from './Trends.jsx';
 import { RANGES } from './trends.js';
 import { since } from './words.js';
@@ -20,6 +21,8 @@ import { since } from './words.js';
 const kept = () => { try { return JSON.parse(localStorage.getItem('kauzl-phone')) || {}; } catch { return {}; } };
 const keep = (v) => { try { localStorage.setItem('kauzl-phone', JSON.stringify(v)); } catch { /* fine without it */ } };
 
+// A post, a GitHub issue or anything else to read; a link and a limit have sheets of their own.
+const aThing = (it) => Boolean(it.post || it.item || it.thing);
 const q = (o) => new URLSearchParams(o).toString();
 
 export function Phone() {
@@ -33,7 +36,9 @@ export function Phone() {
   const [fresh, setFresh] = useState(0);
   const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
   // Whose day Home shows: a site by its id, a product without one or a repo by its key.
-  const of = view.site === 'all' ? view.of || '' : `site:${view.site}`;
+  // An app without one is a place on Trends too, under its key.
+  const alone = view.site.startsWith('product:');
+  const of = view.site === 'all' ? view.of || '' : alone ? view.site : `site:${view.site}`;
   // Home is asked for with the menu, not after it: the app opens on it.
   useState(() => { if (view.tab === 'home') warm(homePath(of)); });
   const menu = useData(`/phone?${q({ site: view.site })}`);
@@ -44,9 +49,10 @@ export function Phone() {
   useEffect(() => { if (menu.data) setLast(menu.data); }, [menu.data]);
   const numbers = menu.data?.numbers || last?.numbers || [];
   const sites = menu.data?.sites || last?.sites || [];
-  // Opens on what matters: your first goal, else visits.
+  const webs = sites.filter((s) => !s.alone); // goals and posts belong to a website
+  // Opens on what matters: your first goal, else visits, else what has something to show.
   const metric = numbers.some((n) => n.id === view.metric) ? view.metric
-    : (numbers.find((n) => n.id.startsWith('goal:') && !n.quiet) || numbers.find((n) => n.id === 'visits') || numbers[0])?.id || '';
+    : (numbers.find((n) => n.id.startsWith('goal:') && !n.quiet) || numbers.find((n) => n.id === 'visits' && !n.quiet) || numbers.find((n) => n.id !== 'live' && !n.quiet) || numbers[0])?.id || '';
   const range = RANGES.some(([id]) => id === view.range) ? view.range : '28d';
   const trends = view.tab === 'timeline';
   useSkin();
@@ -65,9 +71,9 @@ export function Phone() {
   // A row on Home opens its own site's number; going back to Home shows the sites you had there.
   const open = (to) => { scrollTo(0, 0); set({ tab: 'timeline', look: '', ...to, from: view.site }); };
   const show = (it) => { setShown(it); setLink(it); };
-  // A product on Home is the site you're looking at, on Trends too. One without a website, or a
+  // A product on Home is the one you're looking at, on Trends too. One without any numbers there, or a
   // repo, is only on Home (`of`).
-  const look = (key) => { scrollTo(0, 0); set(key.startsWith('site:') ? { site: key.slice(5), of: '', from: '' } : { site: 'all', of: key, from: '' }); };
+  const look = (key) => { scrollTo(0, 0); set(key.startsWith('site:') ? { site: key.slice(5), of: '', from: '' } : sites.some((s) => s.id === key) ? { site: key, of: '', from: '' } : { site: 'all', of: key, from: '' }); };
   const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, look: '', first: '', ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
   const pick = (id) => { scrollTo(0, 0); set({ metric: id }); setPanel(false); };
   const site = sites.find((s) => s.id === view.site);
@@ -87,15 +93,16 @@ export function Phone() {
       {panelIs && (
         <Panel is={panelIs} home={!trends} of={of} site={view.site} sites={sites} look={look} range={range}
           setSite={(id) => set({ site: id, of: '', from: '' })} setRange={trends && metric !== 'live' ? (id) => set({ range: id }) : null}
-          add={!trends && sites.length > 0 ? leave(() => setAdding(true)) : null} settings={() => go('settings')} goals={CAN_SET && sites.length > 0 ? leave(() => setGoaling(true)) : null} />
+          add={!trends && sites.length > 0 ? leave(() => setAdding(true)) : null} settings={() => go('settings')} goals={CAN_SET && webs.length > 0 ? leave(() => setGoaling(true)) : null} />
       )}
       {view.tab !== 'settings' && <Old />}
       <Bar tab={view.tab} go={go} numbers={numbers} metric={metric} pick={pick} name={site?.name || (trends ? 'All sites' : 'All products')} panel={panel} toggle={() => setPanel(!panel)} />
-      {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
+      {askIs && <Ask is={askIs} topic={asking} site={alone ? 'all' : view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
       {linkIs && shown.limit && <LimitSheet is={linkIs} w={shown.limit} close={() => setLink(null)} />}
-      {linkIs && !shown.limit && <LinkSheet is={linkIs} link={shown} graph={(to) => { setLink(null); open(to); }} close={() => setLink(null)} />}
-      {goalsIs && <Goals is={goalsIs} sites={sites} site={goaling?.id ? goaling : site} close={() => setGoaling(false)} saved={menu.retry} />}
-      {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
+      {linkIs && aThing(shown) && <ThingSheet key={JSON.stringify(shown)} is={linkIs} open={shown} close={() => setLink(null)} />}
+      {linkIs && !shown.limit && !aThing(shown) && <LinkSheet is={linkIs} link={shown} graph={(to) => { setLink(null); open(to); }} close={() => setLink(null)} />}
+      {goalsIs && <Goals is={goalsIs} sites={webs} site={goaling?.id ? goaling : alone ? null : site} close={() => setGoaling(false)} saved={menu.retry} />}
+      {addIs && <Add is={addIs} sites={webs} site={alone ? 'all' : view.site} close={() => setAdding(false)} done={(saved) => { setAdding(false); setFresh((n) => n + 1); if (saved.kind === 'post') show({ post: saved.id }); }} />}
     </div>
   );
 }
@@ -126,8 +133,9 @@ function Add({ is, sites, site, close, done }) {
     setBusy(true);
     try {
       const d = new Date();
-      await api.post('/timeline', { url: link, text: text.replace(link, '').trim(), site: to, date: d.toLocaleDateString('en-CA') });
-      done();
+      const saved = await api.post('/timeline', { url: link, text: text.replace(link, '').trim(), site: to, date: d.toLocaleDateString('en-CA') });
+      forget(postPath(saved.id)); // added again: its sheet shows what's true now
+      done(saved);
     } catch (err) { setError(err.message); setBusy(false); }
   };
   return (

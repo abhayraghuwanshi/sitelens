@@ -11,7 +11,7 @@ import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { encode } from 'uqr';
 
-const OPEN = [/^\/phone\/?$/, /^\/assets\/[\w.-]+$/, /^\/phone-icon\.png$/, /^\/phone-look\.js$/, /^\/api\/phone(\/(sites|home|news|link|number|live|trend|why|lens|row))?$/];
+const OPEN = [/^\/phone\/?$/, /^\/assets\/[\w.-]+$/, /^\/phone-icon\.png$/, /^\/phone-look\.js$/, /^\/api\/phone(\/(sites|home|news|link|number|live|trend|why|lens|row|post|item))?$/];
 const COOKIE = 'kauzl_phone';
 
 // Kept between starts, so the link on your phone keeps working. Delete the file to lock every phone out.

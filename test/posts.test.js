@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createStore } from '../server/store.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import { createStore, ValidationError } from '../server/store.mjs';
 import {
   parseRedditSubmitted, parseHnStories, parseDevto, parseMediumRss, parsePhMadePosts,
   parseRedditRss, parseBlueskyFeed, parseMastodonStatuses, parseLobsters,
-  platformOf, postKey, utmCampaign, matchProduct, attribute, normalizeAccounts, createPosts,
+  platformOf, postKey, utmCampaign, matchProduct, attribute, normalizeAccounts, createPosts, parseXEmbed, postRoutes, xPost, xPostedAt,
 } from '../server/posts.mjs';
 import { taggedLink } from '../shared/utm.js';
 import { sourceFamily } from '../server/journey.mjs';
@@ -319,4 +320,105 @@ test('attribute: a site Kauzl has no name for is matched by its own address', ()
   const post = (id, permalink) => ({ id, platform: 'other', permalink, link: '', product: 'p', createdAt: at });
   const out = attribute([post('a', 'https://www.indiehackers.com/post/a'), post('b', 'https://some.forum/t/1')], { byFamily: new Map([['2026-10-01|indiehackers.com', 12]]), campaigns: new Map() });
   assert.deepEqual(out.map((p) => p.sessions), [12, 0]);
+});
+
+// The number of a post made at this moment, as X counts them.
+const numberAt = (at) => String((BigInt(at) - 1288834974657n) << 22n);
+const embed = (words, name = 'maker') => ({ author_name: 'Maker', author_url: `https://twitter.com/${name}`, html: `<blockquote class="twitter-tweet"><p lang="en" dir="ltr">${words}</p>&mdash; Maker (@${name}) <a href="https://twitter.com/${name}/status/1">May 1</a></blockquote>\n\n` });
+
+test('X: a post’s words, writer and moment', () => {
+  assert.deepEqual(parseXEmbed(embed('Shop &amp; socks are out &#39;today&#39;.<br><br>Thanks <a href="https://twitter.com/pal">@pal</a> <a href="https://t.co/ab1">https://t.co/ab1</a> <a href="https://t.co/ab2">pic.twitter.com/ab2</a>')),
+    { text: 'Shop & socks are out \'today\'.\n\nThanks @pal', title: 'Shop & socks are out \'today\'.', handle: 'maker' });
+  const long = parseXEmbed(embed('sock '.repeat(40).trim())).title;
+  assert.ok(long.length <= 121 && long.endsWith('sock…'), long);
+  assert.deepEqual(parseXEmbed(embed('<a href="https://t.co/ab2">pic.twitter.com/ab2</a>')).text, '');
+  assert.deepEqual(parseXEmbed({}), { text: '', title: '', handle: '' });
+  const at = Date.UTC(2026, 4, 1, 9, 30);
+  assert.equal(xPostedAt(numberAt(at), at + 1000), at);
+  assert.equal(xPostedAt(numberAt(at), at - 1000), 0); // not yet
+  assert.equal(xPostedAt('1', at), 0); // before 2019
+  assert.deepEqual(xPost('https://twitter.com/maker/status/123?s=20'), { number: '123', url: 'https://x.com/maker/status/123' });
+  for (const u of ['https://x.com/maker', 'https://x.com.evil.example/maker/status/123', 'https://x.com/maker/status/12a', '']) assert.equal(xPost(u), null, u);
+});
+
+test('X: a post added by its link gets its words, now or at the next sync', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'posts-'));
+  try {
+    const store = createStore(dir);
+    await store.update((s) => { s.products = [{ id: 'shop', label: 'Shop', siteId: 'sh', repos: [], extensionIds: [] }]; });
+    const asked = [];
+    let up = true;
+    const fetchImpl = async (url) => {
+      asked.push(new URL(url).searchParams.get('url'));
+      assert.equal(new URL(url).origin + new URL(url).pathname, 'https://publish.x.com/oembed');
+      if (!up) throw new Error('offline');
+      return new Response(JSON.stringify(embed('Shop is out<br>Try it')));
+    };
+    const posts = createPosts({ dbPath: join(dir, 'posts.db'), store, mentions: {}, auth: {}, fetchImpl, log: { error() {} } });
+    const at = Date.now() - 3 * 86400000;
+    const today = new Date().toISOString().slice(0, 10);
+    const one = await posts.addManual({ url: `https://x.com/maker/status/${numberAt(at)}?s=20`, date: today, site: 'sh' });
+    const g = await posts.glance(one.id);
+    assert.deepEqual([g.title, g.text, g.handle, g.date, g.place, g.logo, g.product, g.came], ['Shop is out', 'Shop is out\nTry it', 'maker', new Date(at).toISOString().slice(0, 10), 'X', 'x', 'Shop', null]);
+    assert.deepEqual(asked, [`https://x.com/maker/status/${numberAt(at)}`]);
+
+    // X doesn't answer: the post is saved all the same. Your own title is kept, and asks nothing.
+    up = false;
+    const two = await posts.addManual({ url: `https://x.com/maker/status/${numberAt(at + 1000)}`, date: today });
+    const three = await posts.addManual({ url: `https://x.com/maker/status/${numberAt(at + 2000)}`, title: 'Launch', date: today });
+    assert.equal(asked.length, 2);
+    assert.match((await posts.glance(two.id)).title, /^x\.com\/maker\/status\//);
+    // One too old to look for again.
+    await posts.addManual({ url: `https://x.com/maker/status/${numberAt(at - 90 * 86400000)}`, date: today });
+    up = true;
+    asked.length = 0;
+    await posts.sync();
+    assert.equal(asked.length, 2);
+    assert.deepEqual([(await posts.glance(two.id)).title, (await posts.glance(three.id)).title, (await posts.glance(three.id)).text], ['Shop is out', 'Launch', 'Shop is out\nTry it']);
+
+    // Five at a time, and those that failed go behind the others.
+    up = false;
+    for (let i = 0; i < 7; i++) await posts.addManual({ url: `https://x.com/maker/status/${numberAt(at + 10_000 + i * 1000)}`, date: today });
+    asked.length = 0;
+    for (let i = 0; i < 2; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      await posts.sync();
+    }
+    assert.equal(asked.length, 10);
+    assert.equal(new Set(asked).size, 7);
+    posts.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('one post on the phone: who came from there in its first days, from what’s stored', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'posts-'));
+  try {
+    const store = createStore(dir);
+    await store.update((s) => { s.sites = [{ id: 'sh', label: 'Shop', host: 'shop.example', propertyId: '1' }]; s.products = []; });
+    const path = join(dir, 'calendar.db');
+    const db = new DatabaseSync(path);
+    db.exec('CREATE TABLE breakdown (site, date, dim, key, value); CREATE TABLE breakdown_days (site, date, dim, fetched_at);');
+    const add = db.prepare('INSERT INTO breakdown VALUES (?, ?, ?, ?, ?)');
+    for (const row of [['sh', '2026-05-01', 'source', 't.co', 4], ['sh', '2026-05-03', 'source', 'x.com', 3], ['sh', '2026-05-04', 'source', 't.co', 50], ['sh', '2026-04-30', 'source', 't.co', 50], ['sh', '2026-05-01', 'source', 'google', 9], ['sh', '2026-05-01', 'page', 't.co', 9], ['other', '2026-05-01', 'source', 't.co', 9]]) add.run(...row);
+    for (const d of ['2026-05-01', '2026-05-02', '2026-05-03']) db.prepare('INSERT INTO breakdown_days VALUES (?, ?, ?, 1)').run('sh', d, 'source');
+    db.close();
+    const history = { status: () => ({ path }), breakdown: async () => { throw new Error('asked Google'); } };
+    const posts = createPosts({ dbPath: join(dir, 'posts.db'), store, mentions: {}, auth: {}, history, fetchImpl: async () => { throw new Error('offline'); }, log: { error() {} } });
+    const add1 = async (url, date, more = {}) => posts.glance((await posts.addManual({ url, date, site: 'sh', title: 'Hello', ...more })).id);
+    // Filed under a site without a product: the site's own name and visits.
+    const g = await add1('https://x.com/maker/status/1', '2026-05-01', { points: 5 });
+    assert.deepEqual([g.came, g.product, g.points, g.comments, g.date], [7, 'Shop', 5, null, '2026-05-01']);
+    assert.equal((await add1('https://www.linkedin.com/posts/maker-1', '2026-05-01')).came, 0);
+    assert.equal((await add1('https://x.com/maker/status/2', '2026-06-01')).came, null); // those days aren't stored
+    const other = await add1('https://forum.example/t/1', '2026-05-01');
+    assert.deepEqual([other.place, other.logo, other.came], ['forum.example', '', 0]);
+    await assert.rejects(posts.glance('nope'), ValidationError);
+    const route = postRoutes({ posts }).find(([, re]) => re.test('/api/phone/post'));
+    assert.equal((await route[2]({ query: new URLSearchParams({ id: g.id }) })).title, 'Hello');
+    posts.stop();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

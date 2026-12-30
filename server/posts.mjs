@@ -14,6 +14,7 @@
 //  - Lobsters: /~<name>/stories.json. No key.
 //  - X, Instagram, LinkedIn, TikTok and anything else: added by URL. X charges
 //    for every post read, and the others want a sign-in and an approved app.
+//    The words of an X post you add come from its public embed. No key.
 //    Their usernames are saved all the same, so they're ready when that comes.
 //
 // A post belongs to a product when it names one (product name, keywords,
@@ -22,7 +23,7 @@
 // sessions for its utm_campaign when the posted link carries one.
 
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
@@ -31,6 +32,7 @@ import { historyRange } from './github.mjs';
 import { sourceFamily } from './journey.mjs';
 import { createCache } from './cache.mjs';
 import { UTM_SOURCES } from '../shared/utm.js';
+import { BRAND_MARKS } from '../shared/brand-marks.js';
 
 const DAY = 86_400_000;
 const USER_AGENT = 'node:kauzl:0.2 (local analytics dashboard)';
@@ -315,6 +317,36 @@ export function titleFrom(url) {
   return url.replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '').slice(0, 200);
 }
 
+/* One post on X, from its address: who and which number. */
+const X_POST = /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/(\w{1,15})\/status\/(\d{1,20})(?=$|[/?#])/i;
+export function xPost(url) {
+  const [, name, number] = X_POST.exec(String(url || '')) || [];
+  return number ? { number, url: `https://x.com/${name}/status/${number}` } : null;
+}
+
+// The number of a post on X holds the moment it was posted. 0 when that can't be right.
+export function xPostedAt(number, now = Date.now()) {
+  const at = Number((BigInt(number) >> 22n) + 1288834974657n);
+  return at >= Date.UTC(2019, 0, 1) && at <= now ? at : 0;
+}
+
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ', mdash: '—', ndash: '–', hellip: '…' };
+const plain = (s) => s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|(\w+));/gi, (all, n, hex, name) => (name ? NAMED[name.toLowerCase()] ?? all : String.fromCodePoint(n ? Number(n) : parseInt(hex, 16))));
+// A title ends between words, not inside one.
+const titleOf = (text) => {
+  const line = text.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  if (line.length <= 120) return line;
+  const cut = line.slice(0, 120);
+  return `${(/\s/.test(cut) ? cut.replace(/\s+\S*$/, '') : cut).replace(/[\s,;:.]+$/, '')}…`;
+};
+
+// X's embed of one post: its words are the <p>, with links to its pictures and cards at the end.
+export function parseXEmbed(json) {
+  const p = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(String(json?.html || ''))?.[1] || '';
+  const text = plain(p.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/(\s*(https?:\/\/t\.co\/\w+|pic\.(twitter|x)\.com\/\w+))+\s*$/i, '').trim();
+  return { text, title: titleOf(text), handle: /^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/(\w{1,15})\/?$/i.exec(String(json?.author_url || ''))?.[1] || '' };
+}
+
 export function utmCampaign(...urls) {
   for (const u of urls) {
     try {
@@ -432,6 +464,31 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     }
   }
 
+  // The words of one post on X. Best effort: null when X doesn't give them.
+  async function xWords(url) {
+    const post = xPost(url);
+    if (!post) return null;
+    try {
+      const res = await fetchImpl(`https://publish.x.com/oembed?${new URLSearchParams({ omit_script: '1', url: post.url })}`, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(8_000) });
+      return res.ok ? parseXEmbed(await res.json()) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Posts on X still without their words: a few at a time, the ones tried longest ago first.
+  async function fillX() {
+    const rows = open().prepare("SELECT id, title, permalink FROM posts WHERE platform = 'x' AND hidden = 0 AND COALESCE(text, '') = '' AND created_at >= ? ORDER BY updated_at").all(now() - 60 * DAY)
+      .filter((r) => xPost(r.permalink)).slice(0, 5);
+    for (const r of rows) {
+      const got = await xWords(r.permalink);
+      // A title you gave it stays.
+      const title = got?.title && r.title === titleFrom(r.permalink) ? got.title : r.title;
+      open().prepare("UPDATE posts SET title = ?, text = ?, handle = COALESCE(NULLIF(?, ''), handle), created_at = COALESCE(?, created_at), updated_at = ? WHERE id = ?")
+        .run(title, got?.text || '', got?.handle || '', xPostedAt(xPost(r.permalink).number, now()) || null, now(), r.id);
+    }
+  }
+
   const fetchers = {
     async reddit(handle) {
       const token = await mentions.redditToken().catch(() => '');
@@ -516,6 +573,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
           result.errors[key] = status.errors[key] = err.message;
         }
       }
+      await fillX().catch((err) => log.error('[posts]', err.message));
       status.lastSync = now();
       cache.clear();
       return result;
@@ -565,7 +623,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     const site = String(input.site || '');
     const product = String(input.product || '') || (site && ((await store.get()).products || []).find((p) => p.siteId === site)?.id) || (site && `site:${site}`) || '';
     const permalink = await canonical(url);
-    const title = String(input.title || '').trim().slice(0, 200) || titleFrom(permalink);
+    const named = String(input.title || '').trim().slice(0, 200);
     const key = postKey(permalink);
     // Already synced: bring it back if hidden and file it, rather than add a copy.
     const synced = open().prepare('SELECT id, permalink FROM posts WHERE manual = 0 AND platform = ?').all(platform).find((r) => postKey(r.permalink) === key);
@@ -575,9 +633,14 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
       return { id: synced.id, platform, existing: true };
     }
     const id = `manual:${key}`;
+    // A post on X says when it was posted, and its words when you gave none.
+    const onX = platform === 'x' ? xPost(permalink) : null;
+    const words = onX && !named ? await xWords(permalink) : null;
+    const title = named || words?.title || titleFrom(permalink);
+    const at = (onX && xPostedAt(onX.number, now())) || Date.parse(`${date}T12:00:00Z`);
     open().prepare(`INSERT OR REPLACE INTO posts (id, platform, handle, title, text, permalink, link, community, points, comments, created_at, product, manual, updated_at)
-      VALUES (?, ?, '', ?, '', ?, ?, '', ?, ?, ?, ?, 1, ?)`)
-      .run(id, platform, title, permalink, String(input.link || '').trim(), num(input.points), num(input.comments), Date.parse(`${date}T12:00:00Z`), product || null, now());
+      VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, 1, ?)`)
+      .run(id, platform, words?.handle || '', title, words?.text || '', permalink, String(input.link || '').trim(), num(input.points), num(input.comments), at, product || null, now());
     cache.clear();
     return { id, platform };
   }
@@ -797,6 +860,45 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     return out;
   }
 
+  // Visits from one place on some days, as the calendar has them stored. Asks nobody, so a day
+  // that isn't stored yet isn't known: null when none is.
+  function storedVisits(siteId, family, days) {
+    const path = history?.status?.().path;
+    if (!path || !existsSync(path)) return null;
+    const db = new DatabaseSync(path, { readOnly: true, timeout: 3000 });
+    try {
+      const span = [siteId, days[0], days.at(-1)];
+      if (!db.prepare("SELECT 1 FROM breakdown_days WHERE site = ? AND dim = 'source' AND date BETWEEN ? AND ? LIMIT 1").get(...span)) return null;
+      return Math.round(db.prepare("SELECT key, value FROM breakdown WHERE site = ? AND dim = 'source' AND date BETWEEN ? AND ?").all(...span)
+        .reduce((sum, r) => sum + (sourceFamily(r.key) === family ? Number(r.value) || 0 : 0), 0));
+    } finally {
+      db.close();
+    }
+  }
+
+  // One post to read, on the phone: its words, its numbers, and who came from there in its first days.
+  async function glance(id) {
+    const r = open().prepare('SELECT * FROM posts WHERE id = ?').get(id);
+    if (!r) throw new ValidationError('That post isn’t in Kauzl any more.');
+    const products = (await store.get()).products || [];
+    const sites = await store.sites();
+    const product = products.find((p) => p.id === matchProduct({ title: r.title, text: r.text, link: r.link, product: r.product }, products, sites));
+    const siteId = product ? product.siteId : r.product?.startsWith('site:') ? r.product.slice(5) : '';
+    const site = sites.find((s) => s.id === siteId);
+    const family = familyOf(r);
+    const days = Array.from({ length: WINDOW_DAYS }, (_, i) => isoDay(r.created_at + i * DAY));
+    let came = null;
+    if (site && !site.demo && family) {
+      try { came = storedVisits(site.id, family, days); } catch (err) { log.error('[posts]', err.message); }
+    }
+    const logo = r.platform === 'ph' ? 'producthunt' : r.platform;
+    return {
+      id: r.id, platform: r.platform, place: r.platform === 'other' ? hostOf(r.permalink) : PLATFORMS[r.platform]?.label || r.platform,
+      logo: BRAND_MARKS[logo] ? logo : '', handle: r.handle || '', title: r.title || '', text: r.text || '', date: days[0],
+      points: r.points, comments: r.comments, url: r.permalink || '', product: product?.label || site?.label || '', came,
+    };
+  }
+
   // Your posts as chart markers, under the product they belong to.
   async function annotations({ from, to, scopes }) {
     const saved = await store.get();
@@ -834,6 +936,7 @@ export function createPosts({ dbPath, store, mentions, auth, history = null, cac
     overview,
     recent,
     detail,
+    glance,
     annotations,
     saveAccounts,
     accountState,
@@ -879,6 +982,7 @@ export function postRoutes({ posts, annotations = null }) {
     ...(annotations ? [['POST', /^\/api\/timeline$/, async ({ body }) => addToTimeline({ posts, annotations }, body)]] : []),
     ['GET', /^\/api\/posts$/, async ({ query }) => posts.overview({ rangeKey: query.get('range') || '90d', product: query.get('product') || '', platform: query.get('platform') || '' })],
     ['GET', /^\/api\/posts\/item$/, async ({ query }) => posts.detail(query.get('id') || '')],
+    ['GET', /^\/api\/phone\/post$/, async ({ query }) => posts.glance(query.get('id') || '')],
     ['POST', /^\/api\/posts\/sync$/, async () => posts.sync()],
     ['POST', /^\/api\/posts\/accounts$/, async ({ body }) => posts.saveAccounts(body.accounts || [])],
     ['POST', /^\/api\/posts\/manual$/, async ({ body }) => posts.addManual(body)],

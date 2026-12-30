@@ -13,11 +13,14 @@ import { showsOnHome } from './home-repos.mjs';
 import { downNeeds, failedNeeds, limitNeeds, needCards, oldQuestions, questionNeeds, waitingPeople } from './phone-home-needs.mjs';
 import { readNewcomers } from './phone-home-numbers.mjs';
 import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo } from './phone-home-news.mjs';
+import { domainCard, storeCards } from './phone-home-store.mjs';
 import { LINE_BACK, lastCounted, moneyPair, searchRow, siteDays, sitesList, topOf } from './phone-home-sites.mjs';
-import { dayName, fullDay, post } from './phone-home-words.mjs';
+import { dayName, daysBetween, fullDay, post } from './phone-home-words.mjs';
 import { ValidationError } from './store.mjs';
 
 const OLD = 2; // old questions shown at once
+const CARDS = 4; // news and what's known about an app, together
+const WAIT = 2500; // the registries answer in a second, or not at all
 const nobody = () => new ValidationError('That product was removed or never existed.');
 
 // Every product, named as the feed names them, and the shown repos that aren't part of one.
@@ -34,9 +37,9 @@ export function productList({ sites, products, shown }) {
 }
 
 // Pure: everything read → the answer.
-export function buildHome({ of = '', today, all, feed, sites = [], uptime = new Map(), talk = {}, stars = [], ownerOf = () => null, usage = null, errors = [] }) {
+export function buildHome({ of = '', today, all, feed, sites = [], uptime = new Map(), talk = {}, stars = [], ownerOf = () => null, usage = null, apps = [], errors = [] }) {
   const own = Boolean(of);
-  const ctx = { today, own, login: talk.login || '' };
+  const ctx = { today, own, login: talk.login || '', site: of.startsWith('site:') ? of.slice(5) : of.startsWith('product:') ? of : 'all' };
   const waiting = waitingPeople(talk, { ownerOf, today });
   const failed = failedNeeds(feed.items, { today, own });
   const needs = [...downNeeds(sites, uptime), ...limitNeeds(feed.warnings || []), ...questionNeeds(waiting, today), ...failed];
@@ -49,18 +52,26 @@ export function buildHome({ of = '', today, all, feed, sites = [], uptime = new 
 
   const news = happened({ bits, day: lastCounted(sites), stars, back: backCards(sites, uptime, ctx), ctx });
   without(news.used);
+  const cards = [...needCards(needs), ...news.cards];
+  const known = storeCards(apps, { today, own, empty: !cards.length, starred: news.cards.some((c) => c.id === 'stars'), room: Math.max(0, CARDS - news.cards.length) });
+  // What a card has told isn't told again below it.
+  const told = new Set(known.flatMap((x) => x.tells));
+  without(new Set(bits.filter((b) => b.kind === 'ship' && b.entries.every((e) => told.has(e.event))).map((b) => b.id)));
   const minute = minuteRows({ bits, first: [...old.map((x) => x.row), searchRow(sites, ctx)].filter(Boolean), goals: news.goals, ctx });
   without(minute.used);
-  const top = sites.length ? topOf(sites, { today, uptime, own }) : null;
+  const visits = sites.length ? topOf(sites, { today, uptime, own }) : null;
+  // Nobody has ever been counted: what is known about the app leads, not a zero.
+  const top = visits && known.length && ![...visits.days, ...visits.before].some(Boolean) ? null : visits;
   const list = own ? null : sitesList(sites, ctx);
-  const main = [...needCards(needs), ...news.cards];
   const money = sites.length ? moneyPair(sites, { today, own, usage, warned: (feed.warnings || []).some((w) => w.source === 'hosting') }) : null;
   return {
     site: of.startsWith('site:') ? of.slice(5) : 'all', of, today, date: fullDay(today),
     products: all.map((p) => ({ key: p.key, name: p.label, site: p.site, host: p.host })),
     top,
     cards: [
-      ...(main.length ? main : [quiet({ top, empty: !top && !bits.length && !minute.rows.length, errors, name: own ? all.find((p) => p.key === of)?.label : '', today })]),
+      ...cards,
+      ...(cards.length || (known.length && !errors.length && !visits?.late) ? [] : [quiet({ top: visits, empty: !visits && !bits.length && !minute.rows.length, errors, name: own ? all.find((p) => p.key === of)?.label : '', today })]),
+      ...known.map((x) => x.card),
       ...[list, money, minute.rows.length ? { type: 'list', id: 'minute', title: 'If you have a minute', rows: minute.rows } : null].filter(Boolean),
     ],
     end: { title: 'That’s everything', text: needs.length ? `Of all this, ${needs[0].who} comes first.` : errors.length ? 'Some of it couldn’t be read just now.' : 'Nothing here needs you.' },
@@ -76,7 +87,7 @@ function quiet({ top, empty, errors, name, today }) {
   return post({ id: 'quiet', name: name || 'Your products', when: dayName(today, today), title: say[0], text: say[1] });
 }
 
-export function createPhoneHome({ feed, calendar, store, products = null, metrics = null, history = null, uptime = null, githubDbPath = () => null, now = () => new Date() }) {
+export function createPhoneHome({ feed, calendar, store, products = null, metrics = null, history = null, uptime = null, githubDbPath = () => null, registeredOn = null, now = () => new Date() }) {
   async function home({ site = 'all', of = site === 'all' ? '' : `site:${site}` } = {}) {
     const errors = [];
     const attempt = async (name, fn, none) => {
@@ -126,7 +137,22 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
     const counted = await newcomers;
     errors.push(...counted.errors);
     const part = isRepo ? { ...got, items: ofRepo(got.items, of), warnings: (got.warnings || []).filter((w) => w.product.key === of) } : { ...got, items: [...counted.items, ...got.items].sort((a, b) => b.date.localeCompare(a.date)) };
-    return buildHome({ of, today, all, feed: part, sites, uptime: up, talk, stars, ownerOf, usage: saved.fly?.usage, errors: [...(got.errors || []), ...errors] });
+    // What anybody can see about each product: its listings as they were last checked, and its stars.
+    const tracked = new Map((saved.extensions || []).map((x) => [x.id, x]));
+    const apps = all.filter((p) => !of || p.key === of).map((p) => {
+      const parts = list.filter((x) => p.key === `product:${x.id}` || (p.site && x.siteId === p.site));
+      const names = p.key.startsWith('repo:') ? [p.key.slice(5)] : parts.flatMap((x) => x.repos || []);
+      return { product: p, listings: [...new Set(parts.flatMap((x) => x.extensionIds || []))].map((id) => tracked.get(id)).filter(Boolean), repos: (repos || []).filter((r) => names.includes(r.name)) };
+    });
+    const answer = buildHome({ of, today, all, feed: part, sites, uptime: up, talk, stars, ownerOf, usage: saved.fly?.usage, apps, errors: [...(got.errors || []), ...errors] });
+    const at = answer.cards.findIndex((c) => c.id === 'quiet');
+    // Nothing at all to say about a website: at least since when it has its name.
+    if (at >= 0 && registeredOn && !answer.errors.length) {
+      const soon = (p) => Promise.race([registeredOn(p.host), new Promise((done) => { setTimeout(done, WAIT, '').unref?.(); })]).catch(() => '');
+      const found = (await Promise.all(mine.filter((p) => p.host && !p.demo).slice(0, 2).map(async (product) => ({ product, date: await soon(product) })))).filter((x) => x.date && daysBetween(x.date, today) >= 0);
+      answer.cards.splice(at + 1, 0, ...found.map(({ product, date }) => domainCard(date, { product, today })));
+    }
+    return answer;
   }
   return { home };
 }
