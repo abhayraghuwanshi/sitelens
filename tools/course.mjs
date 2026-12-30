@@ -37,6 +37,8 @@ export const MODULES = [
       { slug: 'hotjar-alternatives', name: 'Hotjar alternatives' },
       { slug: 'seo-tools-compared', name: 'SEO tools compared' },
       { slug: 'semrush-alternatives', name: 'Semrush alternatives' },
+      { slug: 'dashboard-for-multiple-products', name: 'One dashboard for several products' },
+      { slug: 'multiple-apps-app-store-connect', name: 'All your App Store apps in one place' },
       { slug: 'kauzl-vs-plausible', name: 'Kauzl vs Plausible' },
       { slug: 'website-traffic-checker', name: 'Check any website’s traffic' },
       { slug: 'similarweb-alternatives', name: 'Similarweb alternatives' },
@@ -49,6 +51,7 @@ export const MODULES = [
     teaches: 'Turn reports into answers, and know when a change worked.',
     lessons: [
       { slug: 'simple-google-analytics-dashboard', name: 'A simpler GA4 dashboard' },
+      { slug: 'app-store-google-analytics-github', name: 'App Store, Analytics and GitHub together' },
       { slug: 'ga4-bigquery-export', name: 'Connect GA4 to BigQuery' },
       { slug: 'did-a-website-change-work', name: 'Did a website change work?' },
       { slug: 'google-update-traffic-drop', name: 'Was it a Google update?' },

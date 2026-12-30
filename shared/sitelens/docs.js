@@ -479,6 +479,7 @@ export const DOCS = [
     notes: [
       { title: 'Only want ratings?', text: 'Ratings and versions need no key. Add your app by its App Store link under Stores.' },
     ],
+    more: { href: 'https://kauzl.com/guides/multiple-apps-app-store-connect/', label: 'Seeing all your apps in one place' },
   },
   {
     key: 'bing', slug: 'bing-webmaster-tools', group: 'Search and AI', brand: 'bing', title: 'Bing Webmaster Tools',
