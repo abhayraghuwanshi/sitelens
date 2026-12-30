@@ -2845,6 +2845,13 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .nx .nx-fe-who.own > :is(i, .nx-fe-logo) { position: static; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 50%; }
 .nx .nx-fe-who.own > i { border: 0; }
 .nx .nx-fe-who.own .brand-tile svg { width: 20px; height: 20px; }
+/* A product's next post in a row: no line between, and only where it came from. */
+.nx-fe.goes-on { padding-bottom: 6px; border-bottom: 0; }
+.nx-fe.goes-on + .nx-fe { padding-top: 10px; }
+.nx-fe-who.more { height: auto; }
+.nx .nx-fe-who.own.more > :is(i, .nx-fe-logo) { width: 26px; height: 26px; margin: -2px auto 0; }
+.nx .nx-fe-who.own.more .brand-tile svg { width: 15px; height: 15px; }
+.nx-fe.goes-on + .nx-fe > .nx-fe-acts { top: 3px; }
 .nx-ask-post, .nx-ask-talk p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .nx-ask-post { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .nx-ask-post small { color: var(--text-2); font-size: var(--text-sm); }
@@ -2868,6 +2875,9 @@ table.data.tl-sched tbody tr.clickable:hover .tl-sched-go { color: var(--text); 
 .pc-num.warn { --pc: var(--warning-ink); }
 .pc-num { display: grid; gap: 18px; margin: 5px 0 3px; padding: 14px 18px 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); font-variant-numeric: tabular-nums; }
 .pc-fig { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); align-items: center; gap: 14px; }
+/* Without a graph a number needs no room beside it, and several stand side by side. */
+.pc-fig:not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr); }
+.pc-num.many:not(:has(> .pc-fig > :nth-child(2))) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 .pc-say { display: grid; gap: 2px; font-size: var(--text-md); line-height: 1.4; }
 .pc-say b { font-size: var(--text-3xl); font-weight: 650; line-height: 1.15; letter-spacing: -.01em; }
 .pc-plot { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 9px; padding-top: 6px; }

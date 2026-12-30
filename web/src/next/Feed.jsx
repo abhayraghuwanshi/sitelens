@@ -28,6 +28,30 @@ function only(item, source) {
   return !entries.length ? null : entries.length === item.entries.length ? item : { ...item, entries };
 }
 
+// One listing's figures (people using it, its rating) are one post, not one each.
+function oneEach(apps) {
+  const out = [];
+  for (const a of apps) {
+    const same = a.figure && !a.quote && out.find((x) => x.figures.length && !x.quote && x.link === a.link && x.product.key === a.product.key);
+    if (same) same.figures.push(a.figure);
+    else out.push({ ...a, figures: a.figure ? [a.figure] : [] });
+  }
+  return out;
+}
+
+// The days' posts in one list: in a day each product's are together, in the order the products first
+// come up. Only the first of a product's posts in a row shows whose they are (`more` on the rest), so
+// a logo isn't repeated down the page.
+function inRows(days, apps, items) {
+  const on = (date) => (x) => x.date === date;
+  const posts = days.flatMap((date) => {
+    const by = new Map();
+    for (const post of [...oneEach(apps.filter(on(date))).map((app) => ({ date, app, of: app.product.key })), ...items.filter(on(date)).map((item) => ({ date, item, of: item.product.key }))]) by.set(post.of, [...(by.get(post.of) || []), post]);
+    return [...by.values()].flat();
+  });
+  return posts.map((post, i) => ({ ...post, more: posts[i - 1]?.of === post.of, last: posts[i + 1]?.of !== post.of }));
+}
+
 function dayName(date, today) {
   const back = Math.round((Date.parse(today) - Date.parse(date)) / 86_400_000);
   const as = (o) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
@@ -70,14 +94,10 @@ export function Feed({ feed, own = false, children }) {
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
         : !items.length && !known.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here.</p>
         : !days.length ? !nearlyFull.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
-        : days.slice(0, shown).map((date) => {
+        : inRows(days.slice(0, shown), apps, picked).map(({ date, app, item, more, last }) => {
+          if (app) return <AppPost key={app.id} a={app} own={own} more={more} last={last} />;
           const [name, on] = dayName(date, feed.data.today);
-          return (
-            <div key={date}>
-              {apps.filter((a) => a.date === date).map((a) => <AppPost key={a.id} a={a} own={own} />)}
-              {picked.filter((x) => x.date === date).map((x) => <Entry key={x.id} item={x} own={own} when={[Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]} />)}
-            </div>
-          );
+          return <Entry key={item.id} item={item} own={own} more={more} last={last} when={[Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]} />;
         })}
       {days.length > shown && <Earlier key={shown} auto={own || !oneColumn()} onMore={() => setShown(shown + DAYS_AT_ONCE)} />}
       {feed.data?.errors?.length > 0 && <p class="nx-stream-say">Some of this couldn’t be read just now: {feed.data.errors.join('; ')}</p>}
@@ -112,16 +132,16 @@ function Warning({ w, own }) {
 
 // What the stores say about an app: when it first came out, who uses it, its newest version, its ratings.
 const APP_LOOK = { first: ['First release', 'release'], users: ['In use', 'download'], version: ['Newest version', 'extension'], ratings: ['Ratings', 'star'], stars: ['Stars', 'star'] };
-function AppPost({ a, own }) {
+function AppPost({ a, own, more, last }) {
   const [what, look] = APP_LOOK[a.about];
-  const [name, others] = whoIs(a.product, [a], own);
+  const [name, others] = whoIs(a.product, [a], own || more);
   return (
-    <article class={`nx-fe k-app${a.url ? ' has-out' : ''}`}>
+    <article class={`nx-fe k-app${a.url ? ' has-out' : ''}${!own && !last ? ' goes-on' : ''}`}>
       <a class="nx-fe-open" href={a.link} aria-label={`${a.product.label}: ${a.title}`} />
-      <Who product={a.product} brand={brandOf([a])} own={own} look={look} />
+      <Who product={a.product} brand={brandOf([a])} own={own} more={more} look={look} />
       <div class="nx-fe-main">
-        <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>{a.when.charAt(0).toUpperCase() + a.when.slice(1)}</span><span class="nx-pill">{what}</span></span>
-        {a.figure ? <NumberCard figures={[a.figure]} /> : <span class="nx-fe-line">{a.title}</span>}
+        <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>{a.when.charAt(0).toUpperCase() + a.when.slice(1)}</span>{a.figures.length < 2 && a.figures[0]?.label !== what && <span class="nx-pill">{what}</span>}</span>
+        {a.figures.length ? <NumberCard figures={a.figures} /> : <span class="nx-fe-line">{a.title}</span>}
         {a.quote && <span class="nx-fe-quote"><span>{a.quote}</span></span>}
         {a.text && <small>{a.text}</small>}
       </div>
@@ -152,10 +172,11 @@ export function NewsMark({ name, size = 11 }) {
 }
 
 // Whose news it is, with where it came from in the corner. In one product's own feed (`own`) its logo
-// would only repeat, so the place it came from stands there by itself.
-function Who({ product, brand, own, look }) {
+// would only repeat, so the place it came from stands there by itself; under a post of the same product
+// (`more`) too, smaller.
+function Who({ product, brand, own, more, look }) {
   const from = (size) => (hasBrand(brand) ? <span class="nx-fe-logo"><BrandTile name={brand} /></span> : <NewsMark name={look} size={size} />);
-  if (own) return <span class="nx-fe-who own">{from(18)}</span>;
+  if (own || more) return <span class={own ? 'nx-fe-who own' : 'nx-fe-who own more'}>{from(own ? 18 : 14)}</span>;
   return (
     <span class="nx-fe-who">
       <SiteIcon site={{ id: product.site, label: product.label, host: product.site ? product.host : '', demo: product.demo }} />
@@ -164,7 +185,7 @@ function Who({ product, brand, own, look }) {
   );
 }
 
-function Entry({ item, own, when: [name, on] }) {
+function Entry({ item, own, more, last, when: [name, on] }) {
   const { product, kind, entries, date } = item;
   const alert = entries.find((e) => e.alert);
   const brand = brandOf(entries);
@@ -177,14 +198,14 @@ function Entry({ item, own, when: [name, on] }) {
     : alert ? `#/inbox?tab=alerts&open=${encodeURIComponent(alert.alert)}` : pushPanel({ kind: 'ask', key: item.id });
   const tie = aroundText(item.around) || afterText(item.after);
   const what = whatText(kind, entries);
-  const [who, others] = whoIs(product, entries, own);
+  const [who, others] = whoIs(product, entries, own || more);
   const from = placesOf(entries, brandNames).join(', ');
   const figures = figuresOf(kind, entries);
   const url = out(entries);
   return (
-    <article class={`nx-fe k-${kind}${url ? ' has-out' : ''}`}>
+    <article class={`nx-fe k-${kind}${url ? ' has-out' : ''}${!own && !last ? ' goes-on' : ''}`}>
       {href && <a class="nx-fe-open" href={href} onClick={() => remember(item)} aria-label={`${product.label}: ${what}${from && `, ${from}`}, ${name}`} />}
-      <Who product={product} brand={brand} own={own} look={lookOf(kind, entries)} />
+      <Who product={product} brand={brand} own={own} more={more} look={lookOf(kind, entries)} />
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>{who}</b> {others && `${others} · `}<span title={on}>{name}</span><span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>{entries.some((e) => e.unread) && <em>New</em>}</span>
         {figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} day={name} date={date} /> : <Body entries={entries} product={product} />}
