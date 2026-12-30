@@ -396,6 +396,14 @@ footer.foot .small { grid-column: 1 / -1; margin: 0; font-size: 13px; }
 .content.article .ls-table thead th { background: var(--sunk); }
 .content.article .ls-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--sunk) 55%, transparent); }
 .content.article .ls-table tr:last-child td { border-bottom: 0; }
+/* On a phone a wide table scrolls inside its own box, never the page; the first column stays put. */
+@media (max-width: 680px) {
+  .content.article .ls-table table { display: block; overflow-x: auto; }
+  .content.article .ls-table th, .content.article .ls-table td { padding: 10px 12px; }
+  .content.article .ls-table :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+  .content.article .ls-table thead th:first-child { background: var(--sunk); }
+  .content.article .ls-table tbody tr:nth-child(even) td:first-child { background: color-mix(in srgb, var(--sunk) 55%, var(--surface)); }
+}
 .ls-steps .steps-list { padding: 4px 0 0; }
 /* "Choose X if / Choose Y if": two cards side by side. */
 .ls-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 56px; }
