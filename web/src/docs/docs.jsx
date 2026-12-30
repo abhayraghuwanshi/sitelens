@@ -113,10 +113,14 @@ export const DOCS = [
     key: 'cloudflare', group: 'Your numbers', brand: 'cloudflare', title: 'Cloudflare Web Analytics',
     intro: 'Visits, pages, countries and where people came from, for sites with Cloudflare’s Web Analytics on. Used for a site that has no Google Analytics.',
     steps: [
+      { title: 'Use Connect Cloudflare if you see it', body: 'Cloudflare asks to let Kauzl read your analytics and your list of sites. Allow it and you’re done. If the button isn’t there, or Cloudflare turns you away, make a token.' },
       { title: 'Create an API token', body: 'My Profile → API Tokens → Create Token → Custom token. Give it two permissions: Account → Account Analytics → Read, and Account → Account Settings → Read, which is how Kauzl finds your sites.', href: 'https://dash.cloudflare.com/profile/api-tokens', cta: 'Cloudflare tokens' },
-      { title: 'Paste it in Kauzl', body: 'Kauzl matches the sites in that account to yours by domain.' },
+      { title: 'Paste it in Kauzl', body: 'Give it on Kauzl’s Cloudflare page and press Save.' },
     ],
-    notes: [{ title: 'What Cloudflare counts', text: 'Visits, not people. Its numbers are estimates, so small ones come in tens, and it keeps about six months of them.' }],
+    notes: [
+      { title: 'Which site is which', text: 'Kauzl matches the sites in your Cloudflare account to yours by domain. You can pick another by hand.' },
+      { title: 'What Cloudflare counts', text: 'Visits, not people. Its numbers are estimates, so small ones come in tens, and it keeps about six months of them.' },
+    ],
   },
   {
     key: 'metrics', group: 'Your numbers', icon: 'database', title: 'Your own database',
