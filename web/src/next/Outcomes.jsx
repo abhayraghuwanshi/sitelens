@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
-import { useAsync, usePersistent } from '../hooks.js';
+import { useAsync, usePersistent, navigate } from '../hooks.js';
 import { Segmented, SegmentedAsMenu, Loading, ErrorState } from '../components/ui.jsx';
 import { LineChart } from '../charts/LineChart.jsx';
 import { Icon } from '../components/icons.jsx';
@@ -17,13 +17,13 @@ const pct = (v) => (v === null || v === undefined ? '–' : `${(v * 100).toFixed
 const short = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const SOURCE_LABEL = { event: 'Site event', page: 'Page visited', installs: 'Store installs', downloads: 'Release downloads', stars: 'GitHub stars', pulls: 'Pull requests', deploys: 'Deploys' };
 
-export function OutcomesPage({ site, params, back }) {
+export function OutcomesPage({ site, params }) {
   const [saved, setSaved] = usePersistent('outcomesRange', '28d');
   const wanted = params.get('range') || saved;
   const range = RANGES.some((r) => r.key === wanted) ? wanted : '28d';
   const pick = (key) => {
     setSaved(key);
-    location.hash = `/site/${site.id}/outcomes?range=${key}`;
+    navigate(`/site/${site.id}/outcomes?range=${key}`);
   };
   const products = useAsync(() => api.get('/products'), []);
   const product = products.data?.products?.find((p) => p.siteId === site.id);
@@ -34,7 +34,7 @@ export function OutcomesPage({ site, params, back }) {
   else body = <OutcomeBody key={`${product?.id || `site:${site.id}`}:${range}`} site={site} product={product} range={range} />;
 
   return (
-    <Page title="Goals" back={back}
+    <Page title="Goals"
       sub={`What ${site.label}’s visits led to, what stands out, and where people drop off`}
       time={<Segmented label="Period" value={range} options={RANGES} onChange={pick} />}>
       {body}

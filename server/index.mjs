@@ -14,8 +14,10 @@ import { createBigQuery, BigQueryError } from './bigquery.mjs';
 import { createEngines, EngineError } from './engines.mjs';
 import { listAccountSummaries, listDataStreams, GaApiError } from '../shared/sitelens/ga4.js';
 import { listSearchSites } from '../shared/sitelens/gsc.js';
-import { githubOverview, githubRepo, githubRepoList, githubStatus, HISTORY_RANGES, historyRange, SourceError } from './github.mjs';
+import { githubLastWords, githubOverview, githubRepo, githubRepoList, githubRepoSeries, githubStarDays, githubStatus, HISTORY_RANGES, historyRange, SourceError } from './github.mjs';
+import { periodBefore, repoStories, repoStory } from './github-story.mjs';
 import { createExtensionTracker, extensionView, STORES } from './cws.mjs';
+import { storeStory } from './store-story.mjs';
 import { listingAnalytics, listingInstallDays, findListingProperty, listProperties } from './cws-ga.mjs';
 import { createAppStore, appStoreRoutes } from './app-store.mjs';
 import { isApp } from '../shared/stores.js';
@@ -51,7 +53,7 @@ import { createNetlify, netlifyRoutes } from './netlify.mjs';
 import { createMentions, mentionRoutes } from './mentions.mjs';
 import { createFirebase, firebaseRoutes } from './firebase.mjs';
 import { createAiSearch, aiSearchRoutes, ENGINES, ENGINE_ON } from './ai-search.mjs';
-import { createCalendar, calendarRoutes } from './calendar.mjs';
+import { addDays, createCalendar, calendarRoutes } from './calendar.mjs';
 import { storyRoutes, createStory } from './story.mjs';
 import { createTodos, todoRoutes } from './todos.mjs';
 import { createTodoContext } from './todo-context.mjs';
@@ -146,6 +148,12 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     return match.id;
   }
 
+  async function listingNumbers(id, range, fresh) {
+    const propertyId = await listingProperty(id);
+    return sourceCache.wrap(`listing:${propertyId}:${range.key}:${range.end}`, 10 * 60_000, fresh, async () =>
+      ({ range, ...(await listingAnalytics({ token: await auth.installsToken(), propertyId, range })) }));
+  }
+
   // Installs per day of one listing: App Store downloads from Apple's reports (null
   // where a day isn't in yet), an extension's from its store-listing property.
   async function installDays(id, dates) {
@@ -211,6 +219,15 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const funnelSuggest = createFunnelSuggest({ store, engines, getToken: githubToken, vercel, fetchImpl });
   const articles = createArticles({ auth, store, getToken: githubToken, vercel, cacheDb, fetchImpl });
   const annotations = createAnnotations({ store, githubDbPath: () => (github.hasDb() ? github.dbPath : null), extensions });
+  // What each site's product put out in a period and the day before: its posts, its repos' releases, its apps' versions.
+  async function putOut(siteIds, range) {
+    const products = (await store.get()).products || [];
+    return new Map(await Promise.all(siteIds.map(async (id) => {
+      const own = products.filter((p) => p.siteId === id);
+      const scopes = [`site:${id}`, ...own.flatMap((p) => [...(p.repos || []).map((r) => `repo:${r}`), ...(p.extensionIds || []).map((e) => `ext:${e}`)])];
+      return [id, await annotations.list({ from: addDays(range.start, -1), to: range.end, scopes })];
+    })));
+  }
   const editor = createArticleEditor({ auth, store, articles, annotations, getToken: githubToken, env, fetchImpl });
   const vitals = createVitals({ dbPath: join(store.dir, 'vitals.db'), store, env, getToken: () => auth.token(), bigquery, fetchImpl, deployedAt: () => newestDeploys() });
   const siteConfig = createSiteConfig({ dir: join(store.dir, 'config'), cacheDb, repos: async (site) => (await siteRepoScope(site)).repos, getToken: githubToken, fetchImpl });
@@ -355,7 +372,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...pageJourneyRoutes({ journey: pageJourney, siteOr404 }),
     ...vercelRoutes({ vercel, store, siteOr404, auth }),
     ...hostingRoutes({ hosting, siteOr404 }),
-    ...databaseRoutes({ databases, siteOr404 }),
+    ...databaseRoutes({ databases, siteOr404, numbers: timelineJobs.byDatabase, notes: putOut }),
     ...supabaseRoutes({ supabase }),
     ...appStoreRoutes({ appStore }),
     ...plausibleRoutes({ plausible, store, siteOr404, auth }),
@@ -599,7 +616,33 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         return { siteId: site.id, label: site.label || site.host, host: site.host || '', repos: scope.repos, note: scope.note };
       })),
     })],
-    ['GET', /^\/api\/github\/repo$/,async ({ query }) => githubRepo(githubDb(), query.get('name') || '', query.get('range') || '28d')],
+    // Every repo in a sentence, those with news first, and who waits for you. ?site= only that site's.
+    ['GET', /^\/api\/github\/stories$/, async ({ query }) => {
+      const site = query.get('site') && (await store.sites()).find((s) => s.id === query.get('site'));
+      const scope = site ? await siteRepoScope(site) : null;
+      const [path, names] = [githubDb(), scope && new Set(scope.repos)];
+      const all = githubOverview(path, query.get('range') || '28d', names);
+      const { range } = all;
+      const stars = githubStarDays(path, names && [...names], [addDays(range.start, -1), range.end]);
+      const { login, issues } = githubLastWords(path);
+      return { range, scope, blocked: all.issuesBlocked, ...repoStories(all, { starsBy: new Map(stars.repos.map((r) => [r.name, r.days])), people: stars.people, words: issues, login, today: range.end }) };
+    }],
+    // One repo told in full.
+    ['GET', /^\/api\/github\/story$/, async ({ query }) => {
+      const [path, name] = [githubDb(), query.get('name') || ''];
+      const x = githubRepo(path, name, query.get('range') || '28d');
+      const { range, repo } = x;
+      const { repos: [stars], people } = githubStarDays(path, [name], [addDays(range.start, -1), ...range.dates]);
+      const { login, issues } = githubLastWords(path);
+      const earlier = periodBefore(range);
+      const [was] = githubRepoSeries(path, [name], earlier);
+      const counted = (since) => since && since <= earlier.start;
+      const { repos: [wereStars] } = githubStarDays(path, [name], [addDays(earlier.start, -1), earlier.end]);
+      const [first, last] = wereStars.days;
+      const notes = await annotations.list({ from: addDays(range.start, -1), to: range.end, scopes: [`repo:${name}`] });
+      const before = { ...(Number.isFinite(first) && Number.isFinite(last) ? { stars: Math.max(0, last - first) } : {}), ...(counted(repo.since.downloads) ? { downloads: was.downloads } : {}), ...(counted(repo.since.traffic) ? { uniques: was.uniques } : {}) };
+      return { range, story: repoStory(x, { starDays: stars.days, who: people.filter((p) => p.at >= range.start), before, words: issues, login, today: range.end, notes }) };
+    }],
 
     ['GET', /^\/api\/extensions$/, async ({ query }) => {
       const range = historyRange(query.get('range') || '28d');
@@ -607,9 +650,25 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       // An app's downloads in the period go beside the extensions' users in the list.
       const list = await Promise.all((await extensions.list()).map(async (e) => {
         const app = isApp(e.id) ? await appStore.view(e.id, range) : null;
-        return { ...extensionView(e, range), ...(app ? app.status === 'ready' ? { downloads: app.downloads, downloadsBefore: app.previous, downloadDays: app.days } : { downloads: null } : {}) };
+        return { ...extensionView(e, range), story: storeStory(e, { range, today: range.end, app }) };
       }));
       return { range, extensions: list, login: { available: oauthAvailable, ...installs } };
+    }],
+    // One listing told in full: its downloads from Apple, or its installs from its store page's Analytics.
+    ['GET', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})\/story$/, async ({ match, query }) => {
+      const range = historyRange(query.get('range') || '28d');
+      const ext = (await extensions.list()).find((e) => e.id === match[1]);
+      if (!ext) throw new SourceError('Unknown extension.', { kind: 'notfound' });
+      const { oauthAvailable, installs: login = null } = await auth.status();
+      const notes = await annotations.list({ from: addDays(range.start, -1), to: range.end, scopes: [`ext:${ext.id}`] });
+      const more = { range, today: range.end, notes, login: { available: oauthAvailable, ...login } };
+      if (isApp(ext.id)) {
+        await appStore.freshen();
+        more.app = await appStore.view(ext.id, range);
+      } else if ((ext.store || 'chrome') === 'chrome') {
+        try { more.installs = await listingNumbers(ext.id, range, query.has('fresh')); } catch (err) { more.installsError = { kind: err.kind || '', message: err.message, hint: err.hint || '' }; }
+      }
+      return { range, story: storeStory(ext, more) };
     }],
     ['POST', /^\/api\/extensions$/, async ({ body }) => { const it = await extensions.add(body.id, body.label, body.store); if (isApp(it.id)) appStore.added(); return it; }],
     ['DELETE', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})$/, async ({ match }) => {
@@ -618,9 +677,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }],
     ['GET', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})\/analytics$/, async ({ match, query }) => {
       const range = historyRange(query.get('range') || '28d');
-      const propertyId = await listingProperty(match[1]);
-      return sourceCache.wrap(`listing:${propertyId}:${range.key}:${range.end}`, 10 * 60_000, query.has('fresh'), async () =>
-        ({ range, ...(await listingAnalytics({ token: await auth.installsToken(), propertyId, range })) }));
+      return listingNumbers(match[1], range, query.has('fresh'));
     }],
     ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})\/refresh$/, async ({ match }) => extensions.snapshot(match[1])],
     ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})\/import$/, async ({ match, body }) => extensions.importCsv(match[1], body.filename, body.csv)],

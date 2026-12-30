@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { formatRelative } from '@shared/format.js';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { dayLabel } from '../GitHub.jsx';
+import { dayLabel } from '../../day.js';
 import { Access, CHANGED, Facts, Section } from './ConnectionKit.jsx';
 
 const AGAIN = 4000; // how often to ask while reports are being read

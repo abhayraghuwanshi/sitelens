@@ -11,6 +11,7 @@ import { SqlQuery, exampleFor } from '../pages/settings/SqlQuery.jsx';
 import { notYet, placeHref } from './feed-sources.js';
 import { sentQuery } from './RunQuery.jsx';
 import { Page } from './Page.jsx';
+import { finish, go, goBack } from './trail.js';
 
 export const GITHUB_METRICS = { views: 'Repository views', pulls: 'Open pull requests', issues: 'Open issues', releases: 'Releases' };
 const SOURCES = [
@@ -24,16 +25,16 @@ export const jobsPath = (site) => `#/site/${encodeURIComponent(site.id)}/jobs`;
 // Add to your feed, on its own page: a place you use, or a number of your own (where it comes from, a try, then
 // a name). What was picked is in the address, so Back works and adding a database can return here.
 export function NewJob({ site, params }) {
-  const back = jobsPath(site);
+  const jobs = jobsPath(site);
   const url = `/sites/${site.id}/timeline-jobs`;
   const data = useAsync(() => api.get(url), [url]);
   const type = SOURCES.some((s) => s.key === params.get('new')) ? params.get('new') : '';
-  if (data.error) return <Page title="Add to your feed" back={{ href: back, label: 'Sources' }}><ErrorState error={data.error} onRetry={data.reload} /></Page>;
+  if (data.error) return <Page title="Add to your feed"><ErrorState error={data.error} onRetry={data.reload} /></Page>;
   const places = data.data ? notYet(data.data.automatic || []) : [];
   const numbers = (
     <div class="provider-grid" role="group" aria-label="Where the number comes from">
       {SOURCES.map((s) => (
-        <a key={s.key} class={`provider${s.key === type ? ' on' : ''}`} aria-current={s.key === type ? 'true' : undefined} href={`${back}?new=${s.key}`}>
+        <a key={s.key} class={`provider${s.key === type ? ' on' : ''}`} aria-current={s.key === type ? 'true' : undefined} href={`${jobs}?new=${s.key}`}>
           <BrandIcon name={s.key} title={s.label} />
           <span class="tl-add-b"><b>{s.label}</b><small>{s.fact}</small></span>
         </a>
@@ -41,20 +42,20 @@ export function NewJob({ site, params }) {
     </div>
   );
   if (type) return (
-    <Page title="Add a number of your own" sub="Kauzl reads it once a day. It becomes a post in your feed and a line in Trends." back={{ href: `${back}?new=1`, label: 'Add to your feed' }}>
+    <Page title="Add a number of your own" sub="Kauzl reads it once a day. It becomes a post in your feed and a line in Trends.">
       <div class="stack gap-16 tl-newjob">
         {numbers}
         {!data.data ? <Loading height={240} /> : (
           <Card>
             <JobForm key={type} type={type} site={site} url={url} lists={data.data} db={params.get('db')} query={params.has('sent') ? sentQuery(params.get('db')) : ''}
-              onCancel={() => { location.hash = back; }} onSaved={(job) => { location.hash = `${back}?job=${encodeURIComponent(`job:${job.id}`)}`; }} />
+              onCancel={goBack} onSaved={(job) => finish(`${jobs}?job=${encodeURIComponent(`job:${job.id}`)}`)} />
           </Card>
         )}
       </div>
     </Page>
   );
   return (
-    <Page title="Add to your feed" sub={`Pick what you want to hear about ${site.label}.`} back={{ href: back, label: 'Sources' }}>
+    <Page title="Add to your feed" sub={`Pick what you want to hear about ${site.label}.`}>
       <div class="stack tl-jobs tl-newjob">
         {!data.data ? <Loading height={240} /> : places.length > 0 && (
           <section class="tl-add-sec" aria-labelledby="add-place">
@@ -62,7 +63,7 @@ export function NewJob({ site, params }) {
             <ul class="tl-src-list">
               {places.map((p) => (
                 <li key={p.id}>
-                  <a class="tl-src" href={placeHref(p, site, 'jobs')}>
+                  <a class="tl-src" href={placeHref(p, site)}>
                     <BrandIcon name={p.brand || p.id} title={p.label} />
                     <span class="tl-src-b"><b>{p.label}</b><small>{p.fact}</small></span>
                     <span class="tl-src-go">Connect →</span>
@@ -264,7 +265,7 @@ function SqlFields({ form, set, start, field, site, saved }) {
   const ds = dbs.find((d) => d.id === form.dataSource);
   const pickDb = (e) => {
     const id = e.currentTarget.value;
-    if (id === '+') { location.hash = add; return; }
+    if (id === '+') { go(add); return; }
     // A query you haven't touched changes to the new database's SQL.
     const next = dbs.find((d) => d.id === id);
     set({ dataSource: id, sql: exampleFor(kinds, next) });

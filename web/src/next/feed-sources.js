@@ -18,9 +18,8 @@ export const PLACES = [
 ];
 const COUNTS_VISITS = ['analytics', ...PLACES.filter((p) => p.instead).map((p) => p.id)];
 
-// `from`: where it goes back to when it's saved, Trends ('1') or Sources ('jobs').
-export const placeHref = (place, site, from = '1') => place.href
-  || (place.add ? `#/site/${encodeURIComponent(site.id)}/traffic?add=${place.add}` : `#/account?${new URLSearchParams({ tab: 'sites', edit: site.id, timeline: from, part: place.part })}`);
+export const placeHref = (place, site) => place.href
+  || (place.add ? `#/site/${encodeURIComponent(site.id)}/traffic?add=${place.add}` : `#/account?${new URLSearchParams({ tab: 'sites', edit: site.id, part: place.part })}`);
 
 // The places that aren't in this site's feed yet.
 export function notYet(connected) {

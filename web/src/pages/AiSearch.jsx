@@ -5,7 +5,7 @@ import { useAsync } from '../hooks.js';
 import { Card, KpiStrip, Loading, ErrorState, Segmented, Empty } from '../components/ui.jsx';
 import { LineChart } from '../charts/LineChart.jsx';
 import { Icon } from '../components/icons.jsx';
-import { dayLabel } from './GitHub.jsx';
+import { dayLabel } from '../day.js';
 
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-muted)'];
 const nan = (v) => (v === null ? NaN : v);

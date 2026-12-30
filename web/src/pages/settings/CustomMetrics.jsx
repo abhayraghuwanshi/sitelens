@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
+import { finish, goBack } from '../../next/trail.js';
 import { Card, Loading, ErrorState } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
@@ -22,9 +23,12 @@ const blankMetric = (sites, sources, kinds) => ({
 
 // Account → Connections → Databases. One list (databases, then metrics) with
 // both Add buttons on top, or one form on its own: a form never sits under the list.
+//   ?source=new|<id>   add or edit a database
+//   ?edit=new|<id>     add or edit a metric
+//   &site=<id>         for that site, from its Trends or Databases; &timeline=jobs brings a new database to that site's new number
 export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   const status = useAsync(() => api.get('/metrics'), []);
-  const [view, setView] = useState(null); // { form: 'source' | 'metric', initial }
+  const [view, setView] = useState(null); // the form after the address's: a metric's new database, then the metric
   const [error, setError] = useState('');
   const real = sites.filter((s) => !s.demo && !s.shared);
   if (status.error) return <ErrorState error={status.error} onRetry={status.reload} />;
@@ -33,30 +37,24 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   // Metrics are SQL, so Upstash isn't one to read them from.
   const readable = dataSources.filter((d) => kinds[d.kind].sql);
 
-  // Links from Trends: ?edit=new|<metric id>&site=<id>&timeline=1, and from a new job
-  // that needs a database: ?source=new&site=<id>&timeline=jobs.
   const edit = params.get('edit');
   const requestedSite = real.find((s) => s.id === params.get('site'));
-  const returnToJobs = params.get('timeline') === 'jobs' && Boolean(requestedSite);
-  const fromTimeline = params.get('timeline') === '1' && Boolean(requestedSite);
+  const mine = requestedSite ? [requestedSite] : real;
+  const forJob = params.get('timeline') === 'jobs' && Boolean(requestedSite);
   const fromLink = edit === 'new' && real.length
-    ? (readable.length ? { form: 'metric', initial: blankMetric(requestedSite ? [requestedSite] : real, readable, kinds) } : { form: 'source', initial: null, then: 'metric' })
+    ? (readable.length ? { form: 'metric', initial: blankMetric(mine, readable, kinds) } : { form: 'source', initial: null, then: 'metric' })
     : metrics.find((m) => m.id === edit && m.from !== 'file') ? { form: 'metric', initial: metrics.find((m) => m.id === edit) } : null;
   const sourceParam = params.get('source');
-  // ?to=page comes from the Databases page and goes back to it.
   // ?platform=d1&accountId=…&databaseId=… fills the new form (a D1 database a .sitelens.yml names).
   const preset = params.get('platform') ? { platform: params.get('platform'), config: { accountId: params.get('accountId') || '', databaseId: params.get('databaseId') || '' } } : null;
-  const sourceLink = sourceParam === 'new' ? { form: 'source', initial: null, preset, back: true }
-    : dataSources.find((d) => d.id === sourceParam) ? { form: 'source', initial: dataSources.find((d) => d.id === sourceParam), back: true } : null;
-  const current = view || (view !== false ? sourceLink || fromLink : null);
+  const sourceLink = sourceParam === 'new' ? { form: 'source', initial: null, preset }
+    : dataSources.find((d) => d.id === sourceParam) ? { form: 'source', initial: dataSources.find((d) => d.id === sourceParam) } : null;
+  const current = view || sourceLink || fromLink;
+  const formLink = (query) => `#/account?${new URLSearchParams({ i: 'metrics', ...query })}`;
 
-  const backToTimeline = (siteId, id) => {
-    const query = new URLSearchParams({ by: 'metric' });
-    if (id) query.set('f', `metric:${id}`);
-    location.hash = `/site/${encodeURIComponent(siteId)}/timeline?${query}`;
-  };
-  const pageOf = (id) => { location.hash = id ? `#/databases?item=${encodeURIComponent(id)}` : '#/databases'; };
-  const toList = () => { setView(false); setError(''); status.reload(); };
+  // A new database opens on its own page, or in the number it was added for.
+  const pageOf = (saved) => (forJob ? `#/site/${encodeURIComponent(requestedSite.id)}/jobs?new=sql&db=${saved.id}` : `#/databases?item=${encodeURIComponent(saved.id)}`);
+  const inTrends = (m) => `#/site/${encodeURIComponent(m.siteId)}/timeline?${new URLSearchParams({ by: 'metric', f: `metric:${m.id}` })}`;
   const siteLabel = (id) => real.find((s) => s.id === id)?.label || id;
   // A file's inline D1 source shows the saved data source for the same database, which holds its token.
   const sourceName = (m) => (m.source.dataSource ? dataSources.find((d) => d.id === m.source.dataSource)?.name || 'Removed database'
@@ -66,23 +64,18 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   if (current?.form === 'source') {
     return (
       <DataSourceForm key={current.initial?.id || 'new'} initial={current.initial} preset={current.preset} kinds={kinds} sites={real} site={requestedSite?.id}
-        platforms={current.then === 'metric' || returnToJobs ? platforms.filter((p) => kinds[p.kind].sql) : platforms}
+        platforms={current.then === 'metric' || forJob ? platforms.filter((p) => kinds[p.kind].sql) : platforms}
         onDone={async (saved) => {
           // A site's sidebar shows Databases once it has one.
           if (saved) onChange();
-          if (returnToJobs) {
-            location.hash = `/site/${encodeURIComponent(requestedSite.id)}/jobs?new=sql${saved ? `&db=${saved.id}` : ''}`;
-            return;
-          }
           // Came here to add a metric with no database yet: carry on to the metric form.
           if (saved && current.then === 'metric' && real.length) {
             const fresh = await api.get('/metrics');
             status.reload();
-            setView({ form: 'metric', initial: { ...blankMetric(requestedSite ? [requestedSite] : real, fresh.dataSources.filter((d) => kinds[d.kind].sql), kinds), source: { dataSource: saved.id }, sql: exampleFor(kinds, saved) } });
-          } else if (saved && !current.initial) pageOf(saved.id);
-          else if (params.get('to') === 'page') pageOf(current.initial?.id);
-          else if (current.back) location.hash = '#/account?tab=integrations';
-          else toList();
+            setView({ form: 'metric', initial: { ...blankMetric(mine, fresh.dataSources.filter((d) => kinds[d.kind].sql), kinds), source: { dataSource: saved.id }, sql: exampleFor(kinds, saved) } });
+          } else if (saved && !current.initial) finish(pageOf(saved));
+          else if (view) setView(null);
+          else goBack();
         }} />
     );
   }
@@ -90,11 +83,7 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
     return (
       <MetricEditor initial={current.initial} sites={real} dataSources={readable} kinds={kinds}
         onAddSource={() => setView({ form: 'source', initial: null, then: 'metric' })}
-        onDone={(saved) => {
-          if (saved && fromTimeline) backToTimeline(saved.siteId, saved.id);
-          else if (!saved && fromTimeline) backToTimeline(requestedSite.id);
-          else toList();
-        }} />
+        onDone={(saved) => (saved && edit === 'new' && requestedSite ? finish(inTrends(saved)) : goBack())} />
     );
   }
 
@@ -112,14 +101,9 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   return (
     <div class="stack gap-16">
       <div class="row">
-        <button class="btn primary" type="button" onClick={() => setView({ form: 'source', initial: null })}>
-          <Icon name="plus" size={14} /> Add database
-        </button>
-        <button class="btn" type="button" disabled={!real.length}
-          title={real.length ? undefined : 'Add a site first; each metric belongs to one site.'}
-          onClick={() => (readable.length ? setView({ form: 'metric', initial: blankMetric(real, readable, kinds) }) : setView({ form: 'source', initial: null, then: 'metric' }))}>
-          <Icon name="plus" size={14} /> Add metric
-        </button>
+        <a class="btn primary" href={formLink({ source: 'new' })}><Icon name="plus" size={14} /> Add database</a>
+        {real.length ? <a class="btn" href={formLink({ edit: 'new' })}><Icon name="plus" size={14} /> Add metric</a>
+          : <button class="btn" type="button" disabled title="Add a site first; each metric belongs to one site."><Icon name="plus" size={14} /> Add metric</button>}
       </div>
       {error && <p class="nx-note-line bad m-0">{error}</p>}
 
@@ -141,7 +125,7 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
                 <span class="nx-conn-desc muted small">{!kinds[ds.kind].sql ? '' : used ? `${used} ${used === 1 ? 'metric' : 'metrics'}` : 'No metrics yet'}</span>
                 <span class="row gap-6 nowrap">
                   <a class="btn ghost" href={`#/databases?item=${ds.id}`}>Open</a>
-                  <button class="btn ghost" type="button" onClick={() => setView({ form: 'source', initial: ds })}>Edit</button>
+                  <a class="btn ghost" href={formLink({ source: ds.id })}>Edit</a>
                   <button class="btn ghost danger" type="button" onClick={() => removeSource(ds)}>Remove</button>
                 </span>
               </div>
@@ -167,7 +151,7 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
                 {/* A file's metric changes in the site's repo, not here. */}
                 {m.from === 'file' ? <span class="muted small">In .sitelens.yml</span> : (
                   <>
-                    <button class="btn ghost" type="button" onClick={() => setView({ form: 'metric', initial: m })}>Edit</button>
+                    <a class="btn ghost" href={formLink({ edit: m.id })}>Edit</a>
                     <button class="btn ghost danger" type="button" onClick={async () => { await api.del(`/metrics/${m.id}`); status.reload(); }}>Remove</button>
                   </>
                 )}

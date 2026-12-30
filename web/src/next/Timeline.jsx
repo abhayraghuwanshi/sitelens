@@ -1,7 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
-import { useAsync, usePersistent } from '../hooks.js';
+import { useAsync, usePersistent, navigate } from '../hooks.js';
 import { moneyFormat } from './AdMoney.jsx';
 import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
@@ -143,7 +143,7 @@ export function Timeline({ site, sites, params: asked }) {
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) (v === '' || v === null || v === undefined ? p.delete(k) : p.set(k, v));
     const path = site ? `/site/${site.id}/timeline` : '/timeline';
-    location.hash = `${path}${p.toString() ? `?${p}` : ''}`;
+    navigate(`${path}${p.toString() ? `?${p}` : ''}`);
     if (!phone && patch.day && inspectorCollapsed) setInspectorCollapsed(false);
     setMenu('');
   };
@@ -374,7 +374,7 @@ export function Timeline({ site, sites, params: asked }) {
   );
   const report = site && BREAKDOWN_REPORTS[lens];
   const metricSetup = site && !site.demo && !site.shared && focused?.group === 'Connected metrics'
-    ? `#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id, timeline: '1' })}`
+    ? `#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id })}`
     : '';
   const reportLink = site && !site.demo && !site.shared && lens === 'query' && focus.startsWith('bing')
     ? <a class="tl-report-link" href="#/account?i=bing">Bing settings <Icon name="chevron" size={11} /></a>
@@ -460,7 +460,7 @@ export function Timeline({ site, sites, params: asked }) {
         events.reload();
       }} onGoalSaved={(target) => {
         setAdding(false);
-        if (scope === 'all') location.hash = `/site/${target.id}/timeline?by=goal`;
+        if (scope === 'all') navigate(`/site/${target.id}/timeline?by=goal`);
         else {
           if (lens === 'goal') lead.reload();
           go({ by: 'goal', f: '' });
@@ -826,11 +826,23 @@ function TodayCell({ d, ctx }) {
   );
 }
 
+// How wide the month's longest number is, in digits: every day's is as big as that one fits.
+// A comma or a point takes less than half a digit.
+function longest(days, ctx) {
+  const text = (d) => {
+    const row = ctx.map.get(d);
+    if (ctx.hasMetricPicker) return metricNumber(ctx.focused?.byDate.get(d), ctx.focused?.currency);
+    const v = ctx.focused ? ctx.focused.byDate.get(d) || 0 : ctx.L ? row?.[ctx.L.of] : row?.[ctx.metric];
+    return v == null ? '' : ctx.focused ? fmt(v) : ctx.L ? (ctx.phone ? kfmt : fmt)(v) : (ctx.phone ? ctx.vk : ctx.vf)(v);
+  };
+  return Math.max(2, ...days.map((d) => text(d).replace(/[.,]/g, '').length + text(d).replace(/[^.,]/g, '').length * 0.45));
+}
+
 function MonthGrid({ days, ctx }) {
   const lead = (new Date(tOf(days[0])).getUTCDay() + 6) % 7;
   const wd = ctx.phone ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   return (
-    <div class="tl-cal" role="grid">
+    <div class="tl-cal" role="grid" style={`--ch:${longest(days, ctx)}`}>
       {wd.map((w, i) => <span key={i} class="tl-wdh">{w}</span>)}
       {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} class="tl-day blank" />)}
       {days.map((d) => <Cell key={d} d={d} ctx={ctx} />)}
@@ -1105,7 +1117,7 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
   const short = (d) => fmtD(d, { day: 'numeric', month: 'short' });
   return (
     <div class="tl-in tl-over">
-      <div class="tl-in-h"><b>{zoom === 'month' && label === monthName(ctx.last.slice(0, 7)) ? `${label}, so far` : label}</b></div>
+      <div class="tl-in-h"><b>{zoom === 'month' && label === monthName(ctx.last.slice(0, 7)) ? `${label}, up to ${short(ctx.last)}` : label}</b></div>
       {(own || all) && ds.length > 0 && (
         <div class="tl-over-big">
           <p class="m-0"><b>{people ? `~${fmt(perDay)}` : ctx.vf(total, key)}</b> {people ? 'people a day' : ml}</p>
@@ -1125,7 +1137,7 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
       )}
       {own && (
         <div class="tl-sec">
-          <h3 class="nx-label-sm">Days that stood out</h3>
+          <h3 class="nx-label-sm">Days that stood out{odd.some((x) => x.c !== null) && <span class="tl-over-key">against a usual day</span>}</h3>
           {odd.length ? odd.map((x) => {
             const why = latest.filter((e) => e.date === x.d);
             return (
@@ -1173,7 +1185,7 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
       ) : null}
       {(did.length > 0 || !latest.length) && (
         <div class="tl-sec">
-          <h3 class="nx-label-sm">{odd.length ? 'Also happened' : 'What happened'}{did.some((e) => Number.isFinite(e.kind === 'mention' ? NaN : effectOn(ctx, e.date))) && <span class="tl-over-key">visits, 3 days after</span>}</h3>
+          <h3 class="nx-label-sm">{odd.length ? 'Also happened' : 'What happened'}{did.some((e) => Number.isFinite(e.kind === 'mention' ? NaN : effectOn(ctx, e.date))) && <span class="tl-over-key">visits, 3 days after vs before</span>}</h3>
           {did.length ? did.map((e, i) => {
             const c = e.kind === 'mention' ? undefined : effectOn(ctx, e.date);
             return (

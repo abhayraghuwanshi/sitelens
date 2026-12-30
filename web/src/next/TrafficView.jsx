@@ -7,6 +7,7 @@ import { Campaigns } from './Campaigns.jsx';
 import { AdMoney, moneyFormat } from './AdMoney.jsx';
 import { family } from './Journeys.jsx';
 import { Drawer, hrefWith } from './Drawer.jsx';
+import { go, useKept } from './trail.js';
 import { Accounts, AddByUrl, LinkBuilder } from '../pages/Posts.jsx';
 
 // Traffic: where visits come from and whether they're worth it, as one page
@@ -61,8 +62,8 @@ function bySource(rows, host) {
 export function TrafficView({ site, range, params }) {
   const [fresh, setFresh] = useState(0);
   const data = useAsync(() => api.get(`/sites/${site.id}/campaigns${qs({ range, ...(fresh ? { fresh: 1 } : {}) })}`), [site.id, range, fresh]);
-  const [openKind, setOpenKind] = useState(null);
-  const [full, setFull] = useState(false);
+  const [openKind, setOpenKind] = useKept('kind', null);
+  const [full, setFull] = useKept('full', false);
   const host = hostOf(site.host);
   // Your posts don't need anybody to count visits.
   const postsOnly = (say) => <div class="nx-traffic">{say}<PutOut site={site} host={host} range={range} campaigns={[]} open={params.get('post') || ''} /></div>;
@@ -162,7 +163,7 @@ export function TrafficView({ site, range, params }) {
       <button type="button" class="todo-link" aria-expanded={full} onClick={() => setFull(!full)}>{full ? 'Hide the full report' : 'Every campaign and source / medium, and the tagged-link builder'}</button>
       {full && <Campaigns site={site} range={range} />}
 
-      {opened && <SourcePanel site={site} s={opened} avg={avg} total={total} campaigns={d.campaigns || []} onClose={() => { location.hash = hrefWith('src', '').slice(1); }} />}
+      {opened && <SourcePanel site={site} s={opened} avg={avg} total={total} campaigns={d.campaigns || []} onClose={() => go(hrefWith('src', ''))} />}
     </div>
   );
 }
@@ -238,8 +239,8 @@ function PutOut({ site, host, range, campaigns, ads, spend, money, open }) {
           <button type="button" class="btn" onClick={() => setAdding('add')}><Icon name="plus" size={12} /> Add a post</button>
         </div>
       </div>
-      {adding && d && <AddPanel d={d} start={adding} product={mine?.id || ''} onChanged={data.reload} onClose={() => { setAdding(''); location.hash = hrefWith('add', '').slice(1); }} />}
-      {opened && <PostPanel post={opened} platform={platform(opened.platform)} usual={usual} onClose={() => { location.hash = hrefWith('post', '').slice(1); }} />}
+      {adding && d && <AddPanel d={d} start={adding} product={mine?.id || ''} onChanged={data.reload} onClose={() => { setAdding(''); go(hrefWith('add', '')); }} />}
+      {opened && <PostPanel post={opened} platform={platform(opened.platform)} usual={usual} onClose={() => go(hrefWith('post', ''))} />}
     </section>
   );
 }

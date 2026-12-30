@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { DOCS } from '@shared/docs.js';
 import { Icon } from '../components/icons.jsx';
 import { SECTIONS, hrefFor, viewsFor, hasWarehouse } from './nav.js';
+import { go as openPage, useBackCloses } from './trail.js';
 
 // Jump to a site, a view or one of a report's tabs. Typing filters; Enter
-// opens the first match; arrows move; Escape closes.
+// opens the first match; arrows move; Escape and Back close.
 export function Jump({ sites, scope, onClose, viewer }) {
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
   const input = useRef(null);
   useEffect(() => { input.current?.focus(); }, []);
+  useBackCloses(onClose);
 
   const cur = sites.find((s) => s.id === scope) || null;
   const here = cur ? cur.label : 'All sites';
@@ -40,7 +42,7 @@ export function Jump({ sites, scope, onClose, viewer }) {
 
   function go(x) {
     if (!x) return;
-    location.hash = x.href.slice(1);
+    openPage(x.href);
     onClose();
   }
   function onKey(e) {

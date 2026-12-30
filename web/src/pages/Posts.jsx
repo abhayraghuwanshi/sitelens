@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { formatNumber, formatRelative, formatDate } from '@shared/format.js';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
+import { useName } from '../next/trail.js';
 import { taggedLink, slug } from '../../../shared/utm.js';
 import { Card, KpiStrip, Loading, ErrorState, Empty } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
@@ -338,7 +339,8 @@ export function LinkBuilder({ data, bare = false }) {
 // and whether they stayed. The post itself is a link out; the analysis stays here.
 function PostDetail({ id }) {
   const data = useAsync(() => api.get(`/posts/item${qs({ id })}`), [id]);
-  if (data.error) return <><a class="btn ghost" href="#/posts"><Icon name="chevron" size={13} class="flip" /> All posts</a><ErrorState error={data.error} onRetry={data.reload} /></>;
+  useName(data.data?.post.title);
+  if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
   if (!data.data) return <><Loading height={120} /><Loading height={300} /></>;
   const d = data.data;
   const p = d.post;
@@ -349,7 +351,6 @@ function PostDetail({ id }) {
   return (
     <>
       <div class="post-head">
-        <a class="btn ghost" href="#/posts"><Icon name="chevron" size={13} class="flip" /> All posts</a>
         <h2>{p.title}</h2>
         <div class="meta-line items-center">
           <span>{d.platform.label}{p.community ? ` · ${p.community}` : ''}</span>

@@ -304,8 +304,20 @@ export function createTimelineJobs({ store, github, metrics, automaticJobs = asy
     });
   }
 
+  // The numbers read from each database, for its page: id → [number].
+  async function byDatabase() {
+    catchUp();
+    const read = (await jobs()).filter((job) => job.type === 'sql' && job.lastSuccess);
+    if (!read.length) return new Map();
+    const [aboutJob, saved] = [await about(), await metrics.list()];
+    return Map.groupBy(read.map((job) => ({
+      id: job.id, siteId: job.siteId, label: job.label, points: job.points, counts: aboutJob(job).counts, whole: wholeOf(job), ...(job.currency ? { currency: job.currency } : {}),
+      database: job.dataSource || saved.find((m) => m.id === job.metricId)?.source?.dataSource || '',
+    })), (n) => n.database);
+  }
+
   return {
-    list, create, update, trial, runNow, remove, series, forFeed, tick,
+    list, create, update, trial, runNow, remove, series, forFeed, byDatabase, tick,
     start() {
       if (timer) return;
       const sync = () => tick().catch((err) => console.warn('[timeline jobs]', err.message));

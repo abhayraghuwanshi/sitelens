@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { useBottomSheet } from './sheet.js';
+import { go } from './trail.js';
 import { Icon } from '../components/icons.jsx';
 import { PageTimeline } from './PageTimeline.jsx';
 import { GitHubItem, ghOf } from './GitHubItem.jsx';
@@ -15,7 +16,7 @@ import { DocBody } from '../docs/docs.jsx';
 //   ‹ back   Sun 15 Nov › /blog/x   Open ↗   ✕
 // "Open ↗" is the only deliberate jump to the item's full place. On phones it's a sheet.
 // The trail lives in the address (?panel=day:2026-11-15,page:%2Fblog%2Fx),
-// so it can be linked and Back walks it; a sidebar link has no ?panel, so it clears it.
+// so it can be linked and Back walks it; closing it goes back to the page under it (trail.js).
 const KINDS = new Set(['day', 'page', 'doc', 'gh', 'link', 'ask']);
 const KIND_LABEL = { day: 'Day', page: 'Page', doc: 'Guide', gh: 'GitHub', link: 'UTM link', ask: 'Post' };
 const fmtD = (d, o = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
@@ -59,7 +60,7 @@ export function SidePanel({ site, params }) {
   const items = parsePanel(params.get('panel'));
   const box = useRef(null);
   const top = items.at(-1);
-  const close = () => { location.hash = panelHref([]); };
+  const close = () => go(panelHref([]));
   useBottomSheet(box, close, { open: Boolean(top) });
   useEffect(() => {
     if (!top) return undefined;

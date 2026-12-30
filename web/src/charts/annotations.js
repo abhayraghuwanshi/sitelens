@@ -2,7 +2,7 @@
 
 const KIND_COLORS = {
   release: 'var(--series-7)',
-  extension: 'var(--series-3)',
+  extension: 'var(--series-7)', // a store's version is a release too
   deploy: 'var(--series-4)',
   alert: 'var(--critical)',
   mention: 'var(--series-5)',

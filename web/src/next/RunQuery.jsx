@@ -6,6 +6,7 @@ import { ErrorState, Loading } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { LineChart } from '../charts/LineChart.jsx';
 import { Tables, countSql, datesOf, dialect, quote } from '../pages/settings/SqlQuery.jsx';
+import { go } from './trail.js';
 
 // Ask one of your databases anything and see the rows. Starts from a sample made from its own
 // tables; a query that gives one number a day can be kept as a job. It only ever reads.
@@ -52,12 +53,12 @@ export function RunQuery({ picked, site }) {
       <div class="state">
         <h3>No database to ask yet</h3>
         <p>Add Supabase, Neon, Postgres, MySQL, PlanetScale, Turso or Cloudflare D1. Kauzl only ever reads from it.</p>
-        <a class="btn primary" href={`#/account?${new URLSearchParams({ i: 'metrics', source: 'new', to: 'page', ...(site ? { site } : {}) })}`}>Add a database</a>
+        <a class="btn primary" href={`#/account?${new URLSearchParams({ i: 'metrics', source: 'new', ...(site ? { site } : {}) })}`}>Add a database</a>
       </div>
     );
   }
   return <Runner key={ds.id} ds={ds} kinds={kinds} site={site || ds.siteIds[0] || ''}
-    databases={all} onDatabase={(id) => { location.hash = `#/${site ? `site/${encodeURIComponent(site)}/` : ''}databases?query=${id}`; }} />;
+    databases={all} onDatabase={(id) => go(`#/${site ? `site/${encodeURIComponent(site)}/` : ''}databases?query=${id}`)} />;
 }
 
 function Runner({ ds, kinds, site, databases, onDatabase }) {
@@ -140,7 +141,7 @@ function Runner({ ds, kinds, site, databases, onDatabase }) {
       {error && <div role="alert"><p class="m-0 text-bad">{error.message}</p>{error.hint && <p class="note m-0">{error.hint}</p>}</div>}
       {result && <Result result={result} onSave={site && isDaily(result) ? () => {
         send(ds.id, result.sql);
-        location.hash = `#/site/${encodeURIComponent(site)}/jobs?${new URLSearchParams({ new: 'sql', db: ds.id, sent: '1' })}`;
+        go(`#/site/${encodeURIComponent(site)}/jobs?${new URLSearchParams({ new: 'sql', db: ds.id, sent: '1' })}`);
       } : null} />}
     </div>
   );

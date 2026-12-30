@@ -5,6 +5,7 @@ import { ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { PLACES, placeHref } from './feed-sources.js';
+import { go } from './trail.js';
 import { TimelineDialog } from './TimelineDialog.jsx';
 import { TimelineAdd } from '../pages/Calendar.jsx';
 import { GoalsEdit } from './GoalsEdit.jsx';
@@ -58,7 +59,7 @@ export function TimelineCreate({ scope, sites, date, today, customTypes, jobsHre
             <button key={item.key} type="button" class="tl-add-opt" onClick={() => {
               if (item.key !== 'jobs') return setMode(item.key);
               onClose(); // it has its own page
-              location.hash = `${jobsHref}?new=1`;
+              go(`${jobsHref}?new=1`);
             }}>
               <span class="tl-add-ic"><Icon name={item.icon} size={16} /></span>
               <span class="tl-add-b"><b>{item.label}</b><small>{item.fact}</small></span>
@@ -85,7 +86,7 @@ function SourceList({ site }) {
   const on = useAsync(() => api.get(`/sites/${site.id}/timeline-jobs`).catch(() => null), [site.id]);
   const live = new Set((on.data?.automatic || []).filter((row) => !/^Needs|attention/.test(row.status || '')).map((row) => row.id));
   const hasMetric = (on.data?.jobs || []).some((job) => job.type === 'sql');
-  const metricHref = `#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id, timeline: '1' })}`;
+  const metricHref = `#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id })}`;
   return (
     <ul class="tl-src-list">
       {SOURCES.map((src) => {

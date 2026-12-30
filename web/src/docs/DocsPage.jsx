@@ -47,7 +47,7 @@ function useWide(query) {
 
 // A connection with its guide beside it, so the steps stay in view while you fetch a key.
 // With no room for two columns, the guide opens in the side panel instead.
-export function WithGuide({ guide, back, connected = false, children }) {
+export function WithGuide({ guide, connected = false, children }) {
   const doc = docOf(guide);
   const wide = useWide('(min-width: 1040px)');
   const [open, setOpen] = usePersistent('guide-open', true);
@@ -56,7 +56,7 @@ export function WithGuide({ guide, back, connected = false, children }) {
     <div class={`cx-with${beside ? ' beside' : ''}`}>
       <div class="cx-page">
         <div class="cx-top">
-          {back || <span />}
+          <span />
           {doc && !beside && (wide
             ? <button type="button" class="btn ghost" onClick={() => setOpen(true)}><Icon name="panelRight" size={14} /> Show the guide</button>
             : <a class="btn ghost" href={pushPanel({ kind: 'doc', key: doc.key })}>{connected ? 'Guide' : 'How to connect'}</a>)}

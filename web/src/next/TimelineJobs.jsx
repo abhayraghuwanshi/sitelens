@@ -10,6 +10,7 @@ import { BrandIcon } from '../components/BrandIcon.jsx';
 import { Page } from './Page.jsx';
 import { hrefFor } from './nav.js';
 import { useBottomSheet } from './sheet.js';
+import { go } from './trail.js';
 import { GITHUB_METRICS, JobForm, NewJob, jobsPath } from './JobForm.jsx';
 
 const timelineHref = (site) => `#/site/${encodeURIComponent(site.id)}/timeline`;
@@ -23,7 +24,6 @@ export function TimelineJobs({ site, sites }) {
   if (own && params.has('new')) return <NewJob key={site.id} site={site} params={params} />;
   return (
     <Page title="Sources" sub={own || !writable.length ? 'What shows up in your feed, and where it comes from.' : 'What shows up in your feed, and where it comes from. Pick a site:'}
-      back={{ href: hrefFor(own ? site.id : 'all', 'story'), label: 'Home' }}
       actions={own && <a class="btn primary" href={`${jobsPath(site)}?new=1`}><Icon name="plus" size={14} /> Add to your feed</a>}>
       {own ? <JobManager key={site.id} site={site} base={timelineHref(site)} />
         : writable.length ? (
@@ -142,7 +142,7 @@ function JobManager({ site, base }) {
         <JobPanel row={open} close={jobsHref} now={now}>
           {open.custom ? (
             <OwnJobPanel job={open.job} row={open} site={site} url={url} base={base} lists={data.data} busy={open.running}
-              onRun={() => act(open.job)} onRemove={async () => { await act(open.job, true); location.hash = jobsHref; }}
+              onRun={() => act(open.job)} onRemove={async () => { await act(open.job, true); go(jobsHref); }}
               onSaved={data.reload} />
           ) : <AutoJobPanel job={open.job} brand={open.brand} site={site} base={base} />}
         </JobPanel>
@@ -203,9 +203,9 @@ function SourceRow({ row, href, selected, now }) {
 // One side panel for the clicked source, like the app's day and page panels; a sheet on phones.
 function JobPanel({ row, close, now, children }) {
   const box = useRef(null);
-  useBottomSheet(box, () => { location.hash = close; });
+  useBottomSheet(box, () => go(close));
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') location.hash = close; };
+    const onKey = (e) => { if (e.key === 'Escape') go(close); };
     addEventListener('keydown', onKey);
     box.current?.focus();
     return () => removeEventListener('keydown', onKey);

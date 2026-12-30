@@ -1,6 +1,7 @@
 import { formatNumber, formatDate } from '@shared/format.js';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
+import { useName } from './trail.js';
 import { Card, Empty, Loading, ErrorState } from '../components/ui.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { Bento } from '../components/Bento.jsx';
@@ -91,6 +92,7 @@ function Projects({ hosts, range, sites, href }) {
 }
 
 function HostPage({ host, range, settings }) {
+  useName(host.project);
   const { deploys, traffic, cost } = host;
   const money = cash(cost.currency);
   const numbers = [

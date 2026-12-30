@@ -10,6 +10,7 @@ import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
 import { hrefWith } from './Drawer.jsx';
+import { go, useKept } from './trail.js';
 import { hrefFor } from './nav.js';
 import { GitHubState, ghKey } from './GitHubItem.jsx';
 import { linkKey } from './LinkItem.jsx';
@@ -70,14 +71,13 @@ const filterNow = () => new URLSearchParams(location.hash.split('?')[1] || '').g
 // one column of posts, each with what you can do about it under it. `children` go above the posts.
 export function Feed({ feed, own = false, children }) {
   // The filter is in the address, so going back or reloading keeps it, and Home clears it.
-  // Picking one tells the app (hashchange), for the back link of the page opened next.
   const [asked, setFilter] = useState(filterNow);
   useEffect(() => {
     const read = () => setFilter(filterNow());
     addEventListener('hashchange', read);
     return () => removeEventListener('hashchange', read);
   }, []);
-  const [shown, setShown] = useState(DAYS_AT_ONCE);
+  const [shown, setShown] = useKept('days', DAYS_AT_ONCE);
   const items = feed.data?.items || [];
   const warnings = feed.data?.warnings || [];
   const known = feed.data?.apps || [];
@@ -88,11 +88,10 @@ export function Feed({ feed, own = false, children }) {
   const shows = (x) => filter === 'all' || cameFrom(x).includes(filter);
   const pick = (k) => {
     setFilter(k);
-    history.replaceState(history.state, '', hrefWith('show', k === 'all' ? '' : k));
-    dispatchEvent(new Event('hashchange'));
+    setShown(DAYS_AT_ONCE);
+    go(hrefWith('show', k === 'all' ? '' : k));
     toTop();
   };
-  useEffect(() => setShown(DAYS_AT_ONCE), [filter]);
   const nearlyFull = warnings.filter(shows);
   const fresh = [...news, ...(money && !money.weekly ? [money] : [])].filter(shows);
   const weekly = money?.weekly && shows(money) ? money : null;

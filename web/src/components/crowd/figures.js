@@ -161,7 +161,7 @@ const DRAW = {
   },
   coin(p, { dark, plain, s }) {
     const sign = [[.42, .55, -.32, .32], [.065, .42, -.32, -.18], [-.065, .065, -.32, .32], [-.42, -.065, .18, .32], [-.55, -.42, -.32, .32], [.55, .76, -.07, .07], [-.76, -.55, -.07, .07]];
-    const coin = p.oval(1, 0, 1, 1) + (s < 20 || plain ? '' : sign.map(([a, b, l, r]) => p.hole(rect(1 + a, 1 + b, l, r))).join(''));
+    const coin = p.oval(1, 0, 1, 1) + (s < 12 || plain ? '' : sign.map(([a, b, l, r]) => p.hole(rect(1 + a, 1 + b, l, r))).join(''));
     return { [dark ? 'head' : 'thing']: coin };
   },
   parcel(p) {

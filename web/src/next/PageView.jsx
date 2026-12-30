@@ -18,7 +18,7 @@ const ctrAt = (p) => (p == null ? 0 : p <= 1.5 ? 0.28 : p <= 2.5 ? 0.15 : p <= 3
 const SHORT = { cut: 'Cut', 'improve-content': 'Improve', 'improve-title': 'New title', 'not-found': 'Not in search', watch: 'Small', new: 'Too new', keep: 'Working', needed: 'Needed' };
 const TONE = { cut: 'down', 'improve-content': 'warn', 'improve-title': 'warn', 'not-found': 'warn', watch: 'muted', new: 'muted', keep: 'up', needed: 'up' };
 
-export function PageView({ site, path, back }) {
+export function PageView({ site, path }) {
   const row = useAsync(() => api.get(`/sites/${site.id}/page-goal${qs({ path, range: '90d' })}`), [site.id, path]);
   const hub = useAsync(() => api.get(`/sites/${site.id}/search-hub${qs({ range: '90d' })}`).catch(() => null), [site.id]);
   // Bing's own report for this page: the searches it showed the page for, in Bing's wording.
@@ -27,8 +27,8 @@ export function PageView({ site, path, back }) {
   const [version, setVersion] = useState(0);
   const phone = usePhoneWidth();
 
-  if (row.error) return <Page title={path} back={back}><ErrorState error={row.error} onRetry={row.reload} /></Page>;
-  if (!row.data) return <Page title={path} back={back}><Loading height={420} owl label="Reading the page: its searches, visits and changes…" /></Page>;
+  if (row.error) return <Page title={path}><ErrorState error={row.error} onRetry={row.reload} /></Page>;
+  if (!row.data) return <Page title={path}><Loading height={420} owl label="Reading the page: its searches, visits and changes…" /></Page>;
   const r = row.data;
 
   // Its searches (Google, from Search Console's page × search report), with where Bing has the same search.
@@ -49,7 +49,7 @@ export function PageView({ site, path, back }) {
   const href = `#/site/${site.id}/pages?article=${encodeURIComponent(path)}`;
 
   return (
-    <Page title={<>{r.title || path} <span class={`nx-pill ${tone} pv-stat`} title={r.reason}>{word}</span></>} sub={path} back={back}
+    <Page title={<>{r.title || path} <span class={`nx-pill ${tone} pv-stat`} title={r.reason}>{word}</span></>} sub={path}
       corner={phone ? <a class="nx-corner" href={`${href}&edit=1`}><Icon name="pages" size={13} /> Edit</a> : null}
       actions={phone ? null : <span class="nx-btns"><a class="btn" href={`${href}&edit=1`}><Icon name="pages" size={13} /> Edit the page</a></span>}>
       <p class="nx-answer">

@@ -4,7 +4,8 @@ import { useAsync, navigate } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
-import { TROUBLE } from '../../next/Databases.jsx';
+
+const TROUBLE = { paused: 'Paused', spent: 'Commands used up', down: 'Not answering', locked: 'Can’t sign in', error: 'Couldn’t check' };
 
 const has = (scopes, s) => (scopes || []).some((x) => x.endsWith(s) || x.endsWith('cloud-platform'));
 const via = (source, what) => (source === 'oauth' ? 'Connected' : source === 'env' ? `${what} from .env` : `${what} saved`);

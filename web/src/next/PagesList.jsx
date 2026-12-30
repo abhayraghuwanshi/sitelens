@@ -1,11 +1,11 @@
 import { smooth } from '@shared/graph.js';
-import { useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { Loading, ErrorState, Segmented, PullDown } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { LABELS, TONE } from '../pages/PageReview.jsx';
 import { hrefWith } from './Drawer.jsx';
+import { go, useKept } from './trail.js';
 import { usePhoneWidth } from './Page.jsx';
 
 // All pages: one line per page, by its title: one status word, its visits,
@@ -71,7 +71,7 @@ function Ticker({ t, wide = false }) {
   );
 }
 
-const pickShow = (key) => { location.hash = hrefWith('show', key).slice(1); };
+const pickShow = (key) => go(hrefWith('show', key));
 
 // A phone's header: which pages to show, as a pull-down beside the period and sort.
 export function PagesFilter({ site, range, params }) {
@@ -84,7 +84,7 @@ export function PagesFilter({ site, range, params }) {
 }
 
 export function PagesSort({ params }) {
-  return <Segmented label="Sort" value={sortOf(params)} options={SORTS} onChange={(key) => { location.hash = hrefWith('sort', key === 'visits' ? '' : key).slice(1); }} />;
+  return <Segmented label="Sort" value={sortOf(params)} options={SORTS} onChange={(key) => go(hrefWith('sort', key === 'visits' ? '' : key))} />;
 }
 
 // Its best chance: the search that would add most in the top 3.
@@ -103,7 +103,7 @@ export function PagesList({ site, range, params }) {
   const setOnly = pickShow;
   const phone = usePhoneWidth();
   const sort = sortOf(params);
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useKept('all', false);
   const data = useAsync((o) => loadReview(site.id, range, Boolean(o?.fresh)), [site.id, range]);
   const trend = useAsync(() => loadTrend(site.id).catch(() => null), [site.id]);
   if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;

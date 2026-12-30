@@ -10,7 +10,7 @@ export const SectionTabs = createContext(null);
 // On a phone the tabs fold into the title: "All pages ⌄" opens a menu of them.
 export const SectionTitle = createContext(null);
 
-// Where a page goes back to when it doesn't say so itself (NextApp.jsx).
+// The page before this one, or null where you start (NextApp.jsx, from trail.js).
 export const PageBack = createContext(null);
 
 const PHONE = '(max-width: 640px)';
@@ -27,12 +27,12 @@ export function usePhoneWidth() {
 
 // A page: a title, an optional line under it, and on the right its time range, view
 // options (engine, sort…) and actions (buttons). Pages opened from another get a link
-// back: the desktop app has no back button. On a phone the time range and options
+// back (data-back: trail.js undoes the step). On a phone the time range and options
 // stay in one line as iOS pull-downs ("90d ⌄", "Most visits ⌄"); actions stay as they are.
 // corner: a small action top right (a phone's "Edit"): on the back link's line, else the title's.
-export function Page({ title, heading, sub, time, actions, options, back: own, corner, children }) {
-  const from = useContext(PageBack);
-  const back = own || from;
+export function Page({ title, heading, sub, time, actions, options, corner, children }) {
+  const back = useContext(PageBack);
+  const backLink = back && <a class="nx-back" href={back.href} data-back>← {back.label}</a>;
   const tabs = useContext(SectionTabs);
   const titleMenu = useContext(SectionTitle);
   const phone = usePhoneWidth();
@@ -41,8 +41,8 @@ export function Page({ title, heading, sub, time, actions, options, back: own, c
       <header class="nx-head">
         <div>
           {corner && back ? (
-            <div class="nx-topline"><a class="nx-back" href={back.href}>← {back.label}</a>{corner}</div>
-          ) : back && <a class="nx-back" href={back.href}>← {back.label}</a>}
+            <div class="nx-topline">{backLink}{corner}</div>
+          ) : backLink}
           {/* With no back link, the corner action sits on the title's line, right-aligned. `heading`
               takes the title's place there when it's more than words (Trends' period). */}
           {corner && !back ? (

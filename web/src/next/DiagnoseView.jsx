@@ -4,6 +4,7 @@ import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { Page } from './Page.jsx';
+import { go } from './trail.js';
 import { Attachment, Eyebrow } from './PageTimeline.jsx';
 
 // Diagnose (docs/redesign/prototype.html → Diagnose): pick a page, run a check
@@ -27,7 +28,7 @@ export function DiagnoseView({ site, params }) {
   const pick = (p) => {
     setResult(null);
     setFailed(null);
-    location.hash = `/site/${site.id}/diagnose?path=${encodeURIComponent(p)}`;
+    go(`#/site/${site.id}/diagnose?path=${encodeURIComponent(p)}`);
   };
   const run = async (tool) => {
     setBusy(tool);
@@ -46,8 +47,7 @@ export function DiagnoseView({ site, params }) {
   const timeline = `#/site/${site.id}/pages?article=${encodeURIComponent(path)}`;
 
   return (
-    <Page title="Page checks" sub={`Run a check on a page. Each run is posted on that page’s timeline · ${site.label}`}
-      back={params.get('path') ? { href: `#/site/${site.id}/pages?article=${encodeURIComponent(params.get('path'))}`, label: 'Back to the page' } : { href: `#/site/${site.id}/pages`, label: 'Pages' }}>
+    <Page title="Page checks" sub={`Run a check on a page. Each run is posted on that page’s timeline · ${site.label}`}>
       {site.demo && <p class="nx-note-line"><Icon name="triangle" size={14} /><span>The sample site can’t be checked. Open one of your own sites.</span></p>}
       <div class="dg-pick">
         <label class="dg-pl" for="dg-page">Page</label>

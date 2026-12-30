@@ -124,7 +124,8 @@ function loadPulls(db) {
   return db.prepare(`SELECT p.repo_id, r.name AS repo, p.number, p.title, p.author, p.state, p.created_at, p.merged_at
     FROM pulls p JOIN repos r ON r.id = p.repo_id WHERE r.hidden = 0 ORDER BY p.created_at DESC`).all();
 }
-const latestPulls = (pulls, names) => pulls.filter((p) => !names || names.has(p.repo)).slice(0, 10)
+// The open ones first, so none that waits is left out.
+const latestPulls = (pulls, names) => pulls.filter((p) => !names || names.has(p.repo)).sort((a, b) => (b.state === 'open') - (a.state === 'open')).slice(0, 30)
   .map((p) => ({ repo: p.repo, number: p.number, title: p.title, author: p.author, state: p.state, created: p.created_at }));
 
 // Issues, open ones first, then newest. A database from before they were synced has none.

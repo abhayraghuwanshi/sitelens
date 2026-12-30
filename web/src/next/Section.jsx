@@ -1,7 +1,6 @@
 import { usePersistent } from '../hooks.js';
 import { Segmented, PullDown } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
-import { Articles } from '../pages/Articles.jsx';
 import { ArticleEditor } from '../pages/ArticleEditor.jsx';
 import { AiSearch } from '../pages/AiSearch.jsx';
 import { Funnels } from '../pages/Funnels.jsx';
@@ -18,6 +17,7 @@ import { SearchView, EngineSwitch, engineOf, engineSub } from './SearchView.jsx'
 import { JourneysPage } from './Journeys.jsx';
 import { DiagnoseView } from './DiagnoseView.jsx';
 import { SECTIONS, hrefFor, hasWarehouse } from './nav.js';
+import { Redirect, go, goBack } from './trail.js';
 
 // The reports: Pages, Search, Traffic, Journeys, Goals and Raw data. Each is one
 // question with a few tabs. `mode` says which ranges a tab reads (GA4's API
@@ -25,7 +25,7 @@ import { SECTIONS, hrefFor, hasWarehouse } from './nav.js';
 // `period: false` tabs have none (for example, Health).
 const TABS = {
   pages: {
-    pages: { mode: 'content', component: PagesTab },
+    pages: { mode: 'content', component: PagesList },
     health: { component: HealthView, period: false },
   },
   search: {
@@ -69,29 +69,23 @@ export function Section({ view, tab: wanted, site, params, auth, ranges: lists }
   // A page opens as its own view (its story); ?edit=1 opens the editor inside Pages.
   const page = view === 'pages' && tab === 'pages' && (params.get('article') || params.get('path'));
   if (page && !params.get('edit')) {
-    return <PageView key={`${site.id}:${page}`} site={site} path={page} back={{ href: `#/site/${site.id}/pages`, label: 'All pages' }} />;
+    return <PageView key={`${site.id}:${page}`} site={site} path={page} />;
   }
   // Goals live on the Timeline (its Goals view). The old Goals page opens it; ?edit=1 is
-  // the one place goals are edited, and goes back to the Timeline when saved.
-  const goalsTimeline = `#/site/${site.id}/timeline?by=goal`;
-  if (view === 'goals' && (params.get('edit') !== '1' || site.demo || site.shared)) {
-    location.replace(goalsTimeline);
-    return null;
-  }
+  // the one place goals are edited, and goes back to where it was opened.
   if (view === 'goals') {
-    const goalsPage = goalsTimeline;
+    if (params.get('edit') !== '1' || site.demo || site.shared) return <Redirect to={`#/site/${site.id}/timeline?by=goal`} />;
     return (
-      <Page title="Edit goals" sub={`What counts as a result on ${site.label}`} back={{ href: goalsPage, label: 'Trends · Goals' }}>
-        <GoalsEdit key={site.id} site={site} done={() => { location.hash = goalsPage; }} />
+      <Page title="Edit goals" sub={`What counts as a result on ${site.label}`}>
+        <GoalsEdit key={site.id} site={site} done={goBack} />
       </Page>
     );
   }
-  // Edit the page: only the editing (title, description, the article, Claude's ideas, publish), back to its view.
+  // Edit the page: only the editing (title, description, the article, Claude's ideas, publish).
   if (page) {
-    const view = `#/site/${site.id}/pages?article=${encodeURIComponent(page)}`;
     return (
-      <Page title="Edit the page" sub={page} back={{ href: view, label: 'Back to the page' }}>
-        <ArticleEditor key={`${site.id}:${page}`} site={site} range={pagesRange} path={page} only="content" onClose={() => { location.hash = view; }} />
+      <Page title="Edit the page" sub={page}>
+        <ArticleEditor key={`${site.id}:${page}`} site={site} range={pagesRange} path={page} only="content" onClose={goBack} />
       </Page>
     );
   }
@@ -106,7 +100,7 @@ export function Section({ view, tab: wanted, site, params, auth, ranges: lists }
   // Phone: the same tabs as a menu on the title.
   const titleMenu = phone && tabs.length > 1 && !hidden ? (
     <PullDown big label={sec.label} value={tab} options={tabs.map(([key, label]) => ({ key, label }))}
-      onChange={(k) => { location.hash = hrefFor(site.id, view, k === tabs[0][0] ? '' : k).replace(/^#/, ''); }} />
+      onChange={(k) => go(hrefFor(site.id, view, k === tabs[0][0] ? '' : k))} />
   ) : null;
 
   if (spec.own) {
@@ -134,7 +128,7 @@ export function Section({ view, tab: wanted, site, params, auth, ranges: lists }
       next.set('range', key);
       // Older links (#/site/<id>/sessions…) carry no ?tab; keep the tab they opened.
       if (tab !== tabs[0][0]) next.set('tab', tab);
-      location.hash = `/site/${site.id}/${view}?${next}`;
+      go(`#/site/${site.id}/${view}?${next}`);
     }} />
   );
 
@@ -152,8 +146,7 @@ export function Section({ view, tab: wanted, site, params, auth, ranges: lists }
         actions={goalsEdit && !phone ? <a class="btn" href={goalsEdit}><Icon name="target" size={13} /> Edit goals</a> : null}
         sub={searchTab ? `${engineSub(engineOf(params))}, plus AI answers · ${site.label}` : `${sec.q} · ${site.label}`}
         time={period || null}
-        options={searchTab ? <EngineSwitch params={params} /> : pagesList ? <><PagesSort params={params} />{phone && <PagesFilter site={site} range={range} params={params} />}</> : null}
-        back={hidden ? { href: hrefFor(site.id, view), label: sec.label } : view === 'raw' ? { href: hrefFor(site.id, 'journeys'), label: 'Journeys' } : null}>
+        options={searchTab ? <EngineSwitch params={params} /> : pagesList ? <><PagesSort params={params} />{phone && <PagesFilter site={site} range={range} params={params} />}</> : null}>
         <SectionTabs.Provider value={null}>
           <SectionTitle.Provider value={null}>
             <div class="nx-explore-body">
@@ -182,18 +175,4 @@ export function PickSite({ view, sites }) {
       </div>
     </Page>
   );
-}
-
-// All pages: every page with its verdict; a page opens its own view (?article=,
-// or ?path= from older traffic links). Search's summary sits above the list.
-function PagesTab({ site, range, params }) {
-  const open = params.get('article') || params.get('path');
-  if (open) {
-    const p = new URLSearchParams(params);
-    p.delete('path');
-    p.set('article', open);
-    // Closing the editor goes back to the page's own view.
-    return <Articles site={site} range={range} params={p} onClose={() => { location.hash = `/site/${site.id}/pages?article=${encodeURIComponent(open)}`; }} />;
-  }
-  return <PagesList site={site} range={range} params={params} />;
 }

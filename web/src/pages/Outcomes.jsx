@@ -5,7 +5,7 @@ import { Card, KpiStrip, Loading, ErrorState, Segmented, Empty } from '../compon
 import { LineChart } from '../charts/LineChart.jsx';
 import { Icon } from '../components/icons.jsx';
 import { SummaryLine } from '../components/Journey.jsx';
-import { dayLabel } from './GitHub.jsx';
+import { dayLabel } from '../day.js';
 
 const TONE = { bad: 'bad', warn: 'warn', good: 'good', info: 'idle' };
 const TONE_LABEL = { bad: 'Fix', warn: 'Improve', good: 'Working', info: 'Context' };

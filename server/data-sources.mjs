@@ -112,12 +112,14 @@ function readSqlite(path, sql, params, signal) {
 
 // ---------- connection strings ----------
 
-function parseUrl(value, protocols, example) {
+const EXAMPLE = { 'postgres:': 'postgresql://user:password@host:5432/db', 'mysql:': 'mysql://user:password@host:3306/db' };
+function parseUrl(value, protocols) {
+  const example = EXAMPLE[protocols[0]];
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new EngineError(`That isn’t a connection string. It looks like ${example}`, { kind: 'validation' });
+    throw new EngineError(`That isn’t a connection string. One looks like ${example}`, { kind: 'validation' });
   }
   if (!protocols.includes(url.protocol)) throw new EngineError(`It should start with ${protocols[0]}// (like ${example})`, { kind: 'validation' });
   if (!url.hostname) throw new EngineError('The connection string has no host.', { kind: 'validation' });
@@ -157,10 +159,10 @@ export const KINDS = {
     marker: (i) => `$${i}`,
     secret: { label: 'Connection string', placeholder: 'postgresql://user:password@host:5432/database', help: 'A read-only database user is best.' },
     fields: [],
-    check: (ds) => parseUrl(ds.secret, ['postgres:', 'postgresql:'], 'postgresql://user:password@host:5432/db'),
-    where: (ds) => where(parseUrl(ds.secret, ['postgres:', 'postgresql:'], '')),
+    check: (ds) => parseUrl(ds.secret, ['postgres:', 'postgresql:']),
+    where: (ds) => where(parseUrl(ds.secret, ['postgres:', 'postgresql:'])),
     async run(ds, sql, params, { hosted, signal, quit }) {
-      const url = parseUrl(ds.secret, ['postgres:', 'postgresql:'], '');
+      const url = parseUrl(ds.secret, ['postgres:', 'postgresql:']);
       const host = await reachable(url.hostname, hosted);
       const { default: postgres } = await import('postgres');
       const db = postgres({
@@ -208,10 +210,10 @@ export const KINDS = {
     marker: () => '?',
     secret: { label: 'Connection string', placeholder: 'mysql://user:password@host:3306/database', help: 'A read-only database user is best.' },
     fields: [],
-    check: (ds) => parseUrl(ds.secret, ['mysql:'], 'mysql://user:password@host:3306/db'),
-    where: (ds) => where(parseUrl(ds.secret, ['mysql:'], '')),
+    check: (ds) => parseUrl(ds.secret, ['mysql:']),
+    where: (ds) => where(parseUrl(ds.secret, ['mysql:'])),
     async run(ds, sql, params, { hosted, signal, quit }) {
-      const url = parseUrl(ds.secret, ['mysql:'], '');
+      const url = parseUrl(ds.secret, ['mysql:']);
       const host = await reachable(url.hostname, hosted);
       const { default: mysql } = await import('mysql2/promise');
       let conn;

@@ -2,8 +2,9 @@ import { curve } from '@shared/graph.js';
 import { useState } from 'preact/hooks';
 import { useElementWidth } from '../hooks.js';
 import { placeAnnotations, kindColor } from './annotations.js';
+import { fitted, niceMax } from './scale.js';
 
-export { kindColor };
+export { kindColor, niceMax };
 
 // Line chart with a crosshair tooltip. One y-axis only. By default series[0] is
 // the primary (solid, accent) and later series are comparisons (dashed, muted);
@@ -18,7 +19,7 @@ export { kindColor };
 // onRange (optional): called with (from, to) indexes when the pointer drags across
 // days; `selected` ([from, to]) shades a stretch that's open. With onSelect, the
 // chart takes focus and ← → move between days, Enter opens one.
-export function LineChart({ series, labels, height = 240, format = String, area = true, bars = '', tooltipTitle, annotations = [], dates = [], onSelect, onRange, selected, hint }) {
+export function LineChart({ series, labels, height = 240, format = String, area = true, bars = '', tooltipTitle, annotations = [], dates = [], onSelect, onRange, selected, hint, fit = false }) {
   const [ref, width] = useElementWidth();
   const [hover, setHover] = useState(null);
   const [drag, setDrag] = useState(null); // [start, current] while the pointer is down
@@ -32,10 +33,13 @@ export function LineChart({ series, labels, height = 240, format = String, area 
   const peak = top === 0 || finite.every(Number.isInteger) ? Math.max(1, top) : top;
   // Small whole-number data (daily installs…) gets whole-number gridlines, never 1.25 rounded to "1".
   const integral = finite.every(Number.isInteger) && peak <= 10;
-  const max = integral ? (peak <= 4 ? 4 : peak <= 6 ? 6 : peak <= 8 ? 8 : 10) : niceMax(peak);
+  // `fit`: a total that only creeps up gets a scale around it, so the line shows how it moved.
+  const near = fit ? fitted(finite) : null;
+  const min = near ? near.min : 0;
+  const max = near ? near.max : integral ? (peak <= 4 ? 4 : peak <= 6 ? 6 : peak <= 8 ? 8 : 10) : niceMax(peak);
   const x = (i) => (n <= 1 ? w / 2 : (i / (n - 1)) * w);
-  const y = (v) => h - (v / max) * h;
-  const ticks = integral
+  const y = (v) => h - ((v - min) / (max - min)) * h;
+  const ticks = near ? near.ticks : integral
     ? Array.from({ length: max / (max <= 6 ? 1 : 2) + 1 }, (_, i) => i * (max <= 6 ? 1 : 2))
     // Counts get whole numbers up the side: 10, 20, 30, not 12.5 rounded to 13.
     : (finite.every(Number.isInteger) && max % 4 && max % 5 === 0 ? [0, 0.2, 0.4, 0.6, 0.8, 1] : [0, 0.25, 0.5, 0.75, 1]).map((t) => t * max);
@@ -109,7 +113,7 @@ export function LineChart({ series, labels, height = 240, format = String, area 
             {shade && n > 1 && <rect class="chart-sel" x={x(shade[0])} y={0} width={Math.max(1, x(shade[1]) - x(shade[0]))} height={h} fill="var(--series-1)" opacity="0.1" />}
             <g class="grid">
               {ticks.map((t) => (
-                <line key={t} x1={0} x2={w} y1={y(t)} y2={y(t)} stroke-dasharray={t === 0 ? undefined : '2 3'} class={t === 0 ? 'baseline' : ''} />
+                <line key={t} x1={0} x2={w} y1={y(t)} y2={y(t)} stroke-dasharray={t === min ? undefined : '2 3'} class={t === min ? 'baseline' : ''} />
               ))}
             </g>
             <g class="axis">
@@ -193,14 +197,6 @@ export function LineChart({ series, labels, height = 240, format = String, area 
       )}
     </div>
   );
-}
-
-export function niceMax(value) {
-  if (value <= 0) return 1;
-  const exp = Math.pow(10, Math.floor(Math.log10(value)));
-  const f = value / exp;
-  const nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
-  return nice * exp;
 }
 
 export function Sparkline({ values, width = 120, height = 32 }) {

@@ -11,6 +11,7 @@
 //
 // Few of them keep a history, so one reading a day is saved here (databases[id].days).
 
+import { databaseStory } from './database-story.mjs';
 import { historyRange } from './github.mjs';
 import { EngineError } from './engines.mjs';
 import { KINDS, PLATFORMS, runOn } from './data-sources.mjs';
@@ -467,9 +468,17 @@ export function createDatabases({ store, metrics, env = process.env, fetchImpl =
   };
 }
 
-export function databaseRoutes({ databases, siteOr404 }) {
+// `numbers`: what your own queries count in each (timeline-jobs.mjs byDatabase).
+export function databaseRoutes({ databases, siteOr404, numbers = async () => new Map(), notes = async () => new Map() }) {
+  const told = async (range, site) => {
+    const [found, read] = [await databases.all(range, site), await numbers()];
+    const mine = (db) => (read.get(db.item) || []).filter((n) => !site || n.siteId === site);
+    const sites = [...new Set([...read.values()].flat().map((n) => n.siteId))];
+    const days = sites.length ? await notes(sites, found.range) : new Map();
+    return { range: found.range, databases: found.databases.map((db) => ({ ...db, story: databaseStory(db, { jobs: mine(db), range: found.range, today: found.range.end, notes: days }) })) };
+  };
   return [
-    ['GET', /^\/api\/databases$/, async ({ query }) => databases.all(query.get('range') || '28d')],
-    ['GET', /^\/api\/databases\/([\w-]+)$/, async ({ match, query }) => databases.all(query.get('range') || '28d', (await siteOr404(match[1])).id)],
+    ['GET', /^\/api\/databases$/, async ({ query }) => told(query.get('range') || '28d')],
+    ['GET', /^\/api\/databases\/([\w-]+)$/, async ({ match, query }) => told(query.get('range') || '28d', (await siteOr404(match[1])).id)],
   ];
 }

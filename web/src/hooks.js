@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'preact/hooks';
 import { onPending, onRefreshed } from './api.js';
+import { go } from './next/trail.js';
 
 // Hash routes: #/ · #/settings · #/site/<id>/<view>?k=v
 export function parseHash(hash = location.hash) {
@@ -18,9 +19,7 @@ export function useRoute() {
   return route;
 }
 
-export function navigate(path) {
-  location.hash = path;
-}
+export const navigate = go;
 
 // Same route with one query param set (or removed when empty), so views stay linkable.
 export function withParam(key, value, hash = location.hash) {

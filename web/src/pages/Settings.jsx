@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
 import { useAsync, navigate } from '../hooks.js';
+import { ACCOUNT_TABS } from '../next/nav.js';
+import { Redirect, finish, go, goBack, redirect } from '../next/trail.js';
 import { Card, ErrorState, Loading, humanBytes, PullDown } from '../components/ui.jsx';
 import { usePhoneWidth } from '../next/Page.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
@@ -38,13 +40,6 @@ const PUBLIC_SAMPLE = {
   bq: { dataProject: 'bigquery-public-data', dataset: 'ga4_obfuscated_sample_ecommerce', location: 'US', endDate: '2021-01-31' },
 };
 
-const TABS = [
-  { key: 'sites', label: 'Sites & products' },
-  { key: 'integrations', label: 'Connections' },
-  { key: 'mcp', label: 'Claude & agents' },
-  { key: 'activity', label: 'Your activity' },
-];
-
 const PANELS = {
   google: { title: 'Google account', render: ({ state, onChange }) => <ConnectCard auth={state.auth} onChange={onChange} browser={Boolean(state.browser)} hosted={Boolean(state.hosted)} /> },
   github: { title: 'GitHub', render: ({ state, onChange }) => <><GitHubSettings state={state} sources={state.sources} onChange={onChange} /><GitHubRepos connected={Boolean(state.sources?.github?.tokenSource)} /></> },
@@ -57,7 +52,7 @@ const PANELS = {
   posthog: { title: 'PostHog', render: () => <PostHogSettings /> },
   fly: { title: 'Fly.io', render: () => <FlySettings /> },
   netlify: { title: 'Netlify', render: () => <NetlifySettings /> },
-  metrics: { title: 'Databases', render: ({ state, params, onChange }) => <CustomMetricsSettings sites={state.sites} params={params} onChange={onChange} /> },
+  metrics: { title: 'Databases', render: ({ state, params, onChange }) => <CustomMetricsSettings key={`${params.get('source')}:${params.get('edit')}`} sites={state.sites} params={params} onChange={onChange} /> },
   mentions: { title: 'Mentions', render: () => <MentionsSettings /> },
   pagespeed: { title: 'PageSpeed & CrUX', render: () => <SiteHealthCard /> },
   bing: { title: 'Bing Webmaster Tools', render: () => <BingSettings /> },
@@ -75,20 +70,19 @@ export function Settings({ state, params, onChange, siteExtras, siteMeasures }) 
   // Sites and products share one tab: old ?tab=products links (with ?edit=<product id>) land there.
   const asked = params.get('tab') === 'products' ? 'sites' : params.get('tab');
   // In this browser (no sign-in) there's no MCP: agents need an account, so its tab is left out.
-  const tabs = state.browser ? TABS.filter((t) => t.key !== 'mcp') : TABS;
+  const tabs = state.browser ? ACCOUNT_TABS.filter((t) => t.key !== 'mcp') : ACCOUNT_TABS;
   const tab = params.get('i') === 'mcp' && !state.browser ? 'mcp' : panel ? 'integrations' : tabs.some((t) => t.key === asked) ? asked : 'sites';
 
   // Alert settings moved to the Alerts page; old ?tab=alerts links land there.
   useEffect(() => {
-    if (params.get('tab') === 'alerts') location.replace('#/alerts?view=settings');
+    if (params.get('tab') === 'alerts') redirect('#/alerts?view=settings');
   }, [params.get('tab')]);
 
   // Pick up the new sign-in once, then drop the flag so a reload can't repeat it.
   useEffect(() => {
     if (!connected) return;
     onChange();
-    const hash = location.hash.replace(/([?&])connected=1&?/, '$1').replace(/[?&]$/, '');
-    history.replaceState(null, '', hash || '#/');
+    redirect(`#/account?i=${panel}`);
   }, [connected]);
 
   const phone = usePhoneWidth();
@@ -96,7 +90,7 @@ export function Settings({ state, params, onChange, siteExtras, siteMeasures }) 
     <>
       {phone ? (
         <div class="sp-phone-tabs">
-          <PullDown label="Account" value={tab} options={tabs} onChange={(k) => { location.hash = `#/account?tab=${k}`; }} />
+          <PullDown label="Account" value={tab} options={tabs} onChange={(k) => go(`#/account?tab=${k}`)} />
         </div>
       ) : (
         <nav class="tabs" aria-label="Settings sections">
@@ -121,7 +115,7 @@ export function Settings({ state, params, onChange, siteExtras, siteMeasures }) 
   );
 }
 
-// One connection's own page: back link, its header (logo, name, live status,
+// One connection's own page: its header (logo, name, live status,
 // what it gives, a link to the service), then its settings. Databases has its
 // own views (list, source form, metric editor), and Netlify renders its header
 // from its own live status, so both skip the shared header.
@@ -135,7 +129,7 @@ function ConnectionDetail({ panel, children }) {
   const doc = panel === 'metrics' ? null : docOf(panel);
   const on = Boolean(hero?.status?.on);
   return (
-    <WithGuide guide={panel} connected={on} back={<a class="back-link" href="#/account?tab=integrations">← All connections</a>}>
+    <WithGuide guide={panel} connected={on}>
       {hero && <ConnectionHero {...hero} />}
       <div class="cx-body">
         {children}
@@ -149,7 +143,7 @@ function ConnectionDetail({ panel, children }) {
 
 // Sites & products. The list and a form are never on screen together: the list
 // (sites, then products without a website) with both "Add" buttons on top, or
-// one form on its own with a way back. The URL says which, so Back works:
+// one form on its own. The URL says which, and each is a step to go back from (next/trail.js):
 //   ?tab=sites                    the list
 //   ?tab=sites&edit=new|<site>    add / edit a site (and what it runs on)
 //   ?tab=sites&product=new|<id>   add / edit a product without a website
@@ -162,58 +156,46 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   const phone = usePhoneWidth();
   const setup = useAsync(() => api.get('/products/setup'), []);
   const stored = useAsync(() => api.get('/metrics'), []);
-  const base = location.hash.startsWith('#/account') ? '/account' : '/settings';
-  const go = (extra = {}) => navigate(`${base}${qs({ tab: 'sites', ...extra })}`);
+  const at = (extra = {}) => `#/account${qs({ tab: 'sites', ...extra })}`;
 
   const legacy = params.get('tab') === 'products' ? params.get('edit') || '' : '';
   const legacyProduct = legacy && legacy !== 'new' ? setup.data?.products.find((p) => p.id === legacy) : null;
   // A site's product is edited with its site.
   const legacySite = legacyProduct?.siteId || (legacy === 'new' && params.get('site')) || '';
-  useEffect(() => {
-    if (legacySite) go({ edit: legacySite, focus: params.get('focus') });
-  }, [legacySite]);
-
   const siteEdit = legacy ? '' : params.get('edit') || '';
   const productEdit = params.get('product') || (legacy && !legacySite ? legacy : '');
-  const back = <a class="back-link" href={`#${base}?tab=sites`}>← Sites &amp; products</a>;
+  if (legacySite) return <Redirect to={at({ edit: legacySite, focus: params.get('focus') })} />;
 
   if (siteEdit) {
     // ?host= and ?name= start a new site from a project on Vercel or Netlify.
     const site = siteEdit === 'new' ? { host: params.get('host') || '', label: params.get('name') || '' } : sites.find((s) => s.id === siteEdit && !s.demo);
-    if (!site) return <>{back}<ErrorState error={{ message: 'That site was removed or can’t be edited.' }} /></>;
+    if (!site) return <ErrorState error={{ message: 'That site was removed or can’t be edited.' }} />;
     // An existing site: a list of its parts, each edited and saved on its own (?part=…). Older
     // ?focus= links open that part. A new site keeps the one form, to go through once.
     const part = site.id ? params.get('part') || FOCUS_PART[params.get('focus')] || '' : '';
-    if (site.id && part === 'goals') { navigate(`/site/${site.id}/goals?edit=1`); return null; }
-    const toList = () => go({ edit: site.id });
+    if (site.id && part === 'goals') return <Redirect to={`#/site/${site.id}/goals?edit=1`} />;
     if (site.id && !part) {
-      return <>{back}<SiteParts site={site} setup={setup.data} databases={databasesOf(site.id, stored.data)}
-        onPart={(k) => (k === 'databases' ? navigate(databasesHref(site.id, databasesOf(site.id, stored.data))) : go({ edit: site.id, part: k }))} phone={phone} onRemove={async () => {
+      return <SiteParts site={site} setup={setup.data} databases={databasesOf(site.id, stored.data)}
+        onPart={(k) => go(k === 'databases' ? databasesHref(site.id, databasesOf(site.id, stored.data)) : at({ edit: site.id, part: k }))} phone={phone} onRemove={async () => {
         if (!confirm(`Remove ${site.label} from Kauzl? Its data stays in GA4 and Search Console.`)) return;
-        await api.del(`/sites/${site.id}`); onChange(); go();
-      }} /></>;
+        await api.del(`/sites/${site.id}`); onChange(); finish(at());
+      }} />;
     }
-    // Where a link from the app goes back to: Trends, or Sources.
-    const asked = site.id && { 1: ['timeline', 'Trends'], jobs: ['jobs', 'Sources'] }[params.get('timeline')];
-    const timeline = asked ? `#/site/${encodeURIComponent(site.id)}/${asked[0]}` : '';
-    const partBack = timeline ? <a class="back-link" href={timeline}>← {asked[1]}</a> : <a class="back-link" href={`#${base}?tab=sites&edit=${encodeURIComponent(site.id)}`}>← {site.label}</a>;
     // The config file (the old "What Kauzl measures" part opens it too).
-    if (part === 'config' || part === 'measures') return <>{partBack}{siteMeasures?.(site)}</>;
-    if (part === 'sharing' || part === 'leaveout') return <>{partBack}{siteExtras?.(site, part)}</>;
+    if (part === 'config' || part === 'measures') return siteMeasures?.(site);
+    if (part === 'sharing' || part === 'leaveout') return siteExtras?.(site, part);
     return (
       <div class={site.id ? 'sp-wrap' : 'sp-new'}>
         {/* An existing site's parts read in a column; adding a new site uses the full width for its long form. */}
-        {part ? partBack : back}
-        {!site.id && <p class="note site-or-product">No website? <a href={`#${base}?tab=sites&product=new`}>Add an extension, app or CLI on its own →</a></p>}
+        {!site.id && <p class="note site-or-product">No website? <a href={at({ product: 'new' })}>Add an extension, app or CLI on its own →</a></p>}
         <SiteForm key={`${site.id || `new ${site.host}`}:${part}`} initial={site} auth={auth} focus={params.get('focus') || ''} part={part}
           measures={site.id && !part ? siteMeasures?.(site) : null}
-          onCancel={() => (timeline ? (location.hash = timeline) : part ? toList() : go())}
+          onCancel={goBack}
           onSaved={(saved) => {
             onChange();
             setup.reload();
-            if (timeline) location.hash = timeline;
-            else if (part) toList();
-            else navigate(`/site/${saved.id}`);
+            if (part) goBack();
+            else finish(`#/site/${saved.id}`);
           }} />
         {site.id && !part && siteExtras?.(site)}
       </div>
@@ -223,21 +205,17 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   if (setup.error) return <ErrorState error={setup.error} onRetry={setup.reload} />;
 
   if (productEdit) {
-    if (!setup.data) return <>{back}<Loading height={200} /></>;
-    if (legacySite) return <Loading height={200} />;
+    if (!setup.data) return <Loading height={200} />;
     const product = productEdit === 'new' ? {} : setup.data.products.find((p) => p.id === productEdit && !p.siteId);
-    if (!product) return <>{back}<ErrorState error={{ message: 'That product was removed, or it belongs to a site: edit it from the site.' }} /></>;
+    if (!product) return <ErrorState error={{ message: 'That product was removed, or it belongs to a site: edit it from the site.' }} />;
     return (
-      <>
-        {back}
-        <ProductForm key={product.id || 'new'} initial={product} setup={setup.data} focus={params.get('focus') || ''}
-          onCancel={() => go()}
-          onSaved={(saved) => navigate(`/product/${saved.id}`)}
-          onRemove={product.id ? async () => {
-            if (!confirm(`Remove ${product.label} from Kauzl?`)) return;
-            await api.del(`/products/${product.id}`); setup.reload(); go();
-          } : null} />
-      </>
+      <ProductForm key={product.id || 'new'} initial={product} setup={setup.data} focus={params.get('focus') || ''}
+        onCancel={goBack}
+        onSaved={(saved) => (product.id ? goBack() : finish(productFeed(saved)))}
+        onRemove={product.id ? async () => {
+          if (!confirm(`Remove ${product.label} from Kauzl?`)) return;
+          await api.del(`/products/${product.id}`); setup.reload(); finish(at());
+        } : null} />
     );
   }
 
@@ -245,14 +223,14 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   // Sites and products are one list: a product without a website is a row like a site's,
   // with a letter for an icon and "No website" where the address goes. One Add button.
   const loneProducts = (setup.data?.products || []).filter((p) => !p.siteId);
-  const siteHref = (s) => (s.demo ? `#/site/${s.id}/setup` : `#${base}?tab=sites&edit=${encodeURIComponent(s.id)}`);
-  const productHref = (p) => `#${base}?tab=sites&product=${encodeURIComponent(p.id)}`;
+  const siteHref = (s) => (s.demo ? `#/site/${s.id}/setup` : at({ edit: s.id }));
+  const productHref = (p) => at({ product: p.id });
   const productSub = (p) => ['No website', ...(p.domains || []).map((d) => d.name)].join(' · ');
   const total = sites.length + loneProducts.length;
   const suggestions = setup.data?.suggestions || [];
   async function addSuggested(product) {
     const saved = await api.post('/products/setup', product);
-    navigate(`/product/${saved.id}`);
+    go(productFeed(saved));
   }
 
   // Phone: the same list, iOS-settings style; a row opens it, where it can also be removed.
@@ -283,7 +261,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
               <Icon name="chevron" size={13} class="nx-mrow-go" />
             </a>
           ))}
-          <button type="button" class="nx-mrow-more" onClick={() => go({ edit: 'new' })}>Add a site or product</button>
+          <button type="button" class="nx-mrow-more" onClick={() => go(at({ edit: 'new' }))}>Add a site or product</button>
         </div>
       </>
     );
@@ -293,7 +271,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
       <div class="sp-head">
         <p class="muted small">Everything you track, each with what it runs on: analytics, hosting, databases, repos, store listings and goals. Something without a website, like an extension or a CLI, sits here too.</p>
         <div class="row">
-          <button class="btn primary" type="button" onClick={() => go({ edit: 'new' })}><Icon name="plus" size={13} /> Add a site or product</button>
+          <button class="btn primary" type="button" onClick={() => go(at({ edit: 'new' }))}><Icon name="plus" size={13} /> Add a site or product</button>
         </div>
       </div>
 
@@ -302,7 +280,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
           <thead><tr><th>Name</th><th>Connected</th><th><span class="sr-only">Open</span></th></tr></thead>
           <tbody>
             {sites.map((s) => (
-              <tr key={s.id} class="clickable" onClick={(e) => { if (!e.target.closest('a, button')) location.hash = siteHref(s); }}>
+              <tr key={s.id} class="clickable" onClick={(e) => { if (!e.target.closest('a, button')) go(siteHref(s)); }}>
                 <td>
                   <div class="site-id">
                     <SiteIcon site={s} />
@@ -321,7 +299,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
               </tr>
             ))}
             {loneProducts.map((p) => (
-              <tr key={p.id} class="clickable" onClick={(e) => { if (!e.target.closest('a, button')) location.hash = productHref(p); }}>
+              <tr key={p.id} class="clickable" onClick={(e) => { if (!e.target.closest('a, button')) go(productHref(p)); }}>
                 <td>
                   <div class="site-id">
                     <SiteIcon site={{ id: p.id, label: p.label }} />
@@ -348,6 +326,9 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
     </>
   );
 }
+
+// A product without a website has its own feed.
+const productFeed = (p) => `#/feed?of=product:${encodeURIComponent(p.id)}`;
 
 // A site's parts, each edited on its own from the site's settings list.
 const PARTS = [
@@ -380,8 +361,8 @@ function databasesOf(id, data) {
 }
 // Its Databases page, or the form that adds the first one with this site ticked.
 function databasesHref(id, { saved, named }) {
-  if (saved.length) return `/site/${encodeURIComponent(id)}/databases`;
-  return `/account?${new URLSearchParams({ i: 'metrics', source: 'new', to: 'page', site: id, ...(named ? { platform: 'd1', accountId: named.accountId, databaseId: named.databaseId } : {}) })}`;
+  if (saved.length) return `#/site/${encodeURIComponent(id)}/databases`;
+  return `#/account?${new URLSearchParams({ i: 'metrics', source: 'new', site: id, ...(named ? { platform: 'd1', accountId: named.accountId, databaseId: named.databaseId } : {}) })}`;
 }
 
 // The site's settings as a list: each part with what it's set to now; a row opens that part alone.
