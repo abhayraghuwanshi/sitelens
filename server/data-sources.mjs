@@ -232,7 +232,10 @@ export const KINDS = {
 
 KINDS.supabase = {
   label: 'Supabase',
-  marker: KINDS.postgres.marker,
+  // Its read-only endpoint takes a query and nothing else: sent with parameters, it
+  // answers “cannot insert multiple commands into a prepared statement”.
+  marker: (_, value) => (typeof value === 'number' ? String(value) : `'${value}'`),
+  dialect: 'postgres',
   secret: null,
   fields: [],
   where: (ds) => ds.config.orgName || '',
@@ -242,14 +245,14 @@ KINDS.supabase = {
     if (!/^[a-z]{20}$/.test(ref) || !SUPABASE_ORG.test(org)) throw new EngineError('Pick a project from your Supabase list.', { kind: 'validation' });
     return { ref, org, orgName: text(orgName, 80) };
   },
-  async run(ds, sql, params, { fetchImpl, supabaseToken }) {
+  async run(ds, sql, _params, { fetchImpl, supabaseToken }) {
     const token = await supabaseToken(ds.config.org);
     let res;
     try {
       res = await fetchImpl(`${SUPABASE_API}/v1/projects/${ds.config.ref}/database/query/read-only`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: sql, ...(params.length ? { parameters: params } : {}), disable_statement_timeout: false }),
+        body: JSON.stringify({ query: sql, disable_statement_timeout: false }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {
@@ -421,7 +424,7 @@ export function kindsForBrowser({ hosted = false } = {}) {
       sql: v.sql !== false,
       secret: v.secret ? { label: v.secret.label, placeholder: v.secret.placeholder, help: v.secret.help || '' } : null,
       fields: v.fields.map(({ key, label, placeholder, hint }) => ({ key, label, placeholder, hint })),
-      placeholders: v.marker(1) === '$1' ? 'postgres' : 'sqlite',
+      placeholders: v.dialect || (v.marker(1) === '$1' ? 'postgres' : 'sqlite'),
     }])),
     platforms: PLATFORMS.filter((p) => !(hosted && KINDS[p.kind].desktopOnly)).map(({ account, ...p }) => ({
       ...p, account: account ? { ...account, fields: account.fields.map(({ pattern, ...f }) => f) } : null })),

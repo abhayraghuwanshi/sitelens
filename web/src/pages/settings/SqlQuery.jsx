@@ -29,9 +29,10 @@ export function SqlQuery({ ds, kinds, sql, onSql, rows = 8, inline = false }) {
   const picked = dated.flatMap((t) => datesOf(t).map((c) => ({ table: t, column: c.name }))).find((x) => countSql(kind, x.table.name, x.column) === sql);
   const pick = (table, column) => onSql(countSql(kind, table.name, column || datesOf(table)[0].name));
 
-  // The example names a table you may not have: start from one you do.
+  // The example names a table you may not have: start from one you do, and in
+  // Supabase from the people who signed up.
   useEffect(() => {
-    if (dated.length && !picked && sql === exampleFor(kinds, ds)) pick(dated[0]);
+    if (dated.length && !picked && sql === exampleFor(kinds, ds)) pick(dated.find((t) => t.name === 'auth.users') || dated[0]);
   }, [tables.data]);
 
   return (

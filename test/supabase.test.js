@@ -54,7 +54,9 @@ function fakeSupabase() {
     if (pathname === '/v1/organizations/acme') return json(200, { plan: 'free' });
     if (pathname === `/v1/projects/${REF}/database/query/read-only`) {
       const { query, parameters } = JSON.parse(init.body);
-      state.sql.push({ query, parameters });
+      state.sql.push({ query });
+      // As the real one does.
+      if (parameters) return json(400, { message: 'Failed to run sql query: ERROR:  42601: cannot insert multiple commands into a prepared statement' });
       if (/from signups/.test(query)) return json(400, { message: 'Failed to run sql query: ERROR:  42P01: relation "signups" does not exist' });
       if (/from public\.signups/.test(query)) return json(201, [{ day: '2026-11-27', value: 4 }]);
       if (/information_schema/.test(query)) return json(201, [{ table: 'public.signups', column: 'created_at', type: 'timestamptz' }]);
@@ -145,7 +147,8 @@ test('a picked project is read without a password: size, plan, tables and your o
 
   const { rows } = await metrics.preview({ siteId: 'shop', label: 'Sign-ups', source: { dataSource: id }, sql: 'select day, value from public.signups where day >= {{start}} and day < {{end}}', summary: 'sum' }, '28d');
   assert.equal(rows, 1);
-  assert.equal(state.sql.at(-1).parameters.length, 2);
+  assert.match(state.sql.at(-1).query, /where day >= '2026-\d\d-\d\d' and day < '2026-11-29'$/);
+  assert.equal((await metrics.status()).kinds.supabase.placeholders, 'postgres');
   await assert.rejects(metrics.preview({ siteId: 'shop', label: 'Sign-ups', source: { dataSource: id }, sql: 'select day, value from signups where day >= {{start}}', summary: 'sum' }, '28d'),
     (err) => /does not exist/.test(err.message) && /public\.orders/.test(err.hint));
 

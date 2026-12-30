@@ -67,13 +67,14 @@ export function metricRange(rangeKey = '28d', now = Date.now()) {
 const PLACEHOLDER = /\{\{\s*(start|end)(_ms|_s)?\s*\}\}/g;
 
 // Swaps {{start}}-style placeholders for positional params, in order: `?` by
-// default, `$1, $2…` for Postgres.
+// default, `$1, $2…` for Postgres. A source that takes no params writes the value
+// itself: always a day or a whole number made here, never someone's text.
 export function bindWindow(sql, { from, to }, marker = () => '?') {
   const params = [];
   const ms = { start: Date.parse(`${from}T00:00:00Z`), end: Date.parse(`${to}T00:00:00Z`) + DAY };
   const bound = sql.replace(PLACEHOLDER, (_, edge, unit) => {
     params.push(unit === '_ms' ? ms[edge] : unit === '_s' ? Math.floor(ms[edge] / 1000) : isoDay(ms[edge]));
-    return marker(params.length);
+    return marker(params.length, params.at(-1));
   });
   return { sql: bound, params };
 }
