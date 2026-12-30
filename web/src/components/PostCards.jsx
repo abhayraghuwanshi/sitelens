@@ -74,26 +74,3 @@ export function DayLine({ days, usual, mark, currency, from, to, last }) {
     </span>
   );
 }
-
-// Close to a limit: how much of it is used, in the same card, and what it's about under it.
-export function LimitCard({ w }) {
-  if (!w.figure) return <><span class="nx-fe-line lines">{w.title}</span><small>{w.app}: {w.detail}</small></>;
-  return (
-    <>
-      <NumberCard figures={[w.figure]} tone={w.full ? 'down' : 'warn'} day="today" date={new Date().toISOString().slice(0, 10)} />
-      <small>{w.app} on {w.detail.split(' on ').slice(1).join(' on ')}</small>
-    </>
-  );
-}
-
-// A deploy: what the site looked like after it. A picture that can't be read leaves nothing behind.
-export function PictureCard({ src, host }) {
-  const [gone, setGone] = useState(false);
-  if (gone) return null;
-  return (
-    <span class="pc-pic">
-      <img src={src} alt={`${host} after this deploy`} loading="lazy" decoding="async" width="1350" height="940" onError={() => setGone(true)} />
-      <small>{host} after this deploy</small>
-    </span>
-  );
-}

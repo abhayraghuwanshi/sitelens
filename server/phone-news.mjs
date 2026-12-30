@@ -16,11 +16,11 @@ const two = (list) => list.slice(0, 2).join(', ') + (list.length > 2 ? ` and ${l
 const NUMBER = { Visits: 'visits', Visitors: 'visits', 'Search clicks': 'search' };
 
 // One feed entry as a row: { icon, title, more, state, url, metric, link }. `metric` is the number it
-// opens, `link` the UTM link, `sources` where it came from, which are its filters (web, app, github, hosting, social), `from` who ("GitHub"), `figures` its numbers and `picture` what the site looked like (their own cards), `what` kind of news it is (its tag, coloured by `tone`), and `tie` what
+// opens, `link` the UTM link, `sources` where it came from, which are its filters (web, app, github, hosting, social), `from` who ("GitHub"), `figures` its numbers, `what` kind of news it is (its tag, coloured by `tone`), and `tie` what
 // happened around it. The icons are the web's too (shared/sitelens/news.js).
-export function newsRow({ id, date = '', kind, product, entries, around, after, picture = '' }) {
+export function newsRow({ id, date = '', kind, product, entries, around, after }) {
   const [first] = entries;
-  const row = { id, date, key: product.key, figures: figuresOf(kind, entries), picture, repos: [...new Set(entries.map((e) => e.repo).filter(Boolean))], product: product.label, site: product.site || '', host: (product.site && product.host) || '', demo: Boolean(product.demo), kind, news: postText(kind, entries), what: whatText(kind, entries), tone: toneOf(kind, entries), sources: [...new Set(entries.flatMap((e) => [e.source, e.also]).filter(Boolean))], from: fromText(entries, BRAND_NAMES), logo: brandOf(entries), icon: lookOf(kind, entries), tie: aroundText(around) || afterText(after), title: '', more: '', state: '', url: '', metric: '' };
+  const row = { id, date, key: product.key, figures: figuresOf(kind, entries), repos: [...new Set(entries.map((e) => e.repo).filter(Boolean))], product: product.label, site: product.site || '', host: (product.site && product.host) || '', demo: Boolean(product.demo), kind, news: postText(kind, entries), what: whatText(kind, entries), tone: toneOf(kind, entries), sources: [...new Set(entries.flatMap((e) => [e.source, e.also]).filter(Boolean))], from: fromText(entries, BRAND_NAMES), logo: brandOf(entries), icon: lookOf(kind, entries), tie: aroundText(around) || afterText(after), title: '', more: '', state: '', url: '', metric: '' };
   if (kind === 'result') return { ...row, title: entries.map((e) => `${amount(e)} ${lower(e.label)}`).join(', '), metric: first.metric || `goal:${first.label}` };
   if (kind === 'link') {
     const from = first.from && !/^\(|^(direct|unknown)$/i.test(first.from) ? `from ${first.from}` : '';

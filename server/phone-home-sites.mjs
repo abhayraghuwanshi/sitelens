@@ -96,7 +96,7 @@ export function moneyCard(x) {
   if (!x) return null;
   const opens = x.under.filter((r) => r.open);
   return post({
-    id: 'money', name: 'Money', when: x.when, title: x.title, text: x.text, open: x.under.length === 1 && opens.length ? opens[0].open : null,
+    id: 'money', name: 'Money', when: x.when, title: x.title, text: sentences(x.text, x.say), art: x.art, open: x.under.length === 1 && opens.length ? opens[0].open : null,
     under: x.under.map(({ id, title, sub, value, open }) => line({ id, title, sub, value, open })),
   });
 }

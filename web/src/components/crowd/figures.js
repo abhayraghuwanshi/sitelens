@@ -159,9 +159,9 @@ const DRAW = {
     const discs = [.3, .97, 1.64].map((u) => p.fill(disc(u, u + .55, 1)) + (dark ? p.hole(disc(u + .12, u + .43, .86)) : ''));
     return { thing: discs.join('') + p.fill(lid(1, .32)) + (dark ? p.hole(lid(.8, .2)) : '') + foot(p, 1) };
   },
-  coin(p, { dark, s }) {
+  coin(p, { dark, plain, s }) {
     const sign = [[.42, .55, -.32, .32], [.065, .42, -.32, -.18], [-.065, .065, -.32, .32], [-.42, -.065, .18, .32], [-.55, -.42, -.32, .32], [.55, .76, -.07, .07], [-.76, -.55, -.07, .07]];
-    const coin = p.oval(1, 0, 1, 1) + (s < 20 ? '' : sign.map(([a, b, l, r]) => p.hole(rect(1 + a, 1 + b, l, r))).join(''));
+    const coin = p.oval(1, 0, 1, 1) + (s < 20 || plain ? '' : sign.map(([a, b, l, r]) => p.hole(rect(1 + a, 1 + b, l, r))).join(''));
     return { [dark ? 'head' : 'thing']: coin };
   },
   parcel(p) {
@@ -193,10 +193,10 @@ const DRAW = {
 };
 export const THINGS = Object.keys(DRAW);
 
-// `fill` is how full a jar is, 0 to 1. `dark`: no light in the house, a database that is off, a coin that is extra.
-export function thing({ thing: name, x, y, s, fill = 0, dark = false }) {
+// `fill` is how full a jar is, 0 to 1. `dark`: no light in the house, a database that is off, a coin that is extra. `plain`: a coin that isn't a dollar.
+export function thing({ thing: name, x, y, s, fill = 0, dark = false, plain = false }) {
   const box = nowhere();
-  const draw = (options) => DRAW[name](pen({ x, y, s }, box, options), { s, dark, fill: Math.min(1, Math.max(0, fill || 0)) });
+  const draw = (options) => DRAW[name](pen({ x, y, s }, box, options), { s, dark, plain, fill: Math.min(1, Math.max(0, fill || 0)) });
   // Light falls through its windows, and an extra coin has the same shadow as any other.
   const { thing: shape, head } = draw({ cast: [.8, -.64] });
   return { box, shadow: shape || head, ...draw() };

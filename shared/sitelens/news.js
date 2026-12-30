@@ -29,6 +29,18 @@ export const newsLook = (name) => {
 // The logo for where it came from: its name in BrandIcon.jsx, which may not have one (a newsletter).
 const LOGO = { googleanalytics: 'analytics', googlesearch: 'google', chromewebstore: 'extensions', edgeaddons: 'edge', firefoxaddons: 'firefox', hackernews: 'hn', redditads: 'reddit', xads: 'x', metaads: 'meta', linkedinads: 'linkedin', postgresql: 'postgres' };
 export const logosOf = (via) => (via || []).map((h) => LOGO[h] || h);
+// Close to a limit, in words and as a jar that full. `w`: a warning (server/feed.mjs).
+export function limitSaid(w) {
+  const f = w.figure;
+  return {
+    title: `${w.app} is ${w.full ? 'full' : 'nearly full'}`,
+    text: f ? `${f.label}: ${f.value}${f.note ? `, ${f.note.replace(/\.$/, '')}` : ''}.` : w.detail || '',
+    art: { kind: 'thing', thing: 'jar', n: 1, fill: Math.min(1, (parseFloat(f?.value) || (w.full ? 100 : 80)) / 100), dark: false },
+  };
+}
+
+// Money is a place of its own in the feed, whoever it came from: what you're paid, what you spend, a bill.
+export const isMoney = (e) => Boolean(e.currency) || e.type === 'bill' || e.about === 'money';
 export const brandOf = (entries) => logosOf(entries.flatMap((e) => e.via || []))[0] || '';
 
 // Where it came from (server/handles.mjs), by the names people know: "Google Analytics", each once. `names` has

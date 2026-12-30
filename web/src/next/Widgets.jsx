@@ -15,7 +15,7 @@ const num = (d) => (d.money && d.currency
   ? new Intl.NumberFormat('en-US', { style: 'currency', currency: d.currency, maximumFractionDigits: 0 }).format(d.value)
   : Math.round(d.value).toLocaleString('en-US'));
 // "312 more than the 28 days before" is too long for a widget.
-const short = (t) => t.replace(/the 28 days before$/, 'before').replace(/^About the same as before$/, 'Same as before');
+const short = (t) => t.replace(/the 28 days before$/, 'before');
 const byDate = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 // `site`: only that site's. `skip`: numbers by name that the page already shows.
@@ -35,7 +35,9 @@ export function Widgets({ goals, site = null, skip = [] }) {
     .sort((a, b) => (b.status === 'behind') - (a.status === 'behind')).slice(0, 3);
   // No visits today or in its line: nothing to say.
   const empty = (d) => d.id === 'visits' && !d.value && !d.line?.points?.some((p) => p.v > 0);
-  const numbers = (got.data || []).filter((d) => !skip.includes(d.name) && !empty(d));
+  // Nothing now and nothing in its line: not worth a row.
+  const flat = (d) => d.id !== 'visits' && !d.value && !d.line?.points?.some((p) => p.v > 0);
+  const numbers = (got.data || []).filter((d) => !skip.includes(d.name) && !empty(d) && !flat(d));
   const today = numbers.find((d) => d.id === 'visits');
   const isGoal = (d) => d.id.startsWith('goal:');
   const rest = [...numbers.filter(isGoal), ...numbers.filter((d) => !isGoal(d) && d !== today)].slice(0, MOST - targets.length - (today ? 1 : 0));
@@ -54,8 +56,8 @@ export function Widgets({ goals, site = null, skip = [] }) {
         <div class="nx-nums-rows">
           {targets.map((g) => <GoalRow key={`${g.site}${g.path}`} g={g} />)}
           {rest.map((d) => (
-            <a key={d.id} class="nx-mynum" href={hrefOf(d.id)}>
-              <span class="nx-num-name"><b>{d.id === 'search' ? 'Search clicks' : d.name}</b><small class={d.sentence?.tone === 'good' || d.sentence?.tone === 'bad' ? d.sentence.tone : ''}>{short(d.sentence?.text || '') || 'last 28 days'}</small></span>
+            <a key={d.id} class="nx-mynum" href={hrefOf(d.id)} title={d.sentence?.text || 'Last 28 days'}>
+              <span class="nx-num-name"><b>{d.id === 'search' ? 'Search clicks' : d.name}</b>{(d.sentence?.tone === 'good' || d.sentence?.tone === 'bad') && <small class={d.sentence.tone}>{short(d.sentence.text)}</small>}</span>
               <Spark line={d.line} />
               <b class="nx-num-n">{num(d)}</b>
             </a>

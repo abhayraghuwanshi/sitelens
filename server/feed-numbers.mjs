@@ -14,7 +14,7 @@ export function numberPosts(numbers, { productOf, from, to, taken = () => false 
     const dates = Object.keys(n.points || {}).filter((d) => d <= to).sort();
     // Money that came in is told with the rest of it (feed-money.mjs).
     if (!product || !dates.length || (n.currency && n.counts) || taken(product, n.label)) return [];
-    const base = { label: n.label, source: n.source, via: n.via, metric: `job:${n.id}`, ...(n.currency ? { currency: n.currency } : {}) };
+    const base = { label: n.label, source: n.source, via: n.via, metric: n.id ? `job:${n.id}` : '', ...(n.currency ? { currency: n.currency } : {}) };
     const posts = n.counts ? counted(n, dates) : changed(n, dates);
     return posts.filter((p) => p.date >= from).map(({ date, ...found }) => ({ date, product, entry: { ...base, ...found } }));
   });

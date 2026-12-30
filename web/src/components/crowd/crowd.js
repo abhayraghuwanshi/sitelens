@@ -28,7 +28,7 @@ function read(art) {
   const n = whole(art?.n ?? 1);
   if (n < 1 || n > MOST) return null;
   if (art?.kind === 'people') return { n, fresh: Math.min(n, Math.max(0, whole(art.fresh))), pose: POSES.includes(art.pose) ? art.pose : '' };
-  if (art?.kind === 'thing' && THINGS.includes(art.thing)) return { n, fresh: 0, thing: art.thing, fill: +art.fill || 0, dark: !!art.dark };
+  if (art?.kind === 'thing' && THINGS.includes(art.thing)) return { n, fresh: 0, thing: art.thing, fill: +art.fill || 0, dark: !!art.dark, plain: !!art.plain };
   return null;
 }
 

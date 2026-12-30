@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { adFlows, createCosts, moneyPosts, moneyWeek, oneBill, ownFlows, saleFlows } from '../server/feed-money.mjs';
 import { addDays } from '../server/calendar.mjs';
 import { buildFeed } from '../server/feed.mjs';
-import { figuresOf, lookOf, postText, whatText } from '../shared/sitelens/news.js';
+import { figuresOf, isMoney, lookOf, postText, whatText } from '../shared/sitelens/news.js';
 import { resultWords } from '../server/phone-home-results.mjs';
 import { moneyCard } from '../server/phone-home-sites.mjs';
-import { moneyText } from '../shared/sitelens/money.js';
+import { coins, moneyText } from '../shared/sitelens/money.js';
 
 const today = '2026-12-30'; // a Wednesday
 const last = '2026-12-29';
@@ -26,19 +26,30 @@ test('the week’s money is one post: what came in against the week before, and 
   assert.deepEqual([got.title, got.text, got.when, got.weekly], ['You made $84', '$12 more than the week before.', 'last 7 days', undefined]);
   assert.deepEqual(rows(got), [['App Store', '$60'], ['Ads on your site', '$24'], ['You spent on ads', '$30'], ['Fly.io', 'about $7']]);
   assert.equal(got.under.at(-1).sub, 'A month, shop');
-  assert.deepEqual([got.figure.days.length, got.figure.days.at(-1), got.figure.days.at(-2), got.figure.currency], [14, 24, 40, 'USD']);
+  // Past 40 coins, one stands for more.
+  assert.deepEqual([got.art.thing, got.art.n, got.say], ['coin', 8, 'Each coin is about $10.']);
   assert.deepEqual(got.via, ['appstore', 'googleanalytics', 'fly']);
+});
+
+test('an amount in coins', () => {
+  assert.deepEqual([coins(9, 'USD').art.n, coins(40, 'USD').art.n, coins(900, 'INR').art.n], [9, 40, 9]);
+  assert.deepEqual([coins(9, 'USD').art.plain, coins(900, 'INR').art.plain, coins(900, 'INR').say], [undefined, true, 'Each coin is about ₹100.']);
+  assert.deepEqual([coins(0.7, 'USD'), coins(0, 'USD'), coins(-3, 'USD')], [null, null, null]);
+});
+
+test('money has a place of its own in the filter', () => {
+  assert.deepEqual([{ about: 'money', via: ['supabase'] }, { type: 'bill' }, { currency: 'USD' }, { type: 'deploy' }].map(isMoney), [true, true, true, false]);
 });
 
 test('two currencies are never added up', () => {
   const got = moneyWeek({ flows: [sales({ 1: 40 }), sales({ 1: 900 }, 'INR')] }, { today });
-  assert.deepEqual([got.title, got.text, got.figure], ['You made ₹900 and $40', '', undefined]);
+  assert.deepEqual([got.title, got.text, got.art, got.say], ['You made ₹900 and $40', '', null, '']);
 });
 
 test('a report that isn’t in yet doesn’t look like a fall', () => {
   const late = sales({ 2: 10, 3: 5 }, 'USD', '2026-12-27');
   const got = moneyWeek({ flows: [late] }, { today });
-  assert.deepEqual([got.title, got.when, got.figure.last, got.figure.days.at(-1)], ['You made $15', '7 days to 27 December', '2026-12-27', 10]);
+  assert.deepEqual([got.title, got.when, got.art.n, got.say], ['You made $15', '7 days to 27 December', 15, 'Each coin is $1.']);
   // One that stopped weeks ago doesn't hold the others back.
   assert.equal(moneyWeek({ flows: [sales({ 1: 4 }), sales({ 20: 9 }, 'USD', '2026-12-08')] }, { today }).when, 'last 7 days');
 });
@@ -60,7 +71,7 @@ test('a day far above usual, and a sale after two quiet weeks, are posts of thei
   assert.deepEqual([whatText(item.kind, item.entries), lookOf(item.kind, item.entries), postText(item.kind, item.entries)], ['Money', 'money', '€30 App Store sales']);
   assert.deepEqual([figuresOf('result', item.entries)[0].value, figuresOf('result', item.entries)[0].note], ['€30', 'Usually €5 a day']);
   assert.equal(figuresOf('result', [got[0].entry])[0].note, 'Nothing in the two weeks before');
-  assert.equal(resultWords(got[1].entry, { name: 'Shop' }).title, 'App Store sales: $4');
+  assert.equal(resultWords(got[1].entry, { name: 'Shop' }).title, '$4 from App Store sales');
   // Spending isn't a good day.
   assert.deepEqual(moneyPosts(adFlows(shop, { currency: 'USD', days: [...days({ 0: 90 })].map(([date, spent]) => ({ date, spent, earned: null })) }, last), { from: '2026-12-01', to: today }), []);
 });

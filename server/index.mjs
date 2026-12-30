@@ -66,7 +66,6 @@ import { createPageJourney, pageJourneyRoutes } from './page-journey.mjs';
 import { createCalendarStore } from './calendar-store.mjs';
 import { createFeed, feedRoutes } from './feed.mjs';
 import { createCosts } from './feed-money.mjs';
-import { samplePicture } from './site-pictures.mjs';
 import { createLinks, linkRoutes } from './links.mjs';
 import { setHomeRepo, showsOnHome } from './home-repos.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
@@ -276,7 +275,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }
     return out;
   }
-  const feed = createFeed({ sales: appStore.sales, costs: createCosts({ hosting, databases }), numbers: timelineJobs.forFeed, pictures: vitals.pictures, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const feed = createFeed({ sales: appStore.sales, costs: createCosts({ hosting, databases }), numbers: timelineJobs.forFeed, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
   const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), registeredOn: journey.registeredOn, posts, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneSetup = createPhoneSetup({
@@ -913,16 +912,6 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         'Content-Type': icon.type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       }).end(icon.body);
-    }
-
-    // What a site looked like after a deploy, for its post in the feed (server/site-pictures.mjs).
-    const pictureMatch = req.method === 'GET' && url.pathname.match(/^\/api\/sites\/([\w-]+)\/picture$/);
-    if (pictureMatch) {
-      const site = await store.site(pictureMatch[1]);
-      const at = Number(url.searchParams.get('at')) || 0;
-      const picture = site?.demo ? await samplePicture(at) : site?.host ? vitals.picture(site.host, at) : null;
-      if (!picture) return res.writeHead(404, { 'Cache-Control': 'private, max-age=60' }).end();
-      return res.writeHead(200, { 'Content-Type': picture.type, 'Cache-Control': 'private, max-age=2592000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).end(picture.body);
     }
 
     if (url.pathname.startsWith('/api/')) {

@@ -1,5 +1,6 @@
 // What happened, for the phone's Home: the feed's items (feed.mjs) told about people, as cards, as the
 // small rows under "If you have a minute", and as the plain rows of earlier days.
+import { coins } from '../shared/sitelens/money.js';
 import { brandOf, isFrom } from '../shared/sitelens/news.js';
 import { BRAND_NAMES } from '../shared/brand-marks.js';
 import { tidyDeploy } from '../shared/sitelens/deploy.js';
@@ -39,7 +40,7 @@ function told(b, { own, login = '' }) {
   const n = b.entries.length;
   const { label } = b.product;
   const base = newsRow(b);
-  if (b.kind === 'result') return { title: isStar(b) ? some(e.value, 'new star') : resultWords(e, { name: label, own }).title, open: isStar(b) ? openStars(b.product) : openNumber(base.site, e.metric || base.metric) };
+  if (b.kind === 'result') return { title: isStar(b) ? some(e.value, 'new star') : resultWords(e, { name: label, own }).title, open: isStar(b) ? openStars(b.product) : b.product.demo && !e.metric ? null : openNumber(base.site, e.metric || base.metric) };
   if (b.kind === 'link') return { title: `${some(e.value, 'visit')} from your link ${e.name}`, open: base.site ? { link: { name: e.name, site: base.site, product: label } } : null };
   if (b.kind === 'change') return { title: changeTitle(b, own), more: `${e.up ? 'More' : 'Fewer'} than usual`, open: openNumber(base.site, base.metric) };
   if (b.kind === 'ship') {
@@ -85,8 +86,9 @@ function rowOf(b, ctx, { day = false } = {}) {
 function resultCard(b, ctx) {
   const [e] = b.entries;
   const { title, count, fresh } = resultWords(e, { name: b.product.label, own: ctx.own });
-  const art = count ? crowd(e.value, { fresh: fresh ? e.value : 0 }) : null;
-  const text = sentences(fresh && (e.value === 1 ? 'They’re the one in yellow.' : 'They’re in yellow.'), eachText(art), count && Number.isFinite(e.usual) && `Usually it’s ${usually(e.usual)}.`);
+  const paid = e.currency ? coins(e.value, e.currency) : null;
+  const art = count ? crowd(e.value, { fresh: fresh ? e.value : 0 }) : paid?.art || null;
+  const text = sentences(paid?.say, fresh && (e.value === 1 ? 'They’re the one in yellow.' : 'They’re in yellow.'), eachText(art), count && Number.isFinite(e.usual) && `Usually it’s ${usually(e.usual)}.`);
   return { rank: fresh ? 0 : count ? 1 : 6, card: post({ id: b.id, product: b.product, when: dayName(b.date, ctx.today), title, text, size: count ? 'big' : 'small', art, open: told(b, ctx).open }) };
 }
 

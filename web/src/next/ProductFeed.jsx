@@ -52,7 +52,7 @@ export function ProductFeed({ site, of, auth, browser, goals }) {
               <section class="nx-home-sec k-src" aria-label="Where its news comes from">
                 <h2>Its sources <span class="nx-home-note">last 28 days</span></h2>
                 <div class="nx-side-list">
-                  {SOURCES.filter(([key]) => !quiet(product.sources[key])).map(([key, title]) => <Source key={key} mark={MARK[key]} title={title} s={product.sources[key]} href={product.sources[key] ? full[key] : connect[key]} />)}
+                  {SOURCES.filter(([key]) => !quiet(product.sources[key]) && (product.sources[key] || !site?.demo)).map(([key, title]) => <Source key={key} mark={MARK[key]} title={title} s={product.sources[key]} href={product.sources[key] ? full[key] : connect[key]} />)}
                 </div>
                 {none.length > 0 && <p class="muted small m-0">Nothing yet from {none.join(' or ')}</p>}
               </section>
@@ -94,12 +94,13 @@ function Source({ mark, title, s, href }) {
   const name = namesOf(s) || title;
   // "App Store downloads" under "App Store" is just downloads.
   const what = s && (s.label.startsWith(`${name} `) ? s.label.slice(name.length + 1) : s.label);
-  const under = !s ? 'Not connected' : `${s.value === 1 ? what.replace(/^(star|visit)s$/, '$1') : what}${s.gained > 0 ? `, ${num(s.gained)} new` : s.previous !== null ? `, was ${num(s.previous)}` : ''}`;
+  const unit = s && (s.value === 1 ? what.replace(/^(star|visit)s$/, '$1') : what);
+  const more = s && (s.gained > 0 ? `${num(s.gained)} new in 28 days` : s.previous !== null ? `${num(s.previous)} the 28 days before` : '');
   return (
-    <Row class="nx-side-row" href={href || undefined}>
+    <Row class="nx-side-row" href={href || undefined} title={more || undefined}>
       {logo ? <BrandTile name={logo} /> : <NewsMark name={mark} size={15} />}
-      <span class="nx-side-name"><b title={name}>{name}</b><small title={under}>{under}</small></span>
-      {s ? <span class="nx-side-n"><b>{s.value === null ? '–' : num(s.value)}</b></span> : href && <span class="nx-home-go">Connect →</span>}
+      <span class="nx-side-name"><b>{name}</b></span>
+      {s ? <span class="nx-side-n"><b>{s.value === null ? '–' : num(s.value)}</b> <small>{unit}</small></span> : href && <span class="nx-home-go">Connect →</span>}
     </Row>
   );
 }

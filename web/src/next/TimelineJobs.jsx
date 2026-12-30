@@ -264,7 +264,7 @@ function OwnJobPanel({ job, row, site, url, base, lists, busy, onRun, onRemove, 
   return (
     <>
       <div class="row gap-8">
-        {inFeed && <a class="btn primary" href={postsOf(site, row.brand)}>See it in your feed</a>}
+        {inFeed && <a class="btn primary" href={postsOf(site, job.currency ? 'money' : row.brand)}>See it in your feed</a>}
         {job.lastSuccess && <a class="btn" href={releases ? base : `${base}?by=job&f=${encodeURIComponent(job.id)}`}>See in Trends</a>}
         <button type="button" class={`btn${inFeed ? '' : ' primary'}`} disabled={busy} onClick={onRun}>{busy ? 'Reading…' : 'Read it now'}</button>
       </div>

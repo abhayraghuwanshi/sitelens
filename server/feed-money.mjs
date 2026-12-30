@@ -6,7 +6,7 @@
 // `through` is the last day its source has told. A cost is what keeps things running, which isn't told per day:
 //   { id, name, sub, amount, currency, kind: 'estimate' | 'month' | 'charged' | 'invoice', day, via, link }
 // Currencies are never added together.
-import { moneyText } from '../shared/sitelens/money.js';
+import { coins, moneyText } from '../shared/sitelens/money.js';
 import { addDays } from './calendar.mjs';
 import { resultDays } from './feed.mjs';
 import { dayName, listed, openNumber } from './phone-home-words.mjs';
@@ -62,17 +62,16 @@ export function moneyWeek({ flows = [], costs = [] }, { today, own = false }) {
   const monthly = [...new Set(paid.map((c) => c.currency))].map((currency) => [currency, sum(paid.filter((c) => c.currency === currency).map((c) => c.amount))]);
   const title = got.length ? (got.every(([, now]) => now > 0) ? `You made ${said(got)}` : 'You gave back more than you made')
     : ins.length ? 'No money came in' : outs.length ? `You spent ${said(spent)} on ads` : `Running ${own ? 'it' : 'your products'} costs about ${said(monthly)} a month`;
-  // The days up to the last one everything has reported, when they can be added up.
-  const start = addDays(end, 1 - 2 * WEEK);
-  const days = made.length === 1 ? Array.from({ length: 2 * WEEK }, (_, i) => cents(sum(ins.map((f) => f.days.get(addDays(start, i)) || 0)))) : [];
+  // One coin a dollar: what came in, else what went out. Two currencies don't make one pile.
+  const [pile, ...more] = got.length ? got : ins.length ? [] : outs.length ? spent : monthly;
+  const { art = null, say = '' } = (pile && !more.length && coins(pile[1], pile[0])) || {};
   const row = (f) => ({ id: f.id, title: f.name, sub: own && f.sub === f.product.label ? '' : f.sub, value: moneyText(over(f, end), f.currency), link: f.link, open: f.open || null });
   const quiet = !ins.length && !outs.length;
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   return {
     id: 'money', about: 'money', date: quiet ? monday : today, ...(quiet ? { weekly: true } : {}),
     when: quiet ? dayName(monday, today) : end === last ? 'last 7 days' : `7 days to ${dayName(end, today).replace(/^\w/, (x) => x.toLowerCase())}`,
-    title, text: ins.length ? against(made) : '',
-    ...(days.some(Boolean) ? { figure: { days: days.map((v) => Math.max(0, v)), currency: made[0][0], last: end } } : {}),
+    title, text: ins.length ? against(made) : '', art, say,
     under: [
       ...ins.map(row), ...outs.map(row),
       ...paid.map((c) => { const [value, when] = COST[c.kind](c, today); return { id: c.id, title: c.name, sub: [when, c.sub].filter(Boolean).join(', ').replace(/^./, (x) => x.toUpperCase()), value, link: c.link, open: null }; }),

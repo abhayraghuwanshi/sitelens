@@ -3,7 +3,7 @@
 // in the last line of the screen, `sub` is its small line when it's a row.
 import { tidyDeploy } from '../shared/sitelens/deploy.js';
 import { BRAND_NAMES } from '../shared/brand-marks.js';
-import { brandOf, fromText } from '../shared/sitelens/news.js';
+import { brandOf, fromText, limitSaid } from '../shared/sitelens/news.js';
 import { addDays } from './calendar.mjs';
 import { dayName, daysBetween, firstWords, lasting, line, localDay, onDay, openHome, openItem, openUrl, post, sentences, some, thing } from './phone-home-words.mjs';
 
@@ -30,12 +30,10 @@ const limitOf = ({ id, product, app, source, title, detail, figure, full, url, v
 
 export function limitNeeds(warnings) {
   return [...warnings].sort((a, b) => Boolean(b.full) - Boolean(a.full)).map((w) => {
-    const f = w.figure;
-    const text = f ? `${f.label}: ${f.value}${f.note ? `, ${f.note.replace(/\.$/, '')}` : ''}.` : w.detail || '';
+    const { title, text, art } = limitSaid(w);
     const limit = limitOf(w);
     return { who: w.app, sub: text, card: post({
-      id: `limit:${w.id}`, product: w.product, need: true, logo: limit.logo, when: 'now', size: 'big', title: `${w.app} is ${w.full ? 'full' : 'nearly full'}`, text,
-      art: thing('drum', { fill: Math.min(1, (parseFloat(f?.value) || (w.full ? 100 : 80)) / 100) }),
+      id: `limit:${w.id}`, product: w.product, need: true, logo: limit.logo, when: 'now', size: 'big', title, text, art,
       act: { label: 'Take a look', open: { limit } }, ask: { label: 'What should I do?', about: `${w.app}, for ${w.product.label}: ${w.title}. ${w.detail || ''}`.trim() },
     }) };
   });

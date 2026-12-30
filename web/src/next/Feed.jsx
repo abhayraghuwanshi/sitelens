@@ -1,10 +1,11 @@
+import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { tidyDeploy } from '@shared/deploy.js';
-import { aroundText, afterText, brandOf, figuresOf, logosOf, lookOf, newsLook, placesOf, toneOf, whatText } from '@shared/news.js';
+import { aroundText, afterText, brandOf, figuresOf, isMoney, limitSaid, logosOf, lookOf, newsLook, placesOf, toneOf, whatText } from '@shared/news.js';
 import { BrandIcon as BrandTile, brandName, brandNames, hasBrand } from '../components/BrandIcon.jsx';
 import { Crowd } from '../components/crowd/Crowd.jsx';
 import { usePersistent } from '../hooks.js';
-import { DayLine, LimitCard, NumberCard, PictureCard } from '../components/PostCards.jsx';
+import { NumberCard } from '../components/PostCards.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { pushPanel } from './Panel.jsx';
@@ -25,8 +26,9 @@ const oneColumn = () => matchMedia('(max-width: 980px)').matches;
 const DAYS_AT_ONCE = oneColumn() ? 4 : 7;
 const num = (n) => (Math.round(n * 10) / 10).toLocaleString('en-US');
 const plural = (n, one) => `${num(n)} ${one}${n === 1 ? '' : 's'}`;
-// The places a piece of news came from, by their logo.
-const cameFrom = (e) => logosOf(e.via).filter(hasBrand);
+// The places a piece of news came from, by their logo. Money is only in its own.
+const cameFrom = (e) => (isMoney(e) ? ['money'] : logosOf(e.via).filter(hasBrand));
+const placeName = (k) => (k === 'money' ? 'Money' : brandName(k));
 // One place's part of an entry, or null when it has none.
 function only(item, place) {
   const entries = item.entries.filter((e) => cameFrom(e).includes(place));
@@ -118,11 +120,11 @@ export function Feed({ feed, own = false, children }) {
   );
 }
 
-// Every place in the feed, the one with the most news first.
+// Every place in the feed: money, then the one with the most news first.
 function placesIn(entries) {
   const n = new Map();
   for (const place of entries.flatMap(cameFrom)) n.set(place, (n.get(place) || 0) + 1);
-  return [...n.keys()].sort((a, b) => n.get(b) - n.get(a) || brandName(a).localeCompare(brandName(b)));
+  return [...n.keys()].sort((a, b) => (b === 'money') - (a === 'money') || n.get(b) - n.get(a) || placeName(a).localeCompare(placeName(b)));
 }
 
 // The feed's filter: the logos its posts carry. The picked one says its name, and pressing it again shows everything.
@@ -131,8 +133,8 @@ function Places({ places, picked, onPick }) {
     <div class="nx-stream-places" role="group" aria-label="Show news from">
       <button type="button" aria-pressed={picked === 'all'} onClick={() => onPick('all')}>All</button>
       {places.map((k) => (
-        <button key={k} type="button" class="logo" aria-pressed={picked === k} aria-label={brandName(k)} title={picked === k ? 'Show everything' : `Only ${brandName(k)}`} onClick={() => onPick(picked === k ? 'all' : k)}>
-          <BrandTile name={k} title={brandName(k)} />{picked === k && <span>{brandName(k)}</span>}
+        <button key={k} type="button" class="logo" aria-pressed={picked === k} aria-label={placeName(k)} title={picked === k ? 'Show everything' : `Only ${placeName(k)}`} onClick={() => onPick(picked === k ? 'all' : k)}>
+          {k === 'money' ? <Icon name="coin" size={20} /> : <BrandTile name={k} title={brandName(k)} />}{picked === k && <span>{placeName(k)}</span>}
         </button>
       ))}
     </div>
@@ -174,36 +176,36 @@ function News({ x, own }) {
   );
 }
 
-// The week's money: what came in and its last two weeks, then each place it came from or went to, which opens its own page.
+// The week's money: what came in, as coins, then each place it came from or went to, which opens its own page.
 function Money({ x }) {
-  const { figure: f } = x;
   return (
     <article class="nx-fe k-news k-money">
-      <From brand={x.via.length === 1 ? brandOf([x]) : ''} look="money" />
+      <From look="money" />
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>Money</b> <span>{big(x.when)}</span></span>
         <h3 class="nx-fe-title">{x.title}</h3>
         {x.text && <p>{x.text}</p>}
-        {f && <DayLine days={f.days} currency={f.currency} from="2 weeks ago" to={f.last === feedYesterday(x.date) ? 'Yesterday' : dayName(f.last, x.date)[1]} last={f.last} />}
+        <People art={x.art} say={x.say} />
         <ul class="nx-fe-under">{x.under.map((r) => { const Row = r.link ? 'a' : 'div'; return <li key={r.id}><Row href={r.link || undefined}><span><b>{r.title}</b>{r.sub && <small>{r.sub}</small>}</span><b>{r.value}</b></Row></li>; })}</ul>
       </div>
     </article>
   );
 }
-const feedYesterday = (date) => new Date(Date.parse(date) - 864e5).toISOString().slice(0, 10);
 
 // Nearly full: above the posts until it's fixed, and it opens the numbers behind it.
 function Warning({ w, own }) {
   const { product } = w;
-  const brand = brandOf([w]);
+  const { title, text, art } = limitSaid(w);
   const [name, others] = whoIs(product, [w], own);
   return (
     <article class="nx-fe k-warn">
       <a class="nx-fe-open" href={w.link} aria-label={`${product.label}: ${w.title}, ${w.app}`} />
-      <From brand={brand} look="alert" />
+      <From brand={brandOf([w])} look="alert" />
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>{name}</b> {others && `${others} · `}<span>Now</span><span class={`nx-pill ${w.full ? 'down' : 'warn'}`}>{w.full ? 'Full' : 'Nearly full'}</span></span>
-        <LimitCard w={w} />
+        <h3 class="nx-fe-title">{title}</h3>
+        <p>{text}</p>
+        <People art={art} />
       </div>
     </article>
   );
@@ -258,7 +260,8 @@ const From = ({ brand, look }) => <span class="nx-fe-who">{hasBrand(brand) ? <sp
 function Entry({ item, own, more, last, when: [name, on] }) {
   const { product, kind, entries, date } = item;
   const alert = entries.find((e) => e.alert);
-  const brand = brandOf(entries);
+  const money = entries.every(isMoney);
+  const brand = money ? '' : brandOf(entries);
   const Body = BODY[kind];
   // An issue, pull request or UTM link opens itself; with several, each line is its own link.
   const gh = kind === 'issue' || kind === 'pull';
@@ -268,7 +271,7 @@ function Entry({ item, own, more, last, when: [name, on] }) {
     : alert ? `#/inbox?tab=alerts&open=${encodeURIComponent(alert.alert)}` : pushPanel({ kind: 'ask', key: item.id });
   const tie = aroundText(item.around) || afterText(item.after);
   const what = whatText(kind, entries);
-  const [who, others] = whoIs(product, entries, own || more);
+  const [who, others] = money ? [own || more ? 'Money' : product.label, own || more ? '' : 'Money'] : whoIs(product, entries, own || more);
   const from = placesOf(entries, brandNames).join(', ');
   const figures = figuresOf(kind, entries);
   const url = out(entries);
@@ -277,15 +280,20 @@ function Entry({ item, own, more, last, when: [name, on] }) {
       {href && <a class="nx-fe-open" href={href} onClick={() => remember(item)} aria-label={`${product.label}: ${what}${from && `, ${from}`}, ${name}`} />}
       <From brand={brand} look={lookOf(kind, entries)} />
       <div class="nx-fe-main">
-        <span class="nx-fe-top"><b>{who}</b> {others && `${others} · `}<span title={on}>{name}</span><span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>{entries.some((e) => e.unread) && <em>New</em>}</span>
-        {figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} day={name} date={date} /> : <Body entries={entries} product={product} />}
+        <span class="nx-fe-top"><b>{who}</b> {others && `${others} · `}<span title={on}>{name}</span>{!money && <span class={`nx-pill ${toneOf(kind, entries)}`}>{what}</span>}{entries.some((e) => e.unread) && <em>New</em>}</span>
+        {money ? <Paid entries={entries} figures={figures} /> : figures.length ? <NumberCard figures={figures} tone={kind === 'link' && !entries[0].first ? 'up' : toneOf(kind, entries)} day={name} date={date} /> : <Body entries={entries} product={product} />}
         <People art={item.art} say={item.say} />
-        {item.picture && <PictureCard src={item.picture} host={product.host} />}
         {tie && <span class="nx-fe-tie"><Icon name="link" size={13} />{tie}</span>}
       </div>
       {url && <Out url={url} />}
     </article>
   );
+}
+
+// Money that came in on a day, or a bill.
+function Paid({ entries, figures }) {
+  return figures.length ? figures.map((f) => <Fragment key={f.label}><h3 class="nx-fe-title">{f.value} from {f.label}</h3>{f.note && <p>{f.note}.</p>}</Fragment>)
+    : entries.map((e) => <h3 key={e.text} class="nx-fe-title">{e.text}</h3>);
 }
 
 const Out = ({ url }) => (
@@ -367,6 +375,9 @@ const some = (list) => list.slice(0, 2).join(' · ') + (list.length > 2 ? ` and 
 // added together. Each opens to what it's made of: its store listings and the public repos you show.
 // Repos of no product are a line of their own, last. What you opened stays open.
 // `stories`: site id → its 28-day story, for the visits.
+// "Desktop downloads" in the middle of a line, but "App Store downloads".
+const plainLabel = (s) => s.replace(/^[A-Z](?=[a-z])(?!pp Store)/, (c) => c.toLowerCase());
+
 export function Products({ sites, stories, loading, feed, viewer }) {
   const known = feed.data?.products || [];
   const repos = feed.data?.openSource || [];
@@ -377,7 +388,7 @@ export function Products({ sites, stories, loading, feed, viewer }) {
       const p = known.find((x) => x.site === s.id);
       const story = stories[s.id];
       const visits = story ? { value: story.value, label: story.metric === 'sessions' ? 'visits' : 'search clicks', previous: story.change === null ? null : story.previous } : null;
-      return { key: `site:${s.id}`, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : '', href: hrefFor(s.id, s.shared ? 'timeline' : 'story'), visits, stores: p?.stores, result: p?.result, reading: loading && !story };
+      return { key: `site:${s.id}`, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : s.host, href: hrefFor(s.id, s.shared ? 'timeline' : 'story'), visits, stores: p?.stores, result: p?.result, reading: loading && !story };
     }),
     ...known.filter((p) => !p.site).map((p) => ({ key: p.key, site: { label: p.label }, label: p.label, note: 'No website', href: `#/feed?of=${encodeURIComponent(p.key)}`, stores: p.stores, result: p.result })),
   ];
@@ -387,14 +398,15 @@ export function Products({ sites, stories, loading, feed, viewer }) {
       <h2>Your products <span class="nx-home-note">last 28 days</span>{!viewer && <a class="nx-home-add" href="#/account?tab=sites&edit=new"><Icon name="plus" size={13} />Add</a>}</h2>
       <div class="nx-side-list">
         {rows.map((r) => {
-          const main = r.result || r.visits;
-          const under = r.note || (r.reading ? 'Reading…' : r.result && r.visits ? `${num(r.visits.value)} ${r.visits.label}` : r.site.host);
+          const main = [r.result, r.visits].find((x) => x?.value > 0);
+          const what = main && plainLabel(main.label);
+          const was = main?.previous === null || main?.previous === undefined ? '' : `, was ${num(main.previous)}`;
           return (
             <Product key={r.key} id={r.key} label={r.label} open={open[r.key]} onFlip={() => flip(r.key)} stores={r.stores} repos={repos.filter((x) => x.owner === r.key)}>
-              <a class="nx-side-row" href={r.href}>
+              <a class="nx-side-row" href={r.href} title={[r.note, main && `${num(main.value)} ${what} in 28 days${was}`].filter(Boolean).join('. ') || undefined}>
                 <SiteIcon site={r.site} />
-                <span class="nx-side-name"><b>{r.label}</b><small>{under}</small></span>
-                {main ? <span class="nx-side-n"><b>{num(main.value)}</b><small>{main.label.replace(/^[A-Z](?=[a-z])(?!pp Store)/, (c) => c.toLowerCase())}{main.previous !== null && main.previous !== undefined && `, was ${num(main.previous)}`}</small></span> : null}
+                <span class="nx-side-name"><b>{r.label}</b></span>
+                {main ? <span class="nx-side-n"><b>{num(main.value)}</b> <small>{what}</small></span> : r.reading && <small class="nx-side-end">Reading…</small>}
               </a>
             </Product>
           );
@@ -403,7 +415,8 @@ export function Products({ sites, stories, loading, feed, viewer }) {
           <Product id="open-source" label="Open source" open={open['open-source']} onFlip={() => flip('open-source')} repos={loose.slice(0, 5)}>
             <button type="button" class="nx-side-row" onClick={() => flip('open-source')} tabIndex={-1} aria-hidden="true">
               <BrandTile name="github" />
-              <span class="nx-side-name"><b>Open source</b><small>{plural(loose.length, 'repo')} on {loose.length === 1 ? 'its' : 'their'} own</small></span>
+              <span class="nx-side-name"><b>Open source</b></span>
+              <small class="nx-side-end">{plural(loose.length, 'repo')}</small>
             </button>
           </Product>
         )}
@@ -434,11 +447,12 @@ function Product({ id, label, open, onFlip, stores = [], repos = [], children })
   );
 }
 
+// What's behind it (its rating, its open issues) is in its tip and on its own page.
 function Part({ href, title, brand, name, under, end }) {
   return (
-    <a class="nx-side-row sub" href={href} title={title}>
+    <a class="nx-side-row sub" href={href} title={[title, under].filter(Boolean).join('. ')}>
       <BrandTile name={brand} small />
-      <span class="nx-side-name"><span>{name}</span>{under && <small>{under}</small>}</span>
+      <span class="nx-side-name"><span>{name}</span></span>
       {end && <small class="nx-side-end">{end}</small>}
     </a>
   );
