@@ -3441,6 +3441,7 @@ button.nx-side-row { border: 0; background: none; font: inherit; text-align: lef
 .st-art small { color: var(--text-2); font-size: var(--text-sm); }
 .st-days { margin: 14px 0 0; min-width: 0; }
 .st-days figcaption { margin-bottom: 6px; color: var(--text-2); font-size: var(--text-sm); }
+.st-gaps { display: block; margin-top: 6px; color: var(--text-2); font-size: var(--text-sm); }
 .st-marks { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--text-sm); }
 .st-marks i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
 .st-marks b { color: var(--text); font-weight: 600; }

@@ -1,4 +1,4 @@
-import { curve } from '@shared/graph.js';
+import { bridged, curve } from '@shared/graph.js';
 import { useState } from 'preact/hooks';
 import { useElementWidth } from '../hooks.js';
 import { placeAnnotations, kindColor } from './annotations.js';
@@ -15,11 +15,12 @@ export { kindColor, niceMax };
 // 'YYYY-MM-DD', 'YYYYMMDD' or 'YYYYMMDDHH' — hourly charts mark the day's first hour).
 // bars="auto": one series that is zero on most days is drawn as a bar per day, since a
 // line through a few deploys or pull requests only draws spikes.
+// bridge: for a count of what there is: days without a number are crossed with a faint dashed line.
 // onSelect (optional): called with the hovered index on click, e.g. to explain that day.
 // onRange (optional): called with (from, to) indexes when the pointer drags across
 // days; `selected` ([from, to]) shades a stretch that's open. With onSelect, the
 // chart takes focus and ← → move between days, Enter opens one.
-export function LineChart({ series, labels, height = 240, format = String, area = true, bars = '', tooltipTitle, annotations = [], dates = [], onSelect, onRange, selected, hint, fit = false }) {
+export function LineChart({ series, labels, height = 240, format = String, area = true, bars = '', tooltipTitle, annotations = [], dates = [], onSelect, onRange, selected, hint, fit = false, bridge = false }) {
   const [ref, width] = useElementWidth();
   const [hover, setHover] = useState(null);
   const [drag, setDrag] = useState(null); // [start, current] while the pointer is down
@@ -57,6 +58,7 @@ export function LineChart({ series, labels, height = 240, format = String, area 
     });
     return runs;
   };
+  const across = (values) => { const at = values.flatMap((v, i) => (Number.isFinite(v) ? [i] : [])); return bridged(at.map((i) => [x(i), y(values[i])]), (k) => at[k + 1] - at[k] === 1); };
   const line = (values) => runsOf(values).filter((run) => run.length > 1).map(curve).join('');
   const shadeUnder = (values) => runsOf(values).filter((run) => run.length > 1).map((run) => `${curve(run)}L${run.at(-1)[0]} ${h}L${run[0][0]} ${h}Z`).join('');
 
@@ -132,8 +134,9 @@ export function LineChart({ series, labels, height = 240, format = String, area 
             {/* Draw back to front so series[0] sits on top. */}
             {asBars && primary.values.map((v, i) => (v > 0
               ? <rect key={i} x={Math.max(0, Math.min(w - barW, x(i) - barW / 2))} y={y(v)} width={barW} height={h - y(v)} rx="2" fill={colorOf(primary, 0)} /> : null))}
+            {bridge && primary && <path d={across(primary.values).gaps} fill="none" stroke={colorOf(primary, 0)} stroke-width="1.5" stroke-dasharray="1 5" stroke-linecap="round" opacity="0.7" />}
             {!asBars && series.map((s, k) => ({ s, k })).reverse().map(({ s, k }) => (
-              <path key={k} d={line(s.values)} fill="none" stroke={colorOf(s, k)} stroke-width="2"
+              <path key={k} d={bridge ? across(s.values).known : line(s.values)} fill="none" stroke={colorOf(s, k)} stroke-width="2"
                 stroke-dasharray={dashed(s, k) ? '4 4' : undefined} stroke-linejoin="round" stroke-linecap="round" />
             ))}
             {/* A point with no finite neighbour draws no line segment; show it as a dot. */}

@@ -20,11 +20,22 @@ function slopes(p) {
 }
 export function curve(p) {
   if (p.length < 2) return p.length ? `M${f(p[0][0])} ${f(p[0][1])}h0` : '';
+  return `M${f(p[0][0])} ${f(p[0][1])}${steps(p).join('')}`;
+}
+// Each point to the next.
+function steps(p) {
   const t = slopes(p);
-  return p.slice(1).reduce((d, q, i) => {
+  return p.slice(1).map((q, i) => {
     const h = (q[0] - p[i][0]) / 3;
-    return `${d}C${f(p[i][0] + h)} ${f(p[i][1] + t[i] * h)} ${f(q[0] - h)} ${f(q[1] - t[i + 1] * h)} ${f(q[0])} ${f(q[1])}`;
-  }, `M${f(p[0][0])} ${f(p[0][1])}`);
+    return `C${f(p[i][0] + h)} ${f(p[i][1] + t[i] * h)} ${f(q[0] - h)} ${f(q[1] - t[i + 1] * h)} ${f(q[0])} ${f(q[1])}`;
+  });
+}
+// One curve in two parts: where the days are known, and across the ones in between that aren't.
+// p: only the known points; `near(i)`: whether point i + 1 is the very next day.
+export function bridged(p, near) {
+  const parts = { known: '', gaps: '' };
+  if (p.length > 1) steps(p).forEach((step, i) => { parts[near(i) ? 'known' : 'gaps'] += `M${f(p[i][0])} ${f(p[i][1])}${step}`; });
+  return parts;
 }
 // The same from a polyline's points, "x,y x,y".
 export const smooth = (points) => curve(points.trim().split(/\s+/).filter(Boolean).map((p) => p.split(',').map(Number)));

@@ -73,16 +73,19 @@ function Marked({ marks, dates, labels }) {
 }
 
 // The days as one smooth line. `whole`: a count of what there is, so it isn't shaded like an amount a day,
-// and its scale is around it. `named`: say what its dots are. `href`: where that number has more.
+// its scale is around it, and days nobody counted are crossed with dots. `named`: say what its dots are. `href`: where that number has more.
 export function Days({ label: called, href, named = true, format = String, whole = false, marks: given = [], ...all }) {
   const weekly = all.days.length > MOST_DAYS;
   const { days, dates, labels, marks } = weekly ? byWeek({ ...all, marks: given, whole }) : { ...all, marks: given };
+  const from = days.findIndex((v) => v !== null);
+  const gaps = whole && days.slice(from, days.findLastIndex((v) => v !== null)).includes(null);
   const label = weekly ? called.replace(/each day$/, 'each week') : called;
   return (
     <figure class="st-days">
       <figcaption>{href ? <a href={href}>{label}</a> : label}</figcaption>
-      <LineChart labels={labels} dates={dates} annotations={marks} height={200} area={!whole} fit={whole} format={format}
+      <LineChart labels={labels} dates={dates} annotations={marks} height={200} area={!whole} fit={whole} bridge={whole} format={format}
         series={[{ label, values: days.map((v) => (v === null ? NaN : v)) }]} />
+      {gaps && <small class="st-gaps">Dotted where Kauzl has no numbers.</small>}
       {named && <Marked marks={marks} dates={dates} labels={labels} />}
     </figure>
   );
