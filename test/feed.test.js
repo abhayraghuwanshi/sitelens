@@ -4,6 +4,10 @@ import { buildFeed, createFeed, followed, mainResult, readChange } from '../serv
 import { SOURCES, isFrom, logosOf, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
 import { setHomeRepo, showsOnHome } from '../server/home-repos.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
+import { openWritable } from '../server/github-sync.mjs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const shop = { key: 'site:s1', label: 'Shop', site: 's1' };
 const ownerOf = () => shop;
@@ -77,6 +81,32 @@ test('the feed lists products without a site, and gives what they share to one p
   // A product that is only one listing opens that listing's page.
   assert.deepEqual(out.products.map((p) => p.href ?? null), [null, null, '#/extensions?item=own']);
   assert.deepEqual(out.errors, ['Lab: no access']);
+});
+
+test('each repo on Home says whose it is: a site’s, a product’s without one, or nobody’s', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'studio-feed-'));
+  try {
+    const path = join(dir, 'github.db');
+    const db = openWritable(path);
+    ['me/desk', 'me/lab', 'me/dotfiles'].forEach((name, i) => {
+      db.prepare('INSERT INTO repos (id, name, private) VALUES (?, ?, 0)').run(i + 1, name);
+      db.prepare("INSERT INTO repo_stats (repo_id, date, stars) VALUES (?, '2026-12-28T00:00:00Z', ?)").run(i + 1, 9 - i);
+    });
+    db.close();
+    const none = async () => ({ goals: [], rows: [] });
+    const out = await createFeed({
+      store: { sites: async () => sites, get: async () => ({ homeRepos: { 'me/desk': true, 'me/lab': true, 'me/dotfiles': true } }) }, extensions: { list: async () => [] },
+      products: { list: async () => [{ id: 'desk', label: 'Desk', siteId: 'a', repos: ['me/desk'], extensionIds: [] }, { id: 'lab', label: 'Lab', siteId: '', repos: ['me/lab'], extensionIds: [] }] },
+      calendar: { events: async () => ({ events: [], alerts: [] }) },
+      outcomes: { claims: async () => new Map([['stars:me/desk', 'a']]), goalDays: none, productDays: none },
+      githubDbPath: () => path, today: () => '2026-12-28',
+    }).get();
+    assert.deepEqual(out.openSource.map((r) => [r.short, r.owner]), [['desk', 'site:a'], ['lab', 'product:lab'], ['dotfiles', 'repo:me/dotfiles']]);
+    // The keys Home's products go by.
+    assert.deepEqual(out.products.map((p) => p.key), ['site:b', 'site:a', 'product:lab']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('Home starts with your own starred public repos, and your switch wins', async () => {

@@ -272,18 +272,22 @@ const some = (list) => list.slice(0, 2).join(' · ') + (list.length > 2 ? ` and 
 /* ---------- Beside the feed ---------- */
 
 // Your products, one line each: visits under the name, the main result at the end. Never
-// added together. `stories`: site id → its 28-day story, for the visits.
+// added together. Under each, the public repos it's made of; those of no product are a list of
+// their own at the end. `stories`: site id → its 28-day story, for the visits.
 export function Products({ sites, stories, loading, feed, viewer }) {
   const known = feed.data?.products || [];
+  const repos = feed.data?.openSource || [];
+  const top = repos.slice(0, 5);
   const rows = [
     ...sites.map((s) => {
       const p = known.find((x) => x.site === s.id);
       const story = stories[s.id];
       const visits = story ? { value: story.value, label: story.metric === 'sessions' ? 'visits' : 'search clicks', previous: story.change === null ? null : story.previous } : null;
-      return { key: s.id, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : '', href: hrefFor(s.id, s.shared ? 'timeline' : 'story'), visits, result: p?.result, reading: loading && !story };
+      return { key: `site:${s.id}`, site: s, label: p?.label || s.label, note: s.demo ? 'Sample data' : s.shared ? `Shared by ${s.shared.by}` : '', href: hrefFor(s.id, s.shared ? 'timeline' : 'story'), visits, result: p?.result, reading: loading && !story };
     }),
     ...known.filter((p) => !p.site).map((p) => ({ key: p.key, site: { label: p.label }, label: p.label, note: 'No website', href: `#/feed?of=${encodeURIComponent(p.key)}`, result: p.result })),
   ];
+  const loose = top.filter((x) => !rows.some((r) => r.key === x.owner));
   return (
     <section class="nx-home-sec k-sites" aria-label="Your products">
       <h2>Your products <span class="nx-home-note">last 28 days</span>{!viewer && <a class="nx-home-add" href="#/account?tab=sites&edit=new"><Icon name="plus" size={13} />Add</a>}</h2>
@@ -292,39 +296,39 @@ export function Products({ sites, stories, loading, feed, viewer }) {
           const main = r.result || r.visits;
           const under = r.note || (r.reading ? 'Reading…' : r.result && r.visits ? `${num(r.visits.value)} ${r.visits.label}` : r.site.host);
           return (
-            <a key={r.key} class="nx-side-row" href={r.href}>
-              <SiteIcon site={r.site} />
-              <span class="nx-side-name"><b>{r.label}</b><small>{under}</small></span>
-              {main ? <span class="nx-side-n"><b>{num(main.value)}</b><small>{main.label.replace(/^[A-Z](?=[a-z])(?!pp Store)/, (c) => c.toLowerCase())}{main.previous !== null && main.previous !== undefined && `, was ${num(main.previous)}`}</small></span> : null}
-            </a>
+            <div key={r.key}>
+              <a class="nx-side-row" href={r.href}>
+                <SiteIcon site={r.site} />
+                <span class="nx-side-name"><b>{r.label}</b><small>{under}</small></span>
+                {main ? <span class="nx-side-n"><b>{num(main.value)}</b><small>{main.label.replace(/^[A-Z](?=[a-z])(?!pp Store)/, (c) => c.toLowerCase())}{main.previous !== null && main.previous !== undefined && `, was ${num(main.previous)}`}</small></span> : null}
+              </a>
+              {top.filter((x) => x.owner === r.key).map((x) => <Repo key={x.name} r={x} of={r.label} />)}
+            </div>
           );
         })}
       </div>
+      {loose.length > 0 && <div class="nx-side-list">
+        <h3 class="nx-side-h">Open source</h3>
+        {loose.map((r) => <Repo key={r.name} r={r} />)}
+      </div>}
+      {feed.data?.github && !viewer && <p class="nx-side-links">
+        {repos.length > top.length && <a class="nx-home-more" href="#/github">All your repos →</a>}
+        <a class="nx-home-more" href="#/account?i=github">{repos.length ? 'Choose repos →' : 'Choose open-source repos →'}</a>
+      </p>}
     </section>
   );
 }
 
-// The public repos you show on Home (Account → GitHub): stars, and what moved in the last 28 days.
-export function OpenSource({ feed }) {
-  if (!feed.data?.github) return null;
-  const repos = feed.data.openSource;
-  const top = repos.slice(0, 5);
-  const moved = (r) => [r.downloads > 0 && plural(r.downloads, 'download'), r.issuesOpen > 0 && plural(r.issuesOpen, 'open issue'), r.pullsOpen > 0 && plural(r.pullsOpen, 'open pull request')].filter(Boolean).join(' · ') || r.description || r.name.split('/')[0];
+// A public repo you show on Home (Account → GitHub): its stars, and what's open or was downloaded.
+// Under a product of the same name (`of`), that name would only repeat.
+const plainName = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+function Repo({ r, of = '' }) {
+  const moved = [r.downloads > 0 && plural(r.downloads, 'download'), r.issuesOpen > 0 && plural(r.issuesOpen, 'open issue'), r.pullsOpen > 0 && plural(r.pullsOpen, 'open pull request')].filter(Boolean).join(' · ');
   return (
-    <section class="nx-home-sec k-open" aria-label="Open source">
-      <h2>Open source <span class="nx-home-note">last 28 days</span></h2>
-      <div class="nx-side-list">
-        {top.map((r) => (
-          <a key={r.name} class="nx-side-row" href={`#/github?repo=${encodeURIComponent(r.name)}`} title={r.name}>
-            <BrandTile name="github" title="GitHub" />
-            <span class="nx-side-name"><b>{r.short}</b><small>{moved(r)}</small></span>
-            <span class="nx-side-n"><b>{num(r.stars)}</b><small>{r.stars === 1 ? 'star' : 'stars'}{r.starsGained > 0 && `, ${num(r.starsGained)} new`}</small></span>
-          </a>
-        ))}
-      </div>
-      {!repos.length && <p class="muted small m-0">Pick the public repos you want to follow here.</p>}
-      {repos.length > top.length && <a class="nx-home-more" href="#/github">All your repos →</a>}
-      <a class="nx-home-more" href="#/account?i=github">Choose repos →</a>
-    </section>
+    <a class="nx-side-row sub" href={`#/github?repo=${encodeURIComponent(r.name)}`} title={[r.name, r.description].filter(Boolean).join(': ')}>
+      <BrandTile name="github" title="GitHub" small />
+      <span class="nx-side-name"><span>{plainName(of) === plainName(r.short) ? 'GitHub' : r.short}</span>{moved && <small>{moved}</small>}</span>
+      <small class="nx-side-stars">{plural(r.stars, 'star')}{r.starsGained > 0 && `, ${num(r.starsGained)} new`}</small>
+    </a>
   );
 }

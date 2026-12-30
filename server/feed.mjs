@@ -7,7 +7,7 @@
 //   pull     pull requests raised
 //   talk     your posts, and mentions of you
 //   note     your notes, ads you started, other alerts
-// Beside it: each product with its main result, and the open-source repos you show on Home.
+// Beside it: each product with its main result, and the open-source repos you show on Home, with whose each is.
 // A repo that is neither a product's nor shown on Home stays out of the feed.
 //
 // Each entry has the source it came from (web, app, github, hosting or social: shared/sitelens/news.js),
@@ -311,7 +311,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
       github: repos.length > 0,
       openSource: openSource
         .sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name))
-        .map((r) => ({ name: r.name, short: shortRepo(r.name), description: r.description, stars: r.stars, starsGained: r.starsGained, downloads: r.downloads, pullsOpen: r.pullsOpen, issuesOpen: r.issuesOpen })),
+        .map((r) => ({ name: r.name, short: shortRepo(r.name), owner: ownerOf({ type: 'repo', id: r.name }).key, description: r.description, stars: r.stars, starsGained: r.starsGained, downloads: r.downloads, pullsOpen: r.pullsOpen, issuesOpen: r.issuesOpen })),
       errors: [...new Set(errors)],
     };
   }
