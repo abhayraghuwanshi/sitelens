@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Seen for a moment while the app opens. Keep in step with ui/theme/Theme.kt. -->
+    <color name="window_background">#FFFBF7F2</color>
+    <color name="icon_background">#FF7A1F2B</color>
+    <style name="Theme.Lagna" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

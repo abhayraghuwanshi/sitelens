@@ -1,0 +1,916 @@
+{
+  "version": 1,
+  "minAppVersion": 1,
+  "products": [
+    {
+      "id": "clean_pdf",
+      "priceInr": 49,
+      "title": {
+        "mr": "वॉटरमार्कशिवाय PDF",
+        "en": "PDF without watermark"
+      },
+      "includes": [
+        "pdf"
+      ]
+    },
+    {
+      "id": "pdf_reel",
+      "priceInr": 99,
+      "title": {
+        "mr": "वॉटरमार्कशिवाय PDF आणि HD रील",
+        "en": "PDF without watermark and HD reel"
+      },
+      "includes": [
+        "pdf",
+        "reel"
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "id": "paithani",
+      "name": {
+        "mr": "पैठणी",
+        "en": "Paithani"
+      },
+      "layout": "bordered",
+      "colors": {
+        "paper": "#FFF8E8",
+        "ink": "#3A0B3F",
+        "accent": "#8A1458",
+        "accent2": "#C8962E"
+      },
+      "motif": "paithani",
+      "invocation": true,
+      "reel": true
+    },
+    {
+      "id": "patrika",
+      "name": {
+        "mr": "पत्रिका",
+        "en": "Patrika"
+      },
+      "layout": "editorial",
+      "colors": {
+        "paper": "#FAF6EC",
+        "ink": "#1F1A17",
+        "accent": "#C5301C",
+        "accent2": "#8C6A2F"
+      },
+      "motif": "toran",
+      "invocation": true,
+      "reel": true
+    },
+    {
+      "id": "warli",
+      "name": {
+        "mr": "वारली",
+        "en": "Warli"
+      },
+      "layout": "photo",
+      "colors": {
+        "paper": "#8F4128",
+        "ink": "#FFFFFF",
+        "accent": "#F7E6D0",
+        "accent2": "#5A2616"
+      },
+      "motif": "warli",
+      "invocation": true,
+      "reel": true
+    }
+  ],
+  "sections": [
+    {
+      "id": "personal",
+      "title": {
+        "mr": "वैयक्तिक माहिती",
+        "en": "Personal details"
+      },
+      "fields": [
+        {
+          "id": "fullName",
+          "label": {
+            "mr": "पूर्ण नाव",
+            "en": "Full name"
+          },
+          "type": "text",
+          "required": true,
+          "private": false
+        },
+        {
+          "id": "birthDate",
+          "label": {
+            "mr": "जन्मतारीख",
+            "en": "Date of birth"
+          },
+          "type": "date",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "birthTime",
+          "label": {
+            "mr": "जन्मवेळ",
+            "en": "Time of birth"
+          },
+          "type": "time",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "birthPlace",
+          "label": {
+            "mr": "जन्मस्थळ",
+            "en": "Place of birth"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "height",
+          "label": {
+            "mr": "उंची",
+            "en": "Height"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "bloodGroup",
+          "label": {
+            "mr": "रक्तगट",
+            "en": "Blood group"
+          },
+          "type": "choice",
+          "required": false,
+          "private": false,
+          "choices": [
+            {
+              "id": "a_pos",
+              "label": {
+                "mr": "A+",
+                "en": "A+"
+              }
+            },
+            {
+              "id": "a_neg",
+              "label": {
+                "mr": "A-",
+                "en": "A-"
+              }
+            },
+            {
+              "id": "b_pos",
+              "label": {
+                "mr": "B+",
+                "en": "B+"
+              }
+            },
+            {
+              "id": "b_neg",
+              "label": {
+                "mr": "B-",
+                "en": "B-"
+              }
+            },
+            {
+              "id": "ab_pos",
+              "label": {
+                "mr": "AB+",
+                "en": "AB+"
+              }
+            },
+            {
+              "id": "ab_neg",
+              "label": {
+                "mr": "AB-",
+                "en": "AB-"
+              }
+            },
+            {
+              "id": "o_pos",
+              "label": {
+                "mr": "O+",
+                "en": "O+"
+              }
+            },
+            {
+              "id": "o_neg",
+              "label": {
+                "mr": "O-",
+                "en": "O-"
+              }
+            }
+          ]
+        },
+        {
+          "id": "complexion",
+          "label": {
+            "mr": "वर्ण",
+            "en": "Complexion"
+          },
+          "type": "choice",
+          "required": false,
+          "private": false,
+          "choices": [
+            {
+              "id": "fair",
+              "label": {
+                "mr": "गोरा",
+                "en": "Fair"
+              }
+            },
+            {
+              "id": "medium_fair",
+              "label": {
+                "mr": "निमगोरा",
+                "en": "Medium fair"
+              }
+            },
+            {
+              "id": "wheatish",
+              "label": {
+                "mr": "गव्हाळ",
+                "en": "Wheatish"
+              }
+            },
+            {
+              "id": "dusky",
+              "label": {
+                "mr": "सावळा",
+                "en": "Dusky"
+              }
+            }
+          ]
+        },
+        {
+          "id": "religion",
+          "label": {
+            "mr": "धर्म",
+            "en": "Religion"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "caste",
+          "label": {
+            "mr": "जात / पोटजात",
+            "en": "Caste / sub-caste"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "education",
+          "label": {
+            "mr": "शिक्षण",
+            "en": "Education"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "job",
+          "label": {
+            "mr": "नोकरी / व्यवसाय",
+            "en": "Job / business"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "income",
+          "label": {
+            "mr": "वार्षिक उत्पन्न",
+            "en": "Annual income"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        }
+      ]
+    },
+    {
+      "id": "horoscope",
+      "title": {
+        "mr": "जन्मपत्रिका",
+        "en": "Horoscope"
+      },
+      "fields": [
+        {
+          "id": "rashi",
+          "label": {
+            "mr": "रास",
+            "en": "Rashi (moon sign)"
+          },
+          "type": "choice",
+          "required": false,
+          "private": false,
+          "choices": [
+            {
+              "id": "mesh",
+              "label": {
+                "mr": "मेष",
+                "en": "Mesh (Aries)"
+              }
+            },
+            {
+              "id": "vrushabh",
+              "label": {
+                "mr": "वृषभ",
+                "en": "Vrushabh (Taurus)"
+              }
+            },
+            {
+              "id": "mithun",
+              "label": {
+                "mr": "मिथुन",
+                "en": "Mithun (Gemini)"
+              }
+            },
+            {
+              "id": "kark",
+              "label": {
+                "mr": "कर्क",
+                "en": "Kark (Cancer)"
+              }
+            },
+            {
+              "id": "sinha",
+              "label": {
+                "mr": "सिंह",
+                "en": "Sinha (Leo)"
+              }
+            },
+            {
+              "id": "kanya",
+              "label": {
+                "mr": "कन्या",
+                "en": "Kanya (Virgo)"
+              }
+            },
+            {
+              "id": "tula",
+              "label": {
+                "mr": "तूळ",
+                "en": "Tula (Libra)"
+              }
+            },
+            {
+              "id": "vrushchik",
+              "label": {
+                "mr": "वृश्चिक",
+                "en": "Vrushchik (Scorpio)"
+              }
+            },
+            {
+              "id": "dhanu",
+              "label": {
+                "mr": "धनु",
+                "en": "Dhanu (Sagittarius)"
+              }
+            },
+            {
+              "id": "makar",
+              "label": {
+                "mr": "मकर",
+                "en": "Makar (Capricorn)"
+              }
+            },
+            {
+              "id": "kumbha",
+              "label": {
+                "mr": "कुंभ",
+                "en": "Kumbha (Aquarius)"
+              }
+            },
+            {
+              "id": "meen",
+              "label": {
+                "mr": "मीन",
+                "en": "Meen (Pisces)"
+              }
+            }
+          ]
+        },
+        {
+          "id": "nakshatra",
+          "label": {
+            "mr": "नक्षत्र",
+            "en": "Nakshatra (birth star)"
+          },
+          "type": "choice",
+          "required": false,
+          "private": false,
+          "choices": [
+            {
+              "id": "ashwini",
+              "label": {
+                "mr": "अश्विनी",
+                "en": "Ashwini"
+              }
+            },
+            {
+              "id": "bharani",
+              "label": {
+                "mr": "भरणी",
+                "en": "Bharani"
+              }
+            },
+            {
+              "id": "krittika",
+              "label": {
+                "mr": "कृत्तिका",
+                "en": "Krittika"
+              }
+            },
+            {
+              "id": "rohini",
+              "label": {
+                "mr": "रोहिणी",
+                "en": "Rohini"
+              }
+            },
+            {
+              "id": "mrugashirsha",
+              "label": {
+                "mr": "मृगशीर्ष",
+                "en": "Mrugashirsha"
+              }
+            },
+            {
+              "id": "ardra",
+              "label": {
+                "mr": "आर्द्रा",
+                "en": "Ardra"
+              }
+            },
+            {
+              "id": "punarvasu",
+              "label": {
+                "mr": "पुनर्वसू",
+                "en": "Punarvasu"
+              }
+            },
+            {
+              "id": "pushya",
+              "label": {
+                "mr": "पुष्य",
+                "en": "Pushya"
+              }
+            },
+            {
+              "id": "ashlesha",
+              "label": {
+                "mr": "आश्लेषा",
+                "en": "Ashlesha"
+              }
+            },
+            {
+              "id": "magha",
+              "label": {
+                "mr": "मघा",
+                "en": "Magha"
+              }
+            },
+            {
+              "id": "purva_phalguni",
+              "label": {
+                "mr": "पूर्वा फाल्गुनी",
+                "en": "Purva Phalguni"
+              }
+            },
+            {
+              "id": "uttara_phalguni",
+              "label": {
+                "mr": "उत्तरा फाल्गुनी",
+                "en": "Uttara Phalguni"
+              }
+            },
+            {
+              "id": "hasta",
+              "label": {
+                "mr": "हस्त",
+                "en": "Hasta"
+              }
+            },
+            {
+              "id": "chitra",
+              "label": {
+                "mr": "चित्रा",
+                "en": "Chitra"
+              }
+            },
+            {
+              "id": "swati",
+              "label": {
+                "mr": "स्वाती",
+                "en": "Swati"
+              }
+            },
+            {
+              "id": "vishakha",
+              "label": {
+                "mr": "विशाखा",
+                "en": "Vishakha"
+              }
+            },
+            {
+              "id": "anuradha",
+              "label": {
+                "mr": "अनुराधा",
+                "en": "Anuradha"
+              }
+            },
+            {
+              "id": "jyeshtha",
+              "label": {
+                "mr": "ज्येष्ठा",
+                "en": "Jyeshtha"
+              }
+            },
+            {
+              "id": "mula",
+              "label": {
+                "mr": "मूळ",
+                "en": "Mula"
+              }
+            },
+            {
+              "id": "purva_ashadha",
+              "label": {
+                "mr": "पूर्वाषाढा",
+                "en": "Purva Ashadha"
+              }
+            },
+            {
+              "id": "uttara_ashadha",
+              "label": {
+                "mr": "उत्तराषाढा",
+                "en": "Uttara Ashadha"
+              }
+            },
+            {
+              "id": "shravana",
+              "label": {
+                "mr": "श्रवण",
+                "en": "Shravana"
+              }
+            },
+            {
+              "id": "dhanishtha",
+              "label": {
+                "mr": "धनिष्ठा",
+                "en": "Dhanishtha"
+              }
+            },
+            {
+              "id": "shatataraka",
+              "label": {
+                "mr": "शततारका",
+                "en": "Shatataraka"
+              }
+            },
+            {
+              "id": "purva_bhadrapada",
+              "label": {
+                "mr": "पूर्वा भाद्रपदा",
+                "en": "Purva Bhadrapada"
+              }
+            },
+            {
+              "id": "uttara_bhadrapada",
+              "label": {
+                "mr": "उत्तरा भाद्रपदा",
+                "en": "Uttara Bhadrapada"
+              }
+            },
+            {
+              "id": "revati",
+              "label": {
+                "mr": "रेवती",
+                "en": "Revati"
+              }
+            }
+          ]
+        },
+        {
+          "id": "nadi",
+          "label": {
+            "mr": "नाडी",
+            "en": "Nadi"
+          },
+          "type": "choice",
+          "required": false,
+          "private": false,
+          "choices": [
+            {
+              "id": "adya",
+              "label": {
+                "mr": "आद्य",
+                "en": "Adya"
+              }
+            },
+            {
+              "id": "madhya",
+              "label": {
+                "mr": "मध्य",
+                "en": "Madhya"
+              }
+            },
+            {
+              "id": "antya",
+              "label": {
+                "mr": "अंत्य",
+                "en": "Antya"
+              }
+            }
+          ]
+        },
+        {
+          "id": "gan",
+          "label": {
+            "mr": "गण",
+            "en": "Gan"
+          },
+          "type": "choice",
+          "required": false,
+          "private": false,
+          "choices": [
+            {
+              "id": "dev",
+              "label": {
+                "mr": "देव",
+                "en": "Dev"
+              }
+            },
+            {
+              "id": "manushya",
+              "label": {
+                "mr": "मनुष्य",
+                "en": "Manushya"
+              }
+            },
+            {
+              "id": "rakshas",
+              "label": {
+                "mr": "राक्षस",
+                "en": "Rakshas"
+              }
+            }
+          ]
+        },
+        {
+          "id": "charan",
+          "label": {
+            "mr": "चरण",
+            "en": "Charan"
+          },
+          "type": "choice",
+          "required": false,
+          "private": false,
+          "choices": [
+            {
+              "id": "1",
+              "label": {
+                "mr": "१",
+                "en": "1"
+              }
+            },
+            {
+              "id": "2",
+              "label": {
+                "mr": "२",
+                "en": "2"
+              }
+            },
+            {
+              "id": "3",
+              "label": {
+                "mr": "३",
+                "en": "3"
+              }
+            },
+            {
+              "id": "4",
+              "label": {
+                "mr": "४",
+                "en": "4"
+              }
+            }
+          ]
+        },
+        {
+          "id": "mangal",
+          "label": {
+            "mr": "मंगळ",
+            "en": "Mangal"
+          },
+          "type": "choice",
+          "required": false,
+          "private": false,
+          "choices": [
+            {
+              "id": "no",
+              "label": {
+                "mr": "मंगळ नाही",
+                "en": "No Mangal"
+              }
+            },
+            {
+              "id": "yes",
+              "label": {
+                "mr": "मंगळ आहे",
+                "en": "Has Mangal"
+              }
+            },
+            {
+              "id": "mild",
+              "label": {
+                "mr": "सौम्य मंगळ",
+                "en": "Mild Mangal"
+              }
+            }
+          ]
+        },
+        {
+          "id": "gotra",
+          "label": {
+            "mr": "गोत्र",
+            "en": "Gotra"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "devak",
+          "label": {
+            "mr": "देवक",
+            "en": "Devak"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "kuldaivat",
+          "label": {
+            "mr": "कुलदैवत",
+            "en": "Kuldaivat (family deity)"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        }
+      ]
+    },
+    {
+      "id": "family",
+      "title": {
+        "mr": "कौटुंबिक माहिती",
+        "en": "Family details"
+      },
+      "fields": [
+        {
+          "id": "fatherName",
+          "label": {
+            "mr": "वडिलांचे नाव",
+            "en": "Father’s name"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "fatherOccupation",
+          "label": {
+            "mr": "वडिलांचा व्यवसाय",
+            "en": "Father’s occupation"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "motherName",
+          "label": {
+            "mr": "आईचे नाव",
+            "en": "Mother’s name"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "siblings",
+          "label": {
+            "mr": "भाऊ / बहीण",
+            "en": "Brothers / sisters"
+          },
+          "type": "multiline",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "maternalUncle",
+          "label": {
+            "mr": "मामा",
+            "en": "Maternal uncle"
+          },
+          "type": "multiline",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "relativesSurnames",
+          "label": {
+            "mr": "नातेवाईकांची आडनावे",
+            "en": "Relatives’ surnames"
+          },
+          "type": "multiline",
+          "required": false,
+          "private": false
+        },
+        {
+          "id": "nativePlace",
+          "label": {
+            "mr": "मूळ गाव",
+            "en": "Native place"
+          },
+          "type": "text",
+          "required": false,
+          "private": false
+        }
+      ]
+    },
+    {
+      "id": "expectations",
+      "title": {
+        "mr": "अपेक्षा",
+        "en": "Expectations"
+      },
+      "fields": [
+        {
+          "id": "expectations",
+          "label": {
+            "mr": "जोडीदाराबद्दलच्या अपेक्षा",
+            "en": "Expectations of a partner"
+          },
+          "type": "multiline",
+          "required": false,
+          "private": false
+        }
+      ]
+    },
+    {
+      "id": "contact",
+      "title": {
+        "mr": "संपर्क",
+        "en": "Contact"
+      },
+      "fields": [
+        {
+          "id": "address",
+          "label": {
+            "mr": "पत्ता",
+            "en": "Address"
+          },
+          "type": "multiline",
+          "required": false,
+          "private": true
+        },
+        {
+          "id": "phone",
+          "label": {
+            "mr": "मोबाईल नंबर",
+            "en": "Mobile number"
+          },
+          "type": "phone",
+          "required": false,
+          "private": true
+        },
+        {
+          "id": "phoneAlt",
+          "label": {
+            "mr": "दुसरा मोबाईल नंबर",
+            "en": "Second mobile number"
+          },
+          "type": "phone",
+          "required": false,
+          "private": true
+        }
+      ]
+    }
+  ],
+  "flags": {
+    "reelEnabled": true
+  }
+}
