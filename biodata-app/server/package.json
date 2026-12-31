@@ -1,0 +1,12 @@
+{
+  "name": "lagna-biodata-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "keygen": "node scripts/keygen.mjs",
+    "test": "node --test"
+  }
+}
