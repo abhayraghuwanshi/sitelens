@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inZone } from '../server/day.mjs';
 import { createCalendarStore, addDays, chunks, staleDays, topPerDay, fingerprint, HISTORY_DAYS } from '../server/calendar-store.mjs';
 
 const HOUR = 3_600_000;
@@ -82,6 +83,27 @@ test('totals: one history pull, then only the days that can still change', async
     // Older than the window: only the missing span is fetched.
     await history.series(SITE, '2025-01-01', '2025-01-31');
     assert.deepEqual(google.calls.slice(4).map((c) => [c.api, c.from]), [['ga4', '2025-01-01'], ['gsc', '2025-01-01']]);
+  } finally {
+    await done();
+  }
+});
+
+test('a reader already on the next day gets it, though a sync on the server’s day just ran', async () => {
+  const { google, history, tick, done } = await setup();
+  try {
+    tick(2 * HOUR); // on Kiritimati it is 3 November
+    await history.syncTraffic(SITE);
+    const ends = () => google.calls.filter((c) => c.api === 'ga4').map((c) => c.to);
+    assert.deepEqual(ends(), ['2026-11-02']);
+    const east = () => inZone('Pacific/Kiritimati', () => history.syncTraffic(SITE));
+    await east();
+    await east(); // once is enough
+    await history.syncTraffic(SITE); // and the server's own day is in it
+    assert.deepEqual(ends(), ['2026-11-02', '2026-11-03']);
+    tick(HOUR);
+    await history.syncTraffic(SITE);
+    await east();
+    assert.deepEqual(ends(), ['2026-11-02', '2026-11-03', '2026-11-02', '2026-11-03']);
   } finally {
     await done();
   }

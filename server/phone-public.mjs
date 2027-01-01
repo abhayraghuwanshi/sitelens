@@ -4,6 +4,7 @@
 import { addDays } from './calendar.mjs';
 import { githubRepoSeries, githubStarDays, githubStatus } from './github.mjs';
 import { showsOnHome } from './home-repos.mjs';
+import { localDay } from './day.mjs';
 
 export const RUNNING = { 'store:users': ['person uses it', 'people use it'], 'store:ratings': ['rating', 'ratings'], stars: ['star', 'stars'] };
 export const isRunning = (metric) => Object.hasOwn(RUNNING, metric);
@@ -37,7 +38,7 @@ export function createPhonePublic({ store, calendar, githubDbPath = () => null }
     const { repos: mine } = await calendar.scope(site);
     if (mine) return mine;
     const { products = [], homeRepos } = await store.get();
-    const day = new Date().toLocaleDateString('en-CA');
+    const day = localDay();
     const { login } = githubStatus(path);
     const shown = githubRepoSeries(path, null, { start: day, end: day, dates: [day] }).filter((r) => showsOnHome(r, homeRepos, login)).map((r) => r.name);
     return [...new Set([...products.flatMap((p) => p.repos || []), ...shown])];
@@ -51,7 +52,7 @@ export function createPhonePublic({ store, calendar, githubDbPath = () => null }
 
   // Which of them a view has: [{ id, name }].
   async function numbers(site) {
-    const day = new Date().toLocaleDateString('en-CA');
+    const day = localDay();
     const [apps, stars] = await Promise.all([listings(site), starred(site, [day]).catch(() => ({ repos: [] }))]);
     const metric = listingMetric(apps);
     return [...(metric ? [{ id: metric, name: metric === 'store:users' ? 'In use' : 'Ratings' }] : []), ...(stars.repos.length ? [{ id: 'stars', name: 'Stars' }] : [])];

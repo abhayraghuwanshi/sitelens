@@ -15,7 +15,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { ValidationError } from './store.mjs';
-import { localDay } from './alerts.mjs';
+import { localDay, localHour } from './day.mjs';
 import { sourceFamily } from './journey.mjs';
 import { metricTotal } from './custom-metrics.mjs';
 
@@ -317,8 +317,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
 
   function demoSeries(site, from, to) {
     const today = localDay(now());
-    const t = new Date(now());
-    const elapsed = (t.getHours() * 60 + t.getMinutes()) / 1440;
+    const elapsed = localHour(now()) / 24;
     const ga = new Map();
     for (let d = from; d <= to; d = addDays(d, 1)) {
       const v = demoDay(site.id, d);
@@ -529,7 +528,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
         out.trend = [...Array(29)].map((_, i) => addDays(date, i - 28)).map((d) => ({ date: d, sessions: series.get(d) || 0 }));
         if (detail && out.sessions + (out.baseline || 0) > 0) {
           const before = (rows) => rows.reduce((a, r) => a + r.value, 0);
-          const byHour = (d) => (site.demo ? demoHours(site.id, d, d === today ? (now() - new Date(now()).setHours(0, 0, 0, 0)) / 3_600_000 : 24)
+          const byHour = (d) => (site.demo ? demoHours(site.id, d, d === today ? localHour(now()) : 24)
             : history.hours ? history.hours(site, d).catch(() => null) : null);
           const [src, land, ctry, hrs, one, two] = await Promise.all([
             breakdown(site, date, 'source'), breakdown(site, date, 'page'),

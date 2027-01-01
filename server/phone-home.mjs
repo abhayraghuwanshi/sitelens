@@ -18,6 +18,7 @@ import { domainCard, storeCards } from './phone-home-store.mjs';
 import { LINE_BACK, diskHalf, lastCounted, moneyCard, searchRow, siteDays, sitesList, topOf, visitsToday } from './phone-home-sites.mjs';
 import { dayName, daysBetween, fullDay, post } from './phone-home-words.mjs';
 import { ValidationError } from './store.mjs';
+import { localDay } from './day.mjs';
 
 const OLD = 2; // old questions shown at once
 const CARDS = 4; // news and what's known about an app, together
@@ -115,7 +116,7 @@ export function createPhoneHome({ feed, calendar, store, products = null, metric
     });
     // Once there's something of your own, the sample site's made-up days aren't news.
     if (!of && !sample) got.items = got.items.filter((x) => !x.product?.demo);
-    const today = got.today || now().toLocaleDateString('en-CA');
+    const today = got.today || localDay(now());
 
     // GitHub, as it was last synced: who spoke last on each question, and the last 7 days' stars.
     const path = githubDbPath();

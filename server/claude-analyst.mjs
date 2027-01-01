@@ -13,6 +13,7 @@ import { postParts } from './claude-post.mjs';
 import { LABELS } from '../shared/sitelens/claude-post.js';
 import { aiKeyError } from './ai-search.mjs';
 import { EngineError } from './engines.mjs';
+import { localDay } from './day.mjs';
 
 export const ANALYST_MODEL = 'claude-opus-5-5';
 const MAX_TURNS = 12;
@@ -221,7 +222,7 @@ export function createAnalyst({ store, annotations, baseUrl, env = process.env, 
     const where = one ? `Site: ${one.label} (id "${one.id}"). Pass site "${one.id}" to the tools.` : 'They are looking at all their sites together.';
     const messages = (Array.isArray(said) ? said : []).slice(-4).filter((x) => x?.q && x?.a)
       .flatMap((x) => [{ role: 'user', content: String(x.q).slice(0, 500) }, { role: 'assistant', content: String(x.a).slice(0, 2000) }]);
-    messages.push({ role: 'user', content: [where, about ? `On their screen: ${String(about).slice(0, 300)}` : '', `Today is ${new Date(now()).toLocaleDateString('en-CA')}.`, `Question: ${text}`].filter(Boolean).join('\n') });
+    messages.push({ role: 'user', content: [where, about ? `On their screen: ${String(about).slice(0, 300)}` : '', `Today is ${localDay(now())}.`, `Question: ${text}`].filter(Boolean).join('\n') });
     reply(createClient(key), messages)
       .then((answer) => asked.set(id, { state: 'done', answer }), (err) => { const e = aiKeyError(err); asked.set(id, { state: 'failed', error: e.message || 'Claude didn’t answer.', kind: e.kind || '' }); });
     return { id };

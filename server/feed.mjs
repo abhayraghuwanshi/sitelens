@@ -33,6 +33,7 @@ import { showsOnHome } from './home-repos.mjs';
 import { weekStars } from './phone-home-activity.mjs';
 import { feedApps } from './phone-home-store.mjs';
 import { ValidationError } from './store.mjs';
+import { localDay } from './day.mjs';
 
 const DAY = 86_400_000;
 export const FEED_DAYS = 56; // this 28 days and the 28 before, which the products are compared with
@@ -206,7 +207,7 @@ function onlyThing({ extensionIds = [], repos = [] }) {
 const EVERY = { key: 'all', label: 'All products', site: '', host: '' };
 const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function createFeed({ store, products, extensions, calendar, outcomes, links = null, posts = null, numbers = async () => [], sales = async () => [], costs = async () => [], warnings = async () => [], githubDbPath = () => null, today = () => new Date().toLocaleDateString('en-CA') }) {
+export function createFeed({ store, products, extensions, calendar, outcomes, links = null, posts = null, numbers = async () => [], sales = async () => [], costs = async () => [], warnings = async () => [], githubDbPath = () => null, today = () => localDay() }) {
   // `of`: one product's own feed, 'site:<id>' or 'product:<id>'. Without it, every product's. `people`: with
   // the people behind the numbers, which the phone's Home finds for itself.
   async function get({ of = '', people = false } = {}) {

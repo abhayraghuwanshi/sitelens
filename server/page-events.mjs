@@ -24,6 +24,8 @@
 // Attachment: { title, cells: [{ label, value, note, tone }], findings: [{ sev, text, note }], diff?, series? }
 // Diff: { where, src, url?, prose?, additions, deletions, lines: [[op, text]] }  op: '-', '+', ' ', '…'
 
+import { localDay } from './day.mjs';
+
 const DAY = 86_400_000;
 export const TRACKS = ['goals', 'search', 'content', 'speed', 'index', 'ai', 'visitors', 'work'];
 export const STAGES = ['open', 'proposed', 'changed', 'live', 'checked'];
@@ -369,7 +371,7 @@ export function todoIsFor(t, path) {
 
 // sources: { series(site, path, from, to), commits(site, path, since), edits(site, path), marks(site, from, to),
 //            todos(site, path), checks(site, path, since) }. Each may fail on its own; the timeline says which did.
-export function createPageEvents({ sources, today = () => new Date().toLocaleDateString('en-CA') }) {
+export function createPageEvents({ sources, today = () => localDay() }) {
   async function timeline(site, path, { days = 90 } = {}) {
     const to = today(), from = addDays(to, -(days - 1));
     const names = ['series', 'commits', 'edits', 'marks', 'todos', 'checks', 'index'];

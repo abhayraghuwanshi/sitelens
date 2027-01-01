@@ -13,6 +13,7 @@ import { runReport } from './ga-limit.mjs';
 import { sourceFamily } from './journey.mjs';
 import { placeOf } from './phone.mjs';
 import { ValidationError } from './store.mjs';
+import { localDay } from './day.mjs';
 
 export const LINKS_BACK = 365;
 const HALF_HOUR = 30 * 60_000;
@@ -93,7 +94,7 @@ export function linkDetail(rows, name, to) {
   };
 }
 
-export function createLinks({ store, auth, report = runReport, cache = createCache(), today = () => new Date().toLocaleDateString('en-CA') }) {
+export function createLinks({ store, auth, report = runReport, cache = createCache(), today = () => localDay() }) {
   // The last 12 months, one row per day, link and source.
   function rows(site, to = today()) {
     const from = addDays(to, -LINKS_BACK);

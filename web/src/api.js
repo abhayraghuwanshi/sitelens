@@ -8,6 +8,9 @@ export class ApiError extends Error {
   }
 }
 
+// Where you are, so the server's "today" is yours and not its own (server/day.mjs). Asked each time: a laptop travels.
+const zone = () => { try { return { 'X-Studio-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone || '' }; } catch { return {}; } };
+
 // GETs in flight, so the shell can show that new numbers are on their way.
 let pending = 0;
 const pendingListeners = new Set();
@@ -53,7 +56,7 @@ function showFresh() {
 function followUp(path) {
   if (following.has(path) || Date.now() - (followed.get(path) || 0) < AGAIN) return;
   followed.set(path, Date.now());
-  following.set(path, fetch(`/api${path}`, { headers: { 'X-Studio-Wait': '1' } })
+  following.set(path, fetch(`/api${path}`, { headers: { ...zone(), 'X-Studio-Wait': '1' } })
     .then(async (res) => {
       // Still stale: the refresh failed (offline?); keep what's shown.
       if (!res.ok || res.headers.get('X-Studio-Stale') === '1') return;
@@ -79,7 +82,7 @@ async function request(method, path, body, { signal } = {}) {
   try {
     const res = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Studio': '1' },
+      headers: body === undefined ? zone() : { ...zone(), 'Content-Type': 'application/json', 'X-Studio': '1' },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });

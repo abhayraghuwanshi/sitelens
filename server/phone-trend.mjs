@@ -10,6 +10,7 @@ import { cleanTitle, dayLabel, isMoney, isSame, placeOf, reasons, tidyEvents, UN
 import { claudeThing } from './claude-post.mjs';
 import { isRunning } from './phone-public.mjs';
 import { ValidationError } from './store.mjs';
+import { localDay } from './day.mjs';
 
 export const TREND_DAYS = [28, 90];
 const BEFORE = 28; // four of each weekday, for "usually"
@@ -47,7 +48,7 @@ export function effectOf({ days, posted, last, money = false }) {
 }
 
 export function createPhoneTrend({ phone, calendar, now = () => new Date() }) {
-  const today = () => now().toLocaleDateString('en-CA');
+  const today = () => localDay(now());
 
   async function trend({ site = 'all', metric = 'visits', days: want = '28' } = {}) {
     const span = Number(want);

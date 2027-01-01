@@ -22,6 +22,7 @@ import { listingAnalytics, listingInstallDays, findListingProperty, listProperti
 import { createAppStore, appStoreRoutes } from './app-store.mjs';
 import { isApp } from '../shared/stores.js';
 import { createCache, openCacheDb, requestContext } from './cache.mjs';
+import { inZone, localDay } from './day.mjs';
 import { createGitHubSync } from './github-sync.mjs';
 import { createTimelineJobs, timelineJobRoutes } from './timeline-jobs.mjs';
 import { createTimelineSources } from './timeline-sources.mjs';
@@ -283,7 +284,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const links = createLinks({ store, auth, cache: createCache({ db: cacheDb, name: 'links', staleFor: cacheDb ? STALE_FOR : 0 }) });
   // Host → when its newest deploy of the last two days went live.
   async function newestDeploys() {
-    const day = (back) => new Date(Date.now() - back * 86_400_000).toLocaleDateString('en-CA');
+    const day = (back) => localDay(Date.now() - back * 86_400_000);
     const [{ events }, sites] = await Promise.all([calendar.events({ site: 'all', from: day(2), to: day(0) }), store.sites()]);
     const out = new Map();
     for (const e of events.filter((x) => x.kind === 'deploy' && x.at)) {
@@ -311,8 +312,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   });
   const phoneConnect = createPhoneConnect({ store, connect, env, metrics: customMetrics, vercel, netlify, fly, plausible, posthog, cloudflare: cloudflareAnalytics, bing, appStore, posts });
   const phoneLens = createPhoneLens({ calendar, store, auth, links });
-  const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
-  const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
+  const story = createStory({ calendar, today: () => localDay() });
+  const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => localDay() }) });
   // Diagnose: run a check on one page; each run lands on that page's timeline.
   const diagnose = createDiagnose({ store, editor, vitals, hub: searchHub, fetchImpl });
   // A page's timeline (server/page-events.mjs): its visits, commits, notes and to-dos as one list of events.
@@ -982,7 +983,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       const ctx = { wait: req.headers['x-studio-wait'] === '1', stale: false, refreshes: [] };
       try {
         const body = req.method === 'GET' ? {} : await readJson(req);
-        const data = await requestContext.run(ctx, () => route[2]({ match: url.pathname.match(route[1]), query: url.searchParams, body, req, gone: () => whenGone(res) }));
+        const data = await requestContext.run(ctx, () => inZone(req.headers['x-studio-zone'], () => route[2]({ match: url.pathname.match(route[1]), query: url.searchParams, body, req, gone: () => whenGone(res) })));
         return send(res, 200, data ?? {}, ctx.stale ? { 'X-Studio-Stale': '1' } : {});
       } catch (err) {
         return sendError(res, err);

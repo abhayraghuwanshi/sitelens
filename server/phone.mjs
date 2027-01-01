@@ -14,6 +14,7 @@ import { addDays, weekdayBaseline, weekdayName } from './calendar.mjs';
 import { isRunning, RUNNING } from './phone-public.mjs';
 import { ValidationError } from './store.mjs';
 import { causeFor } from './story.mjs';
+import { localDay, localHour } from './day.mjs';
 
 export const PHONE_RANGES = { today: 1, '7d': 7, '28d': 28, '90d': 90, '1y': 365 };
 const BEFORE = { '7d': 'the 7 days before', '28d': 'the 28 days before', '90d': 'the 90 days before', '1y': 'the year before' };
@@ -127,8 +128,8 @@ export const UNIT = { visits: ['visit', 'visits'], search: ['click from search',
 /* ---------- The phone's views ---------- */
 
 export function createPhone({ calendar, history = null, engines, store, customMetrics = null, numbers: added = null, open = null, now = () => new Date() }) {
-  const today = () => now().toLocaleDateString('en-CA');
-  const clock = () => now().getHours() + now().getMinutes() / 60;
+  const today = () => localDay(now());
+  const clock = () => localHour(now());
 
   // Products without a website, which have only what anybody can see (phone-public.mjs).
   async function alone() {
@@ -157,7 +158,7 @@ export function createPhone({ calendar, history = null, engines, store, customMe
   async function heard(site) {
     const ids = new Set((await sitesFor(site)).filter((s) => !s.demo).map((s) => s.id));
     const rows = (history?.status?.().sites || []).filter((r) => ids.has(r.site));
-    const day = (at) => new Date(at).toLocaleDateString('en-CA');
+    const day = (at) => localDay(at);
     const oldest = (key) => { const list = rows.map((r) => r[key]).filter(Boolean); return list.length ? day(Math.min(...list)) : ''; };
     const [visits, search] = [oldest('ga_at'), oldest('sc_at')];
     return {

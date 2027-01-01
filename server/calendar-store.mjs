@@ -24,7 +24,8 @@ import { dirname } from 'node:path';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { querySearchAnalytics, hostPageFilter } from '../shared/sitelens/gsc.js';
-import { normDate, localDay } from './alerts.mjs';
+import { normDate, localDay as serverDay } from './alerts.mjs';
+import { localDay } from './day.mjs';
 import { markStale, wantsWait, detached } from './cache.mjs';
 import { VISITS_FROM } from './visits.mjs';
 
@@ -212,6 +213,11 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
 
   /* --- totals --- */
 
+  // The day each site's last fetch ran up to. A background sync counts on the server's day, and a
+  // reader further east is already on the next: that day is fetched however new the last answer is.
+  const upTo = new Map();
+  const isFresh = (key, at) => Boolean(at) && now() - at < FRESH_MS && localDay(at) === localDay(now()) && (upTo.get(key) || serverDay(at)) >= localDay(now());
+
   // GA4 omits days with no sessions, so a fetched span is replaced as a whole.
   function replaceSpan(table, site, from, to, rows, columns) {
     tx((t) => {
@@ -233,13 +239,15 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
       if (!s.ga_from || want < s.ga_from) {
         const end = s.ga_from ? addDays(s.ga_from, -1) : today;
         replaceSpan('days', site, want, end, await fetchTraffic(site, want, end), ['sessions', 'users', 'views']);
+        if (!s.ga_from) upTo.set(`ga:${site.id}`, today);
         setState(site, { ga_from: want, ...(s.ga_from ? {} : { ga_settled: addDays(today, -GA_SETTLE), ga_at: now() }) });
         if (!s.ga_from) return true;
       }
-      const fresh = s.ga_at && now() - s.ga_at < FRESH_MS && localDay(s.ga_at) === today;
+      const fresh = isFresh(`ga:${site.id}`, s.ga_at);
       if (fresh && !force) return true;
       const deltaFrom = addDays(s.ga_settled || addDays(today, -GA_SETTLE), 1);
       replaceSpan('days', site, deltaFrom, today, await fetchTraffic(site, deltaFrom, today), ['sessions', 'users', 'views']);
+      upTo.set(`ga:${site.id}`, today);
       setState(site, { ga_settled: addDays(today, -GA_SETTLE), ga_at: now(), error: null });
       return true;
     });
@@ -262,15 +270,17 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
         const rows = await fetchSearch(site, want, end);
         note(rows);
         replaceSpan('search_days', site, want, end, rows, ['clicks', 'impressions']);
+        if (!s.sc_from) upTo.set(`sc:${site.id}`, today);
         setState(site, { sc_from: want, sc_last: last || null, ...(s.sc_from ? {} : { sc_settled: settledSearch(today, last), sc_at: now() }) });
         if (!s.sc_from) return true;
       }
-      const fresh = s.sc_at && now() - s.sc_at < FRESH_MS && localDay(s.sc_at) === today;
+      const fresh = isFresh(`sc:${site.id}`, s.sc_at);
       if (fresh && !force) return true;
       const deltaFrom = addDays(s.sc_settled || addDays(today, -SC_SETTLE), 1);
       const rows = await fetchSearch(site, deltaFrom, today);
       note(rows);
       replaceSpan('search_days', site, deltaFrom, today, rows, ['clicks', 'impressions']);
+      upTo.set(`sc:${site.id}`, today);
       setState(site, { sc_settled: settledSearch(today, last), sc_last: last || null, sc_at: now() });
       return true;
     });
@@ -292,10 +302,6 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
     else if (!(await p)) markStale(Promise.resolve());
   }
 
-  function due(at) {
-    return !(at && now() - at < FRESH_MS && localDay(at) === localDay(now()));
-  }
-
   // The calendar's shape: { ga: Map date → {sessions, users, views} | null, sc: { values, last } | { error } | null }.
   // A failed sync still answers from stored rows when they cover the range.
   async function series(given, from, to, { force = false } = {}) {
@@ -304,7 +310,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
     if (counted(site)) {
       const stored = site.demo ? {} : state(site);
       if (!force && stored.ga_from && from >= stored.ga_from) {
-        await behind(due(stored.ga_at), () => syncTraffic(site), (err) => {
+        await behind(!isFresh(`ga:${site.id}`, stored.ga_at), () => syncTraffic(site), (err) => {
           setState(site, { error: err.message });
           log.warn?.(`  Calendar: ${site.label} served from local history (${err.message})`);
         });
@@ -323,7 +329,7 @@ export function createCalendarStore({ dbPath, auth, report = runReport, search =
     if (site.searchSite) {
       const stored = site.demo ? {} : state(site);
       if (!force && stored.sc_from && from >= stored.sc_from) {
-        await behind(due(stored.sc_at), () => syncSearch(site), () => {});
+        await behind(!isFresh(`sc:${site.id}`, stored.sc_at), () => syncSearch(site), () => {});
       } else try {
         await syncSearch(site, { from, force });
       } catch (err) {

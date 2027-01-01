@@ -4,7 +4,7 @@
 //   figures  up to 4 numbers, each with what it was before and the days up to it
 //   people   a crowd: how many, and how many of them stand out
 //   list     up to 12 named values, best first
-import { localDay } from './alerts.mjs';
+import { localDay } from './day.mjs';
 import { crowd, eachText, fullDay, sentences } from './phone-home-words.mjs';
 import { labelOf } from '../shared/sitelens/claude-post.js';
 import { ValidationError } from './store.mjs';

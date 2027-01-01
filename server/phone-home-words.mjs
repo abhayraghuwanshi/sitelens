@@ -1,6 +1,7 @@
 // The words and pictures the phone's Home is made of (phone-home.mjs): days, counts, a card and a row.
 import { aroundText } from '../shared/sitelens/news.js';
 import { addDays, weekdayName } from './calendar.mjs';
+import { localDay } from './day.mjs';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
@@ -15,7 +16,7 @@ export const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${num(n)} t
 export const big = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || '');
 
-export const localDay = (at) => new Date(at).toLocaleDateString('en-CA');
+export { localDay };
 export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 export const fullDay = (date) => `${weekdayName(date)} ${Number(date.slice(8))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
 // 'today', 'yesterday', '24 December', and the year when it's another one.
