@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays } from '../server/calendar.mjs';
+import { inZone } from '../server/day.mjs';
 import { bucket, cleanTitle, createPhone, dayShare, goalName, isSame, placeOf, reasons, sentence, tidyEvents } from '../server/phone.mjs';
 
 test('small wobbles are "about the same", real gaps are said in plain numbers', () => {
@@ -98,6 +99,24 @@ test('today is compared with a usual day up to this hour, and the line stops at 
   assert.equal(n.line.points.at(-1).at, n.line.max);
   assert.equal(n.line.ticks.at(-1).text, 'Now');
   assert.equal(n.line.ahead, undefined);
+});
+
+test('today is compared by the clock the site’s visits are counted on, not the reader’s', async () => {
+  const at = Date.parse('2027-01-01T08:06:00Z'); // 13:36 in India, six minutes into the day in Los Angeles
+  const t = '2027-01-01';
+  const today = { la: 0, gmt: 24 };
+  const calendar = { async metrics({ site, from, to }) {
+    const days = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) days.push({ date: d, sessions: (site === 'all' ? ['la', 'gmt'] : [site]).reduce((n, id) => n + (d === t ? today[id] : 48), 0) });
+    return { days, totals: {}, currency: '', errors: [] };
+  } };
+  const history = { hours: async (s, d) => Array(24).fill(d === t ? 0 : 2), timeZone: (s) => ({ la: 'America/Los_Angeles', gmt: 'Etc/GMT' })[s.id] };
+  const store = { async sites() { return [{ id: 'la', label: 'LA', propertyId: '1' }, { id: 'gmt', label: 'GMT', propertyId: '2' }]; } };
+  const phone = createPhone({ calendar, history, engines: {}, store, now: () => new Date(at) });
+  const say = async (site) => (await inZone('Asia/Kolkata', () => phone.number({ site, metric: 'visits', range: 'today' }))).sentence.text;
+  assert.equal(await say('la'), 'About the same as usual');
+  assert.equal(await say('gmt'), '8 more than usual', '24 against a third of 48');
+  assert.equal(await say('all'), '8 more than usual', 'each by its own clock');
 });
 
 test('a week says how it compares with the one before', async () => {

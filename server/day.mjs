@@ -39,3 +39,10 @@ export function localHour(at = Date.now()) {
   const p = partsOf(at);
   return p.hour + p.minute / 60;
 }
+
+// Hours into `today` where a site's visits are counted: Google counts a property's day in its own
+// time zone. 0 when that day hasn't begun there yet, 24 once it's over. Without a zone, the reader's.
+export function clockIn(zone, today, at = Date.now()) {
+  const read = () => { const day = localDay(at); return day < today ? 0 : day > today ? 24 : localHour(at); };
+  return zone && formatOf(zone) ? inZone(zone, read) : read();
+}

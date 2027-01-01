@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inZone, localDay, localHour } from '../server/day.mjs';
+import { clockIn, inZone, localDay, localHour } from '../server/day.mjs';
 import { createCalendar } from '../server/calendar.mjs';
 import { createFeed } from '../server/feed.mjs';
 import { localDay as serverDay } from '../server/alerts.mjs';
@@ -18,6 +18,12 @@ test('the day is the reader’s, also in what a request leaves running', async (
 test('without a zone, or with one nobody knows, it is the server’s day', () => {
   for (const zone of [undefined, '', 'Mars/Base', 'x'.repeat(5000), '../etc', 'Asia/Kolkata\n']) assert.equal(inZone(zone, () => localDay(at)), serverDay(at), String(zone).slice(0, 20));
   assert.equal(localDay(at), serverDay(at));
+});
+
+test('a site’s day runs on its own clock: not begun, going on, or over', () => {
+  const on = (zone, today) => inZone('Asia/Kolkata', () => clockIn(zone, today, at));
+  assert.deepEqual([on('America/Los_Angeles', '2027-01-02'), on('America/Los_Angeles', '2027-01-01'), on('Asia/Tokyo', '2027-01-01')], [0, 12, 24]);
+  assert.deepEqual([on('', '2027-01-02'), on('Mars/Base', '2027-01-02')], [1.5, 1.5], 'no zone: the reader’s');
 });
 
 test('the feed and its visits are about the reader’s day', async () => {

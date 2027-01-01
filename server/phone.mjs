@@ -14,7 +14,7 @@ import { addDays, weekdayBaseline, weekdayName } from './calendar.mjs';
 import { isRunning, RUNNING } from './phone-public.mjs';
 import { ValidationError } from './store.mjs';
 import { causeFor } from './story.mjs';
-import { localDay, localHour } from './day.mjs';
+import { clockIn, localDay, localHour } from './day.mjs';
 
 export const PHONE_RANGES = { today: 1, '7d': 7, '28d': 28, '90d': 90, '1y': 365 };
 const BEFORE = { '7d': 'the 7 days before', '28d': 'the 28 days before', '90d': 'the 90 days before', '1y': 'the year before' };
@@ -250,12 +250,15 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     if (!history?.hours) return null;
     const list = (await sitesFor(site)).filter((s) => !s.demo && s.propertyId);
     if (!list.length) return null;
-    const read = async (d) => {
-      const rows = await Promise.all(list.map((s) => history.hours(s, d).catch(() => null)));
-      return Array.from({ length: 24 }, (_, h) => sum(rows.map((r) => r?.[h])));
-    };
+    const read = (d) => Promise.all(list.map((s) => history.hours(s, d).catch(() => null)));
     const [day, one, two] = await Promise.all([read(date), read(addDays(date, -7)), read(addDays(date, -14))]);
-    return { day, usual: one.map((v, h) => v + two[h]) };
+    const usual = list.map((_, i) => Array.from({ length: 24 }, (_h, h) => (one[i]?.[h] || 0) + (two[i]?.[h] || 0)));
+    const all = sum(usual.map(sum));
+    return {
+      day: Array.from({ length: 24 }, (_, h) => sum(day.map((r) => r?.[h]))),
+      // How much of a usual day is over: each site by the clock its visits are counted on, the busier the more it weighs.
+      share: sum(list.map((s, i) => dayShare(usual[i], clockIn(history.timeZone?.(s), date, now())) * (all ? sum(usual[i]) / all : 1 / list.length))),
+    };
   }
 
   async function number({ site = 'all', metric = 'visits', range = 'today' } = {}) {
@@ -279,7 +282,7 @@ export function createPhone({ calendar, history = null, engines, store, customMe
 
     if (isToday && last === t && metric === 'visits') {
       const hours = await hoursFor(site, t).catch(() => null);
-      const share = dayShare(hours?.usual, clock());
+      const share = hours?.share ?? dayShare(null, clock());
       const value = map.get(t);
       const whole = next(t);
       const usual = whole === null ? null : whole * share;
