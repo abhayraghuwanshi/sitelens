@@ -13,9 +13,9 @@ import { showsOnHome } from './home-repos.mjs';
 import { weekStars } from './phone-home-activity.mjs';
 import { downNeeds, failedNeeds, isBot, limitNeeds, needCards, oldQuestions, questionNeeds, waitingPeople } from './phone-home-needs.mjs';
 import { readNewcomers } from './phone-home-numbers.mjs';
-import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo } from './phone-home-news.mjs';
+import { backCards, bitsOf, earlierDays, happened, minuteRows, ofRepo, todayRows } from './phone-home-news.mjs';
 import { domainCard, storeCards } from './phone-home-store.mjs';
-import { LINE_BACK, diskHalf, lastCounted, moneyCard, searchRow, siteDays, sitesList, topOf } from './phone-home-sites.mjs';
+import { LINE_BACK, diskHalf, lastCounted, moneyCard, searchRow, siteDays, sitesList, topOf, visitsToday } from './phone-home-sites.mjs';
 import { dayName, daysBetween, fullDay, post } from './phone-home-words.mjs';
 import { ValidationError } from './store.mjs';
 
@@ -51,14 +51,19 @@ export function buildHome({ of = '', today, all, feed, sites = [], uptime = new 
   let bits = bitsOf(feed.items).filter((b) => !(b.kind === 'issue' && asked.has(`${b.entries[0].repo}#${b.entries[0].number}`)) && !gone.has(b.item));
   const without = (used) => { bits = bits.filter((b) => !used.has(b.id)); };
 
+  // Today comes first, as far as it's counted; the cards below are about whole days.
+  const now = todayRows(bits, ctx);
+  without(now.used);
+  const soFar = [...visitsToday(sites, ctx), ...now.rows];
   const news = happened({ bits, day: lastCounted(sites), git, posts, back: backCards(sites, uptime, ctx), ctx });
   without(news.used);
-  const cards = [...needCards(needs), ...news.cards];
+  const needed = needCards(needs);
+  const cards = [...needed, ...news.cards];
   const known = storeCards(apps, { today, own, empty: !cards.length, starred: news.cards.some((c) => c.id === 'stars'), room: Math.max(0, CARDS - news.cards.length) });
   // What a card has told isn't told again below it.
   const told = new Set(known.flatMap((x) => x.tells));
   without(new Set(bits.filter((b) => b.kind === 'ship' && b.entries.every((e) => told.has(e.event))).map((b) => b.id)));
-  const minute = minuteRows({ bits, first: [...old.map((x) => x.row), searchRow(sites, ctx)].filter(Boolean), goals: news.goals, ctx });
+  const minute = minuteRows({ bits, first: [...old.map((x) => x.row), searchRow(sites, ctx)].filter(Boolean), goals: new Set([...news.goals, ...now.goals]), ctx });
   without(minute.used);
   const visits = sites.length ? topOf(sites, { today, uptime, own }) : null;
   // Nobody has ever been counted: what is known about the app leads, not a zero.
@@ -73,9 +78,11 @@ export function buildHome({ of = '', today, all, feed, sites = [], uptime = new 
     products: all.map((p) => ({ key: p.key, name: p.label, site: p.site, host: p.host })),
     top,
     cards: [
-      ...cards,
+      ...needed,
+      ...(soFar.length ? [{ type: 'list', id: 'today', title: 'Today so far', rows: soFar }] : []),
+      ...news.cards,
       ...(moved ? [money] : []),
-      ...(cards.length || moved || (known.length && !errors.length && !visits?.late) ? [] : [quiet({ top: visits, empty: !visits && !bits.length && !minute.rows.length, errors, name: own ? all.find((p) => p.key === of)?.label : '', today })]),
+      ...(cards.length || now.rows.length || moved || (known.length && !errors.length && !visits?.late) ? [] : [quiet({ top: visits, empty: !visits && !bits.length && !minute.rows.length, errors, name: own ? all.find((p) => p.key === of)?.label : '', today })]),
       ...known.map((x) => x.card),
       ...[list, moved ? null : money, disk, minute.rows.length ? { type: 'list', id: 'minute', title: 'If you have a minute', rows: minute.rows } : null].filter(Boolean),
     ],

@@ -76,6 +76,10 @@ export function sitesList(sites, { today }) {
   return { type: 'list', id: 'sites', title: `Your sites, ${dayName(day, today)}`, rows };
 }
 
+// Today's visits so far, site by site. Nobody yet is no row: Google may only be late.
+export const visitsToday = (sites, { today, own }) => sites.map((s) => ({ s, v: s.days?.find((d) => d.date === today)?.sessions || 0 })).filter((x) => x.s.measured && x.v > 0)
+  .sort((a, b) => b.v - a.v).map(({ s, v }) => line({ id: `today:${s.key}`, title: own ? 'Visits' : s.label, value: own ? num(v) : some(v, 'visit'), open: openNumber(s.site, 'visits') }));
+
 // The site most often opened from a search on the last day that is fully counted.
 export function searchRow(sites, { today, own }) {
   const best = sites.map((s) => ({ s, last: s.search.at(-1) })).filter((x) => x.last?.v > 0 && x.last.date >= addDays(today, -3)).sort((a, b) => b.last.v - a.last.v)[0];

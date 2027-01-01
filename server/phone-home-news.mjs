@@ -186,6 +186,13 @@ export function happened({ bits, day, git = {}, posts = [], back = [], ctx }) {
 
 /* --- the rows --- */
 
+// What was counted today, while the day is still going: a list, without a usual, because a part of a
+// day beside whole ones looks like a drop. → { rows, used, goals }. Stars have their own card.
+export function todayRows(bits, ctx) {
+  const now = bits.filter((b) => b.kind === 'result' && b.date === ctx.today && !isStar(b));
+  return { rows: now.map((b) => rowOf(b, ctx)), used: new Set(now.map((b) => b.id)), goals: now.map(goalOf) };
+}
+
 const SMALL = [['claude', 1], ['result', 2], ['link', 1], ['ship', 1], ['talk', 1], ['issue', 1], ['pull', 1], ['change', 1]];
 
 // → { rows, used }. `first`: rows from elsewhere that go on top (old questions, searches). A goal is

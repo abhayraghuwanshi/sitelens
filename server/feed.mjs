@@ -15,6 +15,7 @@
 // and the sources are tied together by day: a change says what went out around it (`around`),
 // a post or release says what followed it (`after`). With `of`, it's one product's own feed.
 // `news`: who gave a star, and your posts with something new under them (feed-people.mjs, `people`).
+// `soFar`: today's visits and results, while the day is still going (feed-today.mjs).
 // `money`: what came in, what you spent on ads and what it costs to run, in one post (feed-money.mjs).
 // `apps`: what the stores and GitHub say about an app you just added, when nothing has happened yet.
 import { moneyText } from '../shared/sitelens/money.js';
@@ -26,6 +27,7 @@ import { numberPosts } from './feed-numbers.mjs';
 import { sampleMoney } from './money-sample.mjs';
 import { samplePeople, sampleSignUps } from './people-sample.mjs';
 import { withPeople } from './feed-people.mjs';
+import { todaySoFar } from './feed-today.mjs';
 import { claudePosts } from './claude-post.mjs';
 import { showsOnHome } from './home-repos.mjs';
 import { weekStars } from './phone-home-activity.mjs';
@@ -341,6 +343,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
       today: to,
       items: told,
       news,
+      soFar: todaySoFar({ sites: sites.map((s) => ({ product: bySite.get(s.id), days: visits.get(`site:${s.id}`) || [] })), items: told, today: to, own: Boolean(of) }),
       money: moneyWeek({ flows, costs: paid }, { today: to, own: Boolean(of) }),
       apps: feedApps(apps, { items, today: to, own: Boolean(of), starred: news.some((x) => x.source === 'github') }),
       warnings: open.map(({ w, product }) => ({ id: w.id || w.key, product, app: w.subject.label, source: ALERT_SOURCE[w.subject.type], title: sentence(w.title.replace(`${w.subject.label}: `, '')), detail: w.detail, figure: w.figure, full: w.full, link: w.link, url: w.url, via: alertHandles(w) })),

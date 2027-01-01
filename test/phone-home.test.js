@@ -249,9 +249,24 @@ test('one failing source is named and leaves the rest standing', async () => {
 test('money that moved is a card near the top; what things cost to run is lower down', async () => {
   const money = { title: 'You made $84', when: 'last 7 days', text: '', under: [{ id: 'a', title: 'App Store', sub: 'Tabs', value: '$84', open: null }] };
   const at = async (more) => (await make({ items: [], feed: { get: async () => ({ today: T, items: [], errors: [], money: { ...money, ...more } }) } }).home()).cards.map((c) => c.id);
-  assert.equal((await at({}))[0], 'money');
+  assert.deepEqual((await at({})).slice(0, 2), ['today', 'money']);
   const low = await at({ weekly: true });
-  assert.deepEqual([low[0], low.includes('money')], ['quiet', true]);
+  assert.deepEqual([low.slice(0, 2), low.includes('money')], [['today', 'quiet'], true]);
+});
+
+test('today comes first, as far as it’s counted, and isn’t told again below', async () => {
+  const visits = { s1: (d) => (d === T ? 9 : 20), s2: (d) => (d === T ? 0 : 5) };
+  const items = [result(desk, T, 'Went live', 3), result(desk, T, 'New stars', 1, 'github'), result(desk, Y, 'Went live', 10), result(lab, T, 'Downloads', 48, 'github')];
+  const got = await make({ visits, items }).home();
+  assert.deepEqual([got.cards[0].id, got.cards[0].title], ['today', 'Today so far']);
+  assert.deepEqual(rows(got, 'today').map((r) => [r.title, r.value, r.sub]), [['Desk', '9 visits', ''], ['3 people went live', '', 'Desk'], ['Lab was downloaded 48 times', '', '']]);
+  assert.ok(titles(got).includes('10 people went live'), 'yesterday, a whole day, still has its card');
+  assert.ok(!JSON.stringify([rows(got, 'minute'), got.earlier]).includes('48 times'));
+  // What needs you is still above it, and a day nobody was counted on yet has no list.
+  const down = await make({ visits, uptime: async () => new Map([['s1', upAll], ['s2', { state: 'down', misses: 3, for: 6e5 }]]) }).home();
+  assert.deepEqual(down.cards.slice(0, 2).map((c) => c.need || c.id), [true, 'today']);
+  assert.equal((await make({ visits: { s1: (d) => (d === T ? 0 : 20), s2: () => null } }).home()).cards.find((c) => c.id === 'today'), undefined);
+  assert.deepEqual(rows(await make({ visits }).home({ site: 's1' }), 'today').map((r) => [r.title, r.value]), [['Visits', '9']]);
 });
 
 test('a site is up, down or unknown by its newest checks', async () => {

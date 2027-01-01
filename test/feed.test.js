@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildFeed, createFeed, followed, mainResult, readChange } from '../server/feed.mjs';
 import { SOURCES, isFrom, logosOf, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
 import { setHomeRepo, showsOnHome } from '../server/home-repos.mjs';
+import { todaySoFar } from '../server/feed-today.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
 import { openWritable } from '../server/github-sync.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -250,4 +251,18 @@ test('an app you just added is in the feed from its first day, and nothing is to
   assert.deepEqual((await world(old).get()).apps.map((a) => a.about), ['first']);
   assert.deepEqual((await world({ ...old, events: [out] }).get()).apps, []);
   assert.deepEqual((await world({ ...old, events: [out] }).get({ of: 'product:lab' })).apps.map((a) => a.about), ['first', 'ratings']);
+});
+
+test('today so far has each site’s visits and what was counted today, and says which posts it tells', () => {
+  const today = '2026-12-28';
+  const lab = { key: 'site:s2', label: 'Lab', site: 's2' };
+  const item = (product, date, ...entries) => ({ id: `${date}:result:${product.key}`, date, kind: 'result', product, entries });
+  const items = [item(shop, today, { label: 'Went live', value: 3, source: 'web', via: ['googleanalytics'] }), item(lab, today, { label: 'Downloads', value: 48, source: 'github', via: ['github'] }), item(lab, today, { label: 'App Store', value: 9, currency: 'USD' }), item(shop, '2026-12-27', { label: 'Went live', value: 10, source: 'web' })];
+  const sites = [{ product: lab, days: [{ date: today, sessions: 0 }] }, { product: shop, days: [{ date: '2026-12-27', sessions: 30 }, { date: today, sessions: 9 }] }];
+  const rows = todaySoFar({ sites, items, today });
+  assert.deepEqual(rows.map((r) => [r.title, r.sub, r.value, r.link, r.item]), [
+    ['Shop', '', '9 visits', '#/site/s1/traffic', ''], ['3 people went live', 'Shop', '', '', items[0].id], ['Lab was downloaded 48 times', '', '', '', items[1].id],
+  ]);
+  assert.deepEqual(todaySoFar({ sites: [sites[1]], items: [], today, own: true }).map((r) => [r.title, r.value]), [['Visits', '9']]);
+  assert.deepEqual(todaySoFar({ sites: [sites[0]], items: [], today }), []);
 });

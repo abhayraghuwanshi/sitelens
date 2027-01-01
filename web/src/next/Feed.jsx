@@ -85,7 +85,8 @@ export function Feed({ feed, own = false, children }) {
   const known = feed.data?.apps || [];
   const news = feed.data?.news || [];
   const money = feed.data?.money || null;
-  const places = placesIn([...items.flatMap((x) => x.entries), ...warnings, ...known, ...news, ...(money ? [money] : [])]);
+  const soFar = feed.data?.soFar || [];
+  const places = placesIn([...items.flatMap((x) => x.entries), ...warnings, ...known, ...news, ...soFar, ...(money ? [money] : [])]);
   const filter = places.includes(asked) ? asked : 'all';
   const shows = (x) => filter === 'all' || cameFrom(x).includes(filter);
   const pick = (k) => {
@@ -95,6 +96,8 @@ export function Feed({ feed, own = false, children }) {
     toTop();
   };
   const nearlyFull = warnings.filter(shows);
+  const today = soFar.filter(shows);
+  const toldToday = new Set(today.map((r) => r.item));
   const fresh = [...news, ...(money && !money.weekly ? [money] : [])].filter(shows);
   const weekly = money?.weekly && shows(money) ? money : null;
   const picked = filter === 'all' ? items : items.map((x) => only(x, filter)).filter(Boolean);
@@ -102,18 +105,19 @@ export function Feed({ feed, own = false, children }) {
   // The newest of what Claude wrote stands above the week's cards; the rest is first in its own day.
   const whenOf = (date) => { const [name, on] = dayName(date, feed.data.today); return [Date.parse(feed.data.today) - Date.parse(date) > 6 * 864e5 ? on : name, on]; };
   const onTop = picked.filter((x) => x.kind === 'claude' && Date.parse(feed.data.today) - Date.parse(x.date) <= 864e5).slice(0, 2);
-  const byDay = picked.filter((x) => !onTop.includes(x));
+  const byDay = picked.filter((x) => !onTop.includes(x) && !toldToday.has(x.id));
   const days = [...new Set([...byDay, ...apps, ...(weekly ? [weekly] : [])].map((x) => x.date))].sort().reverse();
   return (
     <section class="nx-stream" aria-label="What’s new">
       {places.length > 1 && <Places places={places} picked={filter} onPick={pick} />}
       {children}
       {nearlyFull.map((w) => <Warning key={w.id} w={w} own={own} />)}
+      {today.length > 0 && <Today rows={today} items={items} />}
       {onTop.map((x) => <Written key={x.id} item={x} own={own} when={whenOf(x.date)} />)}
       {fresh.map((x) => (x === money ? <Money key={x.id} x={x} /> : <News key={x.id} x={x} own={own} />))}
       {!feed.data ? <p class="nx-stream-say">{feed.error ? `Couldn’t load what’s new: ${feed.error.message}` : 'Reading…'}</p>
-        : !items.length && !known.length && !news.length && !money ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here. <a href={`#/${feed.data.product?.site ? `site/${feed.data.product.site}/` : ''}jobs`}>Choose what comes in →</a></p>
-        : !days.length ? !nearlyFull.length && !fresh.length && !onTop.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
+        : !items.length && !known.length && !news.length && !money && !soFar.length ? <p class="nx-stream-say">Nothing yet. Goals reached, UTM links, installs, deploys, releases, issues, posts and mentions show up here. <a href={`#/${feed.data.product?.site ? `site/${feed.data.product.site}/` : ''}jobs`}>Choose what comes in →</a></p>
+        : !days.length ? !nearlyFull.length && !fresh.length && !onTop.length && !today.length && <p class="nx-stream-say">Nothing from here in the last 8 weeks.</p>
         : inRows(days.slice(0, shown), apps, byDay, weekly).map(({ date, app, item, money: x, more, last }) => {
           if (x) return <Money key={x.id} x={x} />;
           if (app) return <AppPost key={app.id} a={app} own={own} more={more} last={last} />;
@@ -182,10 +186,25 @@ function News({ x, own }) {
   );
 }
 
+// The day that's still going: each site's visits, which open its traffic, and today's results, which open as posts.
+function Today({ rows, items }) {
+  return (
+    <article class="nx-fe k-news k-rows">
+      <From look="up" />
+      <div class="nx-fe-main">
+        <h3 class="nx-fe-title">Today so far</h3>
+        <ul class="nx-fe-under">{rows.map((r) => (
+          <li key={r.id}><a href={r.link || pushPanel({ kind: 'ask', key: r.item })} onClick={() => { const item = items.find((x) => x.id === r.item); if (item) remember(item); }}><span><b>{r.title}</b>{r.sub && <small>{r.sub}</small>}</span>{r.value && <b>{r.value}</b>}</a></li>
+        ))}</ul>
+      </div>
+    </article>
+  );
+}
+
 // The week's money: what came in, as coins, then each place it came from or went to, which opens its own page.
 function Money({ x }) {
   return (
-    <article class="nx-fe k-news k-money">
+    <article class="nx-fe k-news k-money k-rows">
       <From look="money" />
       <div class="nx-fe-main">
         <span class="nx-fe-top"><b>Money</b> <span>{big(x.when)}</span></span>
