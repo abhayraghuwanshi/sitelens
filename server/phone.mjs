@@ -22,6 +22,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 // How a usual day fills up by the hour, for numbers that only come per day.
 const DAY_SHAPE = [2, 1, 1, 1, 1, 2, 3, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 4, 2];
 const LOOKBACK = 28;
+const OWN_SHAPE = 24; // visits over two days before they say how a site's own day goes
 
 const sum = (list) => list.reduce((a, b) => a + (b || 0), 0);
 export const dayLabel = (iso) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
@@ -257,7 +258,7 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     return {
       day: Array.from({ length: 24 }, (_, h) => sum(day.map((r) => r?.[h]))),
       // How much of a usual day is over: each site by the clock its visits are counted on, the busier the more it weighs.
-      share: sum(list.map((s, i) => dayShare(usual[i], clockIn(history.timeZone?.(s), date, now())) * (all ? sum(usual[i]) / all : 1 / list.length))),
+      share: sum(list.map((s, i) => dayShare(sum(usual[i]) < OWN_SHAPE ? null : usual[i], clockIn(history.timeZone?.(s), date, now())) * (all ? sum(usual[i]) / all : 1 / list.length))),
     };
   }
 

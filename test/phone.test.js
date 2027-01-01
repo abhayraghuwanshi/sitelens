@@ -119,6 +119,19 @@ test('today is compared by the clock the site’s visits are counted on, not the
   assert.equal(await say('all'), '8 more than usual', 'each by its own clock');
 });
 
+test('a few visits late in the day don’t make the morning’s usual zero', async () => {
+  const t = '2027-01-01';
+  const calendar = { async metrics({ from, to }) {
+    const days = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) days.push({ date: d, sessions: d === t ? 12 : 5 });
+    return { days, totals: {}, currency: '', errors: [] };
+  } };
+  const history = { hours: async () => Array.from({ length: 24 }, (_, h) => (h > 18 ? 1 : 0)), timeZone: () => 'Etc/GMT' };
+  const store = { async sites() { return [{ id: 'a', label: 'A', propertyId: '1' }]; } };
+  const phone = createPhone({ calendar, history, engines: {}, store, now: () => new Date('2027-01-01T08:18:00Z') });
+  assert.equal((await inZone('Asia/Kolkata', () => phone.number({ metric: 'visits', range: 'today' }))).sentence.text, '11 more than usual');
+});
+
 test('a week says how it compares with the one before', async () => {
   const n = await world().number({ metric: 'visits', range: '7d' });
   assert.equal(n.value, 760);
