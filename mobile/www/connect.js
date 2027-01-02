@@ -15,13 +15,11 @@
   };
   const show = (id) => {
     for (const s of ['in', 'off']) { $(s).hidden = s !== id; $(s).classList.remove('leaving'); }
-    document.body.classList.add('shown');
     glide(false);
   };
   // Your numbers are on their way: only the owl stays, as on Kauzl's own page.
   const leave = () => {
     for (const s of ['in', 'off']) $(s).classList.add('leaving');
-    document.body.classList.remove('shown');
     glide(true);
   };
   const why = (text) => { $('why').textContent = text; $('why').hidden = !text; };

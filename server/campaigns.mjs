@@ -16,6 +16,7 @@
 import { runReport } from './ga-limit.mjs';
 import { getRange, hostFilter } from '../shared/sitelens/reports.js';
 import { createCache } from './cache.mjs';
+import { SAMPLE_ADS, sampleAdDays } from './money-sample.mjs';
 import { ValidationError } from './store.mjs';
 import { cleanPair, campaignKey } from '../shared/traffic-source.js';
 
@@ -314,13 +315,14 @@ export function spendByDay(entries = [], from, to) {
 export function createAdDays({ auth, store, now = Date.now }) {
   const cache = createCache();
   const adDays = async function adDays(site, from, to) {
+    if (site.demo) return sampleAdDays(from, to, new Date(now() - DAY).toISOString().slice(0, 10));
     const key = `addays:${site.id}:${from}:${to}`;
     return cache.wrap(key, 60 * 60_000, false, async () => {
-      const entries = site.demo ? [] : (await store.get()).adSpend?.[site.id] || [];
+      const entries = (await store.get()).adSpend?.[site.id] || [];
       const spent = spendByDay(entries, from, to);
       const earned = new Map();
       let currency = '';
-      if (site.propertyId && !site.demo) {
+      if (site.propertyId) {
         const token = await auth.token();
         const host = hostFilter(site.host, { includeSubdomains: site.includeSubdomains });
         const today = new Date(now()).toISOString().slice(0, 10);
@@ -419,11 +421,11 @@ function demoCampaigns(rangeKey) {
   const tagged = campaigns.reduce((t, c) => t + c.sessions, 0);
   return {
     range: rangeKey, goals, campaigns, sources,
-    ads: { linked: true, cost: 182.4, campaigns: [{ campaign: 'Brand – search', cost: 64.1, clicks: 71, impressions: 1220, sessions: 66, keyEvents: 5, costPerKeyEvent: 12.82 }, { campaign: 'Competitor terms', cost: 118.3, clicks: 34, impressions: 2890, sessions: 30, keyEvents: 0, costPerKeyEvent: null }] },
-    currency: 'USD',
-    spend: { total: 120, entries: [{ id: 'demo-reddit', platform: 'reddit', name: 'r/analytics promoted post', campaign: 'ga4-vs-plausible', start: '2026-11-01', end: '2026-11-14', amount: 120, note: '', spent: 120, inPeriod: true, sessions: 133, keyEvents: 6, matchedBy: 'campaign', costPerVisit: 120 / 133, costPerKeyEvent: 20 }] },
-    earnings: { total: 41.7, previous: 33.2, impressions: 18400, clicks: 96, bySource: [{ source: 'google', medium: 'organic', revenue: 24.1 }, { source: '(direct)', medium: '(none)', revenue: 9.8 }, { source: 'reddit', medium: 'social', revenue: 4.2 }] },
-    money: { spent: 302.4, earned: 41.7 },
+    ads: { linked: true, cost: SAMPLE_ADS.google, campaigns: [{ campaign: 'Brand – search', cost: 64.1, clicks: 71, impressions: 1220, sessions: 66, keyEvents: 5, costPerKeyEvent: 12.82 }, { campaign: 'Competitor terms', cost: 118.3, clicks: 34, impressions: 2890, sessions: 30, keyEvents: 0, costPerKeyEvent: null }] },
+    currency: SAMPLE_ADS.currency,
+    spend: { total: SAMPLE_ADS.entered, entries: [{ id: 'demo-reddit', platform: 'reddit', name: 'r/analytics promoted post', campaign: 'ga4-vs-plausible', start: '2026-11-01', end: '2026-11-14', amount: 120, note: '', spent: 120, inPeriod: true, sessions: 133, keyEvents: 6, matchedBy: 'campaign', costPerVisit: 120 / 133, costPerKeyEvent: 20 }] },
+    earnings: { total: SAMPLE_ADS.earned, previous: 33.2, impressions: 18400, clicks: 96, bySource: [{ source: 'google', medium: 'organic', revenue: 24.1 }, { source: '(direct)', medium: '(none)', revenue: 9.8 }, { source: 'reddit', medium: 'social', revenue: 4.2 }] },
+    money: { spent: SAMPLE_ADS.google + SAMPLE_ADS.entered, earned: SAMPLE_ADS.earned },
     totals: { sessions: total, tagged, taggedShare: tagged / total },
   };
 }

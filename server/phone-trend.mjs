@@ -6,15 +6,21 @@
 // Both read what the Calendar has already stored, so picking days never waits for Google.
 
 import { addDays, weekdayBaseline } from './calendar.mjs';
-import { cleanTitle, dayLabel, isSame, placeOf, reasons, tidyEvents, UNIT, withHint } from './phone.mjs';
+import { cleanTitle, dayLabel, isMoney, isSame, placeOf, reasons, tidyEvents, UNIT, withHint } from './phone.mjs';
+import { claudeThing } from './claude-post.mjs';
+import { isRunning } from './phone-public.mjs';
 import { ValidationError } from './store.mjs';
+import { localDay } from './day.mjs';
 
 export const TREND_DAYS = [28, 90];
 const BEFORE = 28; // four of each weekday, for "usually"
 const SPARE = 7; // search reports late, and its days then end earlier
 const KNOWN = 14; // days a number needs behind it before "usually" means anything
 const MOST = 80;
+const YEAR = 365; // a number anybody can see is told with what came out over the last year
 const SAY = { ...UNIT, search: ['Google click', 'Google clicks'] };
+// What opens inside the app: a post by its id, anything else with what is known about it.
+const insideOf = (e) => (e.id.startsWith('post:') ? { post: e.id.slice(5) } : e.post ? { thing: claudeThing({ ...e.post, text: e.label, about: e.date }) } : { thing: { title: cleanTitle(e.label), text: e.notes || e.body || '', url: e.url || '', place: e.place || (/github\.com/.test(e.url || '') ? 'GitHub' : '') } });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 // date → what's usual for its weekday, or null while the number is too new to say.
@@ -42,7 +48,7 @@ export function effectOf({ days, posted, last, money = false }) {
 }
 
 export function createPhoneTrend({ phone, calendar, now = () => new Date() }) {
-  const today = () => now().toLocaleDateString('en-CA');
+  const today = () => localDay(now());
 
   async function trend({ site = 'all', metric = 'visits', days: want = '28' } = {}) {
     const span = Number(want);
@@ -50,21 +56,25 @@ export function createPhoneTrend({ phone, calendar, now = () => new Date() }) {
     const t = today();
     const first = addDays(t, -(span + BEFORE + SPARE));
     const got = await phone.daily(site, metric, first, t);
-    const { days, currency = '', since = '', signIn = false, blocked = null, summary = 'sum' } = got;
-    const money = metric === 'spent' || metric === 'earned';
+    const { days, currency = '', since = '', signIn = false, blocked = null, summary = 'sum', money = isMoney(metric) } = got;
     const base = { site, metric, money, currency, summary, unit: SAY[metric] || ['', ''], since: since ? dayLabel(since) : '', signIn, errors: got.errors.map((e) => e.site), ...(blocked ? { blocked } : {}) };
     // Today isn't over, so the line ends on the last whole day that has been reported.
-    const last = days.findLast((d) => d.v !== null && d.date < t)?.date;
+    // A running total is as true today as yesterday.
+    const running = isRunning(metric);
+    const last = days.findLast((d) => d.v !== null && (running || d.date < t))?.date;
     if (!last) return { ...base, days: [], did: [], soFar: null };
     const from = addDays(last, -(span - 1));
-    const events = tidyEvents((await calendar.events({ site, from, to: t })).events).sort((a, b) => b.date.localeCompare(a.date));
-    const usual = usualOf(days.filter((d) => d.date <= last));
+    const found = (await calendar.events({ site, from: running ? addDays(t, -YEAR) : from, to: t, whole: true })).events;
+    const events = tidyEvents(running ? found.filter((e) => e.kind !== 'deploy') : found).sort((a, b) => b.date.localeCompare(a.date));
+    // It only ever adds up, so no day of it is unusual.
+    const usual = running ? () => null : usualOf(days.filter((d) => d.date <= last));
     const effect = effectOf({ days, last, money, posted: new Set(events.filter((e) => e.kind === 'post').map((e) => e.date)) });
     const round = (v) => (v === null ? null : Math.round(v * 100) / 100);
     return {
       ...base,
       days: days.filter((d) => d.date >= from && d.date <= last).map((d) => ({ date: d.date, v: round(d.v), usual: round(usual(d.date)) })),
-      did: events.slice(0, MOST).map((e) => ({ id: e.id, title: cleanTitle(e.label), kind: e.kind, place: placeOf(e.label), date: e.date, url: e.url || '', effect: effect(e) })),
+      did: events.slice(0, MOST).map((e) => ({ id: e.id, title: cleanTitle(e.label), kind: e.kind, place: placeOf(e.label), date: e.date, url: e.url || '', effect: running ? '' : effect(e), open: insideOf(e) })),
+      ...(running ? { running, people: got.people || [], repos: got.repos || [] } : {}),
       soFar: metric === 'visits' ? days.find((d) => d.date === t)?.v ?? null : null,
     };
   }

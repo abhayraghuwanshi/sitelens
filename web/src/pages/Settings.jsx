@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, qs } from '../api.js';
 import { useAsync, navigate } from '../hooks.js';
+import { ACCOUNT_TABS } from '../next/nav.js';
+import { Redirect, finish, go, goBack, redirect } from '../next/trail.js';
 import { Card, ErrorState, Loading, humanBytes, PullDown } from '../components/ui.jsx';
 import { usePhoneWidth } from '../next/Page.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { Icon } from '../components/icons.jsx';
 import { ProductForm, ProductStages, productFormState, useFocusStage, hostsOf, projectNames, HOST_BRAND } from './settings/Products.jsx';
-import { BingSettings, KeyForm } from './settings/BingSettings.jsx';
+import { BingSettings } from './settings/BingSettings.jsx';
 import { useOtherSources, OtherSourceFields, saveSourcePicks } from './settings/SiteSources.jsx';
 import { GitHubRepos } from './settings/GitHubRepos.jsx';
 import { AnthropicSettings } from './settings/AnthropicSettings.jsx';
@@ -20,12 +22,16 @@ import { AppStoreSettings } from './settings/AppStoreSettings.jsx';
 import { PostHogSettings } from './settings/PostHogSettings.jsx';
 import { FlySettings } from './settings/FlySettings.jsx';
 import { NetlifySettings } from './settings/NetlifySettings.jsx';
+import { CloudflarePagesSettings } from './settings/CloudflarePagesSettings.jsx';
+import { PaymentSettings } from './settings/PaymentSettings.jsx';
 import { FirebaseSettings } from './settings/FirebaseSettings.jsx';
 import { MentionsSettings } from './settings/MentionsSettings.jsx';
 import { Activity } from '../next/Activity.jsx';
+import { docOf } from '@shared/docs.js';
 import { WithGuide } from '../docs/DocsPage.jsx';
+import { WhatYouGet, WhatItSees, useSignIns } from '../docs/docs.jsx';
 import { IntegrationGrid, connectionHero } from './settings/Integrations.jsx';
-import { ConnectionHero, CHANGED as CONNECTION_CHANGED } from './settings/ConnectionKit.jsx';
+import { Access, AccessMore, ConnectionHero, Section, SecretField, CHANGED as CONNECTION_CHANGED } from './settings/ConnectionKit.jsx';
 import { McpSettings } from './settings/McpSettings.jsx';
 import { CustomMetricsSettings } from './settings/CustomMetrics.jsx';
 import { isApp } from '../../../shared/stores.js';
@@ -35,13 +41,6 @@ const PUBLIC_SAMPLE = {
   host: 'shop.googlemerchandisestore.com',
   bq: { dataProject: 'bigquery-public-data', dataset: 'ga4_obfuscated_sample_ecommerce', location: 'US', endDate: '2021-01-31' },
 };
-
-const TABS = [
-  { key: 'sites', label: 'Sites & products' },
-  { key: 'integrations', label: 'Connections' },
-  { key: 'mcp', label: 'Claude & agents' },
-  { key: 'activity', label: 'Your activity' },
-];
 
 const PANELS = {
   google: { title: 'Google account', render: ({ state, onChange }) => <ConnectCard auth={state.auth} onChange={onChange} browser={Boolean(state.browser)} hosted={Boolean(state.hosted)} /> },
@@ -55,13 +54,18 @@ const PANELS = {
   posthog: { title: 'PostHog', render: () => <PostHogSettings /> },
   fly: { title: 'Fly.io', render: () => <FlySettings /> },
   netlify: { title: 'Netlify', render: () => <NetlifySettings /> },
-  metrics: { title: 'Databases', render: ({ state, params, onChange }) => <CustomMetricsSettings sites={state.sites} params={params} onChange={onChange} /> },
+  cloudflarepages: { title: 'Cloudflare Pages', render: () => <CloudflarePagesSettings /> },
+  stripe: { title: 'Stripe', render: () => <PaymentSettings key="stripe" service="stripe" label="Stripe restricted key" placeholder="rk_live_…" /> },
+  dodo: { title: 'Dodo Payments', render: () => <PaymentSettings key="dodo" service="dodo" label="Dodo Payments API key" placeholder="Paste your live API key" /> },
+  polar: { title: 'Polar', render: () => <PaymentSettings key="polar" service="polar" label="Polar access token" placeholder="polar_oat_…" /> },
+  paddle: { title: 'Paddle', render: () => <PaymentSettings key="paddle" service="paddle" label="Paddle API key" placeholder="pdl_live_…" /> },
+  metrics: { title: 'Databases', render: ({ state, params, onChange }) => <CustomMetricsSettings key={`${params.get('source')}:${params.get('edit')}`} sites={state.sites} params={params} onChange={onChange} /> },
   mentions: { title: 'Mentions', render: () => <MentionsSettings /> },
   pagespeed: { title: 'PageSpeed & CrUX', render: () => <SiteHealthCard /> },
   bing: { title: 'Bing Webmaster Tools', render: () => <BingSettings /> },
   anthropic: { title: 'Claude', render: () => <AnthropicSettings /> },
   openrouter: { title: 'OpenRouter', render: () => <OpenRouterSettings /> },
-  mcp: { title: 'Claude Code & Claude Desktop', render: ({ state }) => <McpSettings hosted={state.hosted} /> },
+  mcp: { title: 'Claude & agents', render: ({ state }) => <McpSettings hosted={state.hosted} /> },
 };
 
 // Settings: #/settings?tab=<tab> · #/settings?i=<integration> opens one integration's panel.
@@ -73,20 +77,19 @@ export function Settings({ state, params, onChange, siteExtras, siteMeasures }) 
   // Sites and products share one tab: old ?tab=products links (with ?edit=<product id>) land there.
   const asked = params.get('tab') === 'products' ? 'sites' : params.get('tab');
   // In this browser (no sign-in) there's no MCP: agents need an account, so its tab is left out.
-  const tabs = state.browser ? TABS.filter((t) => t.key !== 'mcp') : TABS;
+  const tabs = state.browser ? ACCOUNT_TABS.filter((t) => t.key !== 'mcp') : ACCOUNT_TABS;
   const tab = params.get('i') === 'mcp' && !state.browser ? 'mcp' : panel ? 'integrations' : tabs.some((t) => t.key === asked) ? asked : 'sites';
 
   // Alert settings moved to the Alerts page; old ?tab=alerts links land there.
   useEffect(() => {
-    if (params.get('tab') === 'alerts') location.replace('#/alerts?view=settings');
+    if (params.get('tab') === 'alerts') redirect('#/alerts?view=settings');
   }, [params.get('tab')]);
 
   // Pick up the new sign-in once, then drop the flag so a reload can't repeat it.
   useEffect(() => {
     if (!connected) return;
     onChange();
-    const hash = location.hash.replace(/([?&])connected=1&?/, '$1').replace(/[?&]$/, '');
-    history.replaceState(null, '', hash || '#/');
+    redirect(`#/account?i=${panel}`);
   }, [connected]);
 
   const phone = usePhoneWidth();
@@ -94,7 +97,7 @@ export function Settings({ state, params, onChange, siteExtras, siteMeasures }) 
     <>
       {phone ? (
         <div class="sp-phone-tabs">
-          <PullDown label="Account" value={tab} options={tabs} onChange={(k) => { location.hash = `#/account?tab=${k}`; }} />
+          <PullDown label="Account" value={tab} options={tabs} onChange={(k) => go(`#/account?tab=${k}`)} />
         </div>
       ) : (
         <nav class="tabs" aria-label="Settings sections">
@@ -119,7 +122,7 @@ export function Settings({ state, params, onChange, siteExtras, siteMeasures }) 
   );
 }
 
-// One connection's own page: back link, its header (logo, name, live status,
+// One connection's own page: its header (logo, name, live status,
 // what it gives, a link to the service), then its settings. Databases has its
 // own views (list, source form, metric editor), and Netlify renders its header
 // from its own live status, so both skip the shared header.
@@ -129,18 +132,25 @@ function ConnectionDetail({ panel, children }) {
     window.addEventListener(CONNECTION_CHANGED, data.reload);
     return () => window.removeEventListener(CONNECTION_CHANGED, data.reload);
   }, [data.reload]);
-  const hero = panel === 'metrics' || panel === 'netlify' ? null : connectionHero(panel, data.data);
+  const hero = panel === 'metrics' ? null : connectionHero(panel, data.data);
+  const doc = panel === 'metrics' ? null : docOf(panel);
+  const on = Boolean(hero?.status?.on);
   return (
-    <WithGuide guide={panel} back={<a class="back-link" href="#/account?tab=integrations">← All connections</a>}>
+    <WithGuide guide={panel} connected={on}>
       {hero && <ConnectionHero {...hero} />}
-      <div class="cx-body">{children}</div>
+      <div class="cx-body">
+        {children}
+        {/* Once it's connected, the feed itself shows what you get. */}
+        {doc?.gets && data.data && !on && <Section title="What you get"><WhatYouGet doc={doc} /></Section>}
+        {doc?.sees && <Section title="What Kauzl can see"><WhatItSees doc={doc} /></Section>}
+      </div>
     </WithGuide>
   );
 }
 
 // Sites & products. The list and a form are never on screen together: the list
 // (sites, then products without a website) with both "Add" buttons on top, or
-// one form on its own with a way back. The URL says which, so Back works:
+// one form on its own. The URL says which, and each is a step to go back from (next/trail.js):
 //   ?tab=sites                    the list
 //   ?tab=sites&edit=new|<site>    add / edit a site (and what it runs on)
 //   ?tab=sites&product=new|<id>   add / edit a product without a website
@@ -153,55 +163,46 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   const phone = usePhoneWidth();
   const setup = useAsync(() => api.get('/products/setup'), []);
   const stored = useAsync(() => api.get('/metrics'), []);
-  const base = location.hash.startsWith('#/account') ? '/account' : '/settings';
-  const go = (extra = {}) => navigate(`${base}${qs({ tab: 'sites', ...extra })}`);
+  const at = (extra = {}) => `#/account${qs({ tab: 'sites', ...extra })}`;
 
   const legacy = params.get('tab') === 'products' ? params.get('edit') || '' : '';
   const legacyProduct = legacy && legacy !== 'new' ? setup.data?.products.find((p) => p.id === legacy) : null;
   // A site's product is edited with its site.
   const legacySite = legacyProduct?.siteId || (legacy === 'new' && params.get('site')) || '';
-  useEffect(() => {
-    if (legacySite) go({ edit: legacySite, focus: params.get('focus') });
-  }, [legacySite]);
-
   const siteEdit = legacy ? '' : params.get('edit') || '';
   const productEdit = params.get('product') || (legacy && !legacySite ? legacy : '');
-  const back = <a class="back-link" href={`#${base}?tab=sites`}>← Sites &amp; products</a>;
+  if (legacySite) return <Redirect to={at({ edit: legacySite, focus: params.get('focus') })} />;
 
   if (siteEdit) {
-    const site = siteEdit === 'new' ? {} : sites.find((s) => s.id === siteEdit && !s.demo);
-    if (!site) return <>{back}<ErrorState error={{ message: 'That site was removed or can’t be edited.' }} /></>;
+    // ?host= and ?name= start a new site from a project on Vercel or Netlify.
+    const site = siteEdit === 'new' ? { host: params.get('host') || '', label: params.get('name') || '' } : sites.find((s) => s.id === siteEdit && !s.demo);
+    if (!site) return <ErrorState error={{ message: 'That site was removed or can’t be edited.' }} />;
     // An existing site: a list of its parts, each edited and saved on its own (?part=…). Older
     // ?focus= links open that part. A new site keeps the one form, to go through once.
     const part = site.id ? params.get('part') || FOCUS_PART[params.get('focus')] || '' : '';
-    if (site.id && part === 'goals') { navigate(`/site/${site.id}/goals?edit=1`); return null; }
-    const toList = () => go({ edit: site.id });
+    if (site.id && part === 'goals') return <Redirect to={`#/site/${site.id}/goals?edit=1`} />;
     if (site.id && !part) {
-      return <>{back}<SiteParts site={site} setup={setup.data} databases={databasesOf(site.id, stored.data)}
-        onPart={(k) => (k === 'databases' ? navigate(databasesHref(site.id, databasesOf(site.id, stored.data))) : go({ edit: site.id, part: k }))} phone={phone} onRemove={async () => {
+      return <SiteParts site={site} setup={setup.data} databases={databasesOf(site.id, stored.data)}
+        onPart={(k) => go(k === 'databases' ? databasesHref(site.id, databasesOf(site.id, stored.data)) : at({ edit: site.id, part: k }))} phone={phone} onRemove={async () => {
         if (!confirm(`Remove ${site.label} from Kauzl? Its data stays in GA4 and Search Console.`)) return;
-        await api.del(`/sites/${site.id}`); onChange(); go();
-      }} /></>;
+        await api.del(`/sites/${site.id}`); onChange(); finish(at());
+      }} />;
     }
-    const timeline = site.id && params.get('timeline') === '1' ? `#/site/${encodeURIComponent(site.id)}/timeline` : '';
-    const partBack = timeline ? <a class="back-link" href={timeline}>← Trends</a> : <a class="back-link" href={`#${base}?tab=sites&edit=${encodeURIComponent(site.id)}`}>← {site.label}</a>;
     // The config file (the old "What Kauzl measures" part opens it too).
-    if (part === 'config' || part === 'measures') return <>{partBack}{siteMeasures?.(site)}</>;
-    if (part === 'sharing' || part === 'leaveout') return <>{partBack}{siteExtras?.(site, part)}</>;
+    if (part === 'config' || part === 'measures') return siteMeasures?.(site);
+    if (part === 'sharing' || part === 'leaveout') return siteExtras?.(site, part);
     return (
       <div class={site.id ? 'sp-wrap' : 'sp-new'}>
         {/* An existing site's parts read in a column; adding a new site uses the full width for its long form. */}
-        {part ? partBack : back}
-        {!site.id && <p class="note site-or-product">No website? <a href={`#${base}?tab=sites&product=new`}>Add an extension, app or CLI on its own →</a></p>}
-        <SiteForm key={`${site.id || 'new'}:${part}`} initial={site} auth={auth} focus={params.get('focus') || ''} part={part}
+        {!site.id && <p class="note site-or-product">No website? <a href={at({ product: 'new' })}>Add an extension, app or CLI on its own →</a></p>}
+        <SiteForm key={`${site.id || `new ${site.host}`}:${part}`} initial={site} auth={auth} focus={params.get('focus') || ''} part={part}
           measures={site.id && !part ? siteMeasures?.(site) : null}
-          onCancel={() => (timeline ? (location.hash = timeline) : part ? toList() : go())}
+          onCancel={goBack}
           onSaved={(saved) => {
             onChange();
             setup.reload();
-            if (timeline) location.hash = timeline;
-            else if (part) toList();
-            else navigate(`/site/${saved.id}`);
+            if (part) goBack();
+            else finish(`#/site/${saved.id}`);
           }} />
         {site.id && !part && siteExtras?.(site)}
       </div>
@@ -211,21 +212,17 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   if (setup.error) return <ErrorState error={setup.error} onRetry={setup.reload} />;
 
   if (productEdit) {
-    if (!setup.data) return <>{back}<Loading height={200} /></>;
-    if (legacySite) return <Loading height={200} />;
+    if (!setup.data) return <Loading height={200} />;
     const product = productEdit === 'new' ? {} : setup.data.products.find((p) => p.id === productEdit && !p.siteId);
-    if (!product) return <>{back}<ErrorState error={{ message: 'That product was removed, or it belongs to a site: edit it from the site.' }} /></>;
+    if (!product) return <ErrorState error={{ message: 'That product was removed, or it belongs to a site: edit it from the site.' }} />;
     return (
-      <>
-        {back}
-        <ProductForm key={product.id || 'new'} initial={product} setup={setup.data} focus={params.get('focus') || ''}
-          onCancel={() => go()}
-          onSaved={(saved) => navigate(`/product/${saved.id}`)}
-          onRemove={product.id ? async () => {
-            if (!confirm(`Remove ${product.label} from Kauzl?`)) return;
-            await api.del(`/products/${product.id}`); setup.reload(); go();
-          } : null} />
-      </>
+      <ProductForm key={product.id || 'new'} initial={product} setup={setup.data} focus={params.get('focus') || ''}
+        onCancel={goBack}
+        onSaved={(saved) => (product.id ? goBack() : finish(productFeed(saved)))}
+        onRemove={product.id ? async () => {
+          if (!confirm(`Remove ${product.label} from Kauzl?`)) return;
+          await api.del(`/products/${product.id}`); setup.reload(); finish(at());
+        } : null} />
     );
   }
 
@@ -233,14 +230,14 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
   // Sites and products are one list: a product without a website is a row like a site's,
   // with a letter for an icon and "No website" where the address goes. One Add button.
   const loneProducts = (setup.data?.products || []).filter((p) => !p.siteId);
-  const siteHref = (s) => (s.demo ? `#/site/${s.id}/setup` : `#${base}?tab=sites&edit=${encodeURIComponent(s.id)}`);
-  const productHref = (p) => `#${base}?tab=sites&product=${encodeURIComponent(p.id)}`;
+  const siteHref = (s) => (s.demo ? `#/site/${s.id}/setup` : at({ edit: s.id }));
+  const productHref = (p) => at({ product: p.id });
   const productSub = (p) => ['No website', ...(p.domains || []).map((d) => d.name)].join(' · ');
   const total = sites.length + loneProducts.length;
   const suggestions = setup.data?.suggestions || [];
   async function addSuggested(product) {
     const saved = await api.post('/products/setup', product);
-    navigate(`/product/${saved.id}`);
+    go(productFeed(saved));
   }
 
   // Phone: the same list, iOS-settings style; a row opens it, where it can also be removed.
@@ -271,7 +268,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
               <Icon name="chevron" size={13} class="nx-mrow-go" />
             </a>
           ))}
-          <button type="button" class="nx-mrow-more" onClick={() => go({ edit: 'new' })}>Add a site or product</button>
+          <button type="button" class="nx-mrow-more" onClick={() => go(at({ edit: 'new' }))}>Add a site or product</button>
         </div>
       </>
     );
@@ -281,7 +278,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
       <div class="sp-head">
         <p class="muted small">Everything you track, each with what it runs on: analytics, hosting, databases, repos, store listings and goals. Something without a website, like an extension or a CLI, sits here too.</p>
         <div class="row">
-          <button class="btn primary" type="button" onClick={() => go({ edit: 'new' })}><Icon name="plus" size={13} /> Add a site or product</button>
+          <button class="btn primary" type="button" onClick={() => go(at({ edit: 'new' }))}><Icon name="plus" size={13} /> Add a site or product</button>
         </div>
       </div>
 
@@ -290,7 +287,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
           <thead><tr><th>Name</th><th>Connected</th><th><span class="sr-only">Open</span></th></tr></thead>
           <tbody>
             {sites.map((s) => (
-              <tr key={s.id} class="clickable" onClick={(e) => { if (!e.target.closest('a, button')) location.hash = siteHref(s); }}>
+              <tr key={s.id} class="clickable" onClick={(e) => { if (!e.target.closest('a, button')) go(siteHref(s)); }}>
                 <td>
                   <div class="site-id">
                     <SiteIcon site={s} />
@@ -309,7 +306,7 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
               </tr>
             ))}
             {loneProducts.map((p) => (
-              <tr key={p.id} class="clickable" onClick={(e) => { if (!e.target.closest('a, button')) location.hash = productHref(p); }}>
+              <tr key={p.id} class="clickable" onClick={(e) => { if (!e.target.closest('a, button')) go(productHref(p)); }}>
                 <td>
                   <div class="site-id">
                     <SiteIcon site={{ id: p.id, label: p.label }} />
@@ -336,6 +333,9 @@ function SitesSettings({ state, params, onChange, siteExtras, siteMeasures }) {
     </>
   );
 }
+
+// A product without a website has its own feed.
+const productFeed = (p) => `#/feed?of=product:${encodeURIComponent(p.id)}`;
 
 // A site's parts, each edited on its own from the site's settings list.
 const PARTS = [
@@ -368,8 +368,8 @@ function databasesOf(id, data) {
 }
 // Its Databases page, or the form that adds the first one with this site ticked.
 function databasesHref(id, { saved, named }) {
-  if (saved.length) return `/site/${encodeURIComponent(id)}/databases`;
-  return `/account?${new URLSearchParams({ i: 'metrics', source: 'new', to: 'page', site: id, ...(named ? { platform: 'd1', accountId: named.accountId, databaseId: named.databaseId } : {}) })}`;
+  if (saved.length) return `#/site/${encodeURIComponent(id)}/databases`;
+  return `#/account?${new URLSearchParams({ i: 'metrics', source: 'new', site: id, ...(named ? { platform: 'd1', accountId: named.accountId, databaseId: named.databaseId } : {}) })}`;
 }
 
 // The site's settings as a list: each part with what it's set to now; a row opens that part alone.
@@ -464,12 +464,12 @@ function SiteSources({ site, product, setup, databases }) {
 
 function GitHubSettings({ state, sources, onChange }) {
   const gh = sources.github;
-  const connect = useAsync(() => api.get('/connect').catch(() => ({})), []);
-  const canConnect = Boolean(connect.data?.github);
-  const [token, setToken] = useState('');
+  const can = useSignIns();
+  const signedIn = gh.tokenSource === 'oauth';
   const [importPath, setImportPath] = useState('');
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState('');
+  const changed = () => { onChange(); window.dispatchEvent(new Event(CONNECTION_CHANGED)); };
 
   async function act(kind, fn, done) {
     setBusy(kind);
@@ -477,7 +477,7 @@ function GitHubSettings({ state, sources, onChange }) {
     try {
       const result = await fn();
       setMsg({ ok: true, text: done(result) });
-      onChange();
+      changed();
     } catch (err) {
       setMsg({ ok: false, text: err.message });
     } finally {
@@ -485,50 +485,37 @@ function GitHubSettings({ state, sources, onChange }) {
     }
   }
 
+  async function saveToken(token) {
+    const r = await api.post('/github/token', { token });
+    changed();
+    return token ? `Saved. Signed in as @${r.login}, and the first sync has started.` : 'Removed the saved token.';
+  }
+
   return (
-    <Card title="GitHub" sub={canConnect ? 'Traffic, stars and release downloads for the repos you choose' : 'Traffic, stars and release downloads for every repo the token can push to'}>
-      <div class="stack">
-        <div class="row small">
-          <span class={`dot${gh.tokenSource ? ' on' : ''}`} />
-          {gh.tokenSource
-            ? <>{gh.tokenSource === 'oauth' ? 'Connected to GitHub' : <>Token from {gh.tokenSource === 'env' ? <code>GITHUB_TOKEN</code> : 'Settings'}</>}{gh.login && <> · <b>@{gh.login}</b></>}
-                {gh.data.ok && <> · {gh.data.repos} repos stored</>}
-                {gh.lastError && <span class="text-bad"> · {gh.lastError}</span>}</>
-            : 'No token yet'}
-        </div>
-        {canConnect && (
-          <div class="row">
-            <a class="btn primary" href="/auth/github">{gh.tokenSource === 'oauth' ? 'Connect again' : 'Connect GitHub'}</a>
-            {gh.tokenSource === 'oauth' && <a class="btn" href={connect.data.githubRepos} target="_blank" rel="noreferrer">Choose repos</a>}
-            {gh.tokenSource === 'oauth' && <button class="btn" type="button" disabled={Boolean(busy)}
-              onClick={() => act('sync', () => api.post('/github/sync'), (r) => `Synced ${r.repos} repos${r.failures ? `, ${r.failures} failed` : ''}.`)}>
-              {busy === 'sync' ? 'Syncing…' : 'Sync now'}</button>}
-            {gh.tokenSource === 'oauth' && <button class="btn ghost danger" type="button" disabled={Boolean(busy)}
-              onClick={() => act('disconnect', () => api.post('/github/token', { token: '' }), () => 'Disconnected.')}>Disconnect</button>}
-          </div>
-        )}
-        <KeyForm open={!canConnect}>
-        <form class="row" onSubmit={(e) => {
-          e.preventDefault();
-          act('token', () => api.post('/github/token', { token }), (r) => `Saved — signed in as @${r.login}. First sync started.`);
-          setToken('');
-        }}>
-          <input type="password" autocomplete="off" style={{ flex: '1', minWidth: '260px' }} placeholder="github_pat_… or ghp_…" value={token}
-            onInput={(e) => setToken(e.currentTarget.value)} aria-label="GitHub token" />
-          <button class="btn primary" type="submit" disabled={!token.trim() || Boolean(busy)}>{busy === 'token' ? 'Checking…' : 'Save token'}</button>
-          {gh.tokenSource && <button class="btn" type="button" disabled={Boolean(busy)}
+    <>
+      <Access keyed={Boolean(gh.tokenSource) && !signedIn} keyName="an access token" error={gh.lastError}
+        keySub="A fine-grained token with Administration, Metadata, Issues and Pull requests, all Read."
+        signIn={can && (can.github || signedIn ? {
+          to: 'github', name: 'GitHub', on: signedIn, onDisconnect: () => act('disconnect', () => api.post('/github/token', { token: '' }), () => 'Disconnected.'),
+          title: signedIn ? `You’re signed in${gh.login ? ` as @${gh.login}` : ''}` : 'Sign in with GitHub',
+          sub: signedIn ? 'You choose the repos on GitHub, and can change them any time.' : 'No token to copy. GitHub asks which repos Kauzl may see.',
+        } : null)}>
+        <SecretField label="GitHub token" placeholder="github_pat_… or ghp_…" source={signedIn ? '' : gh.tokenSource || ''} envName="GITHUB_TOKEN"
+          onSave={saveToken} onRemove={() => saveToken('')} />
+      </Access>
+
+      {gh.tokenSource && (
+        <div class="row">
+          <button class="btn" type="button" disabled={Boolean(busy)}
             onClick={() => act('sync', () => api.post('/github/sync'), (r) => `Synced ${r.repos} repos${r.failures ? `, ${r.failures} failed` : ''}.`)}>
-            {busy === 'sync' ? 'Syncing…' : 'Sync now'}</button>}
-        </form>
-        </KeyForm>
-        <p class="note">
-          {canConnect
-            ? <>Connect asks GitHub which repos Kauzl may see; change them any time with Choose repos. Kauzl reads traffic and stars, and only writes when you open a pull request from the article editor.</>
-            : <>Create a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">fine-grained token</a> with
-          repository access to your repos and <b>Administration: read</b> (traffic needs it) plus <b>Metadata</b>, <b>Issues</b> and <b>Pull requests: read</b> — or a classic token with <code>repo</code>.
-          It's stored in <code>.data/studio.json</code> (owner-only), or set <code>GITHUB_TOKEN</code> in <code>.env</code>. Kauzl syncs hourly into <code>.data/github.db</code>.</>}
-        </p>
-        {!state.hosted && <details class="advanced">
+            {busy === 'sync' ? 'Syncing…' : 'Sync now'}</button>
+          {signedIn && can?.githubRepos && <a class="btn ghost" href={can.githubRepos} target="_blank" rel="noreferrer">Choose repos on GitHub ↗</a>}
+          {gh.data.ok && <span class="muted small">{gh.data.repos} {gh.data.repos === 1 ? 'repo' : 'repos'} stored, synced hourly</span>}
+        </div>
+      )}
+      {msg && <p class={`small m-0 ${msg.ok ? 'text-good' : 'text-bad'}`} role="status">{msg.text}</p>}
+
+      {!state.hosted && <details class="advanced">
         <summary>Advanced: import older history</summary>
         <form class="stack" onSubmit={(e) => {
           e.preventDefault();
@@ -539,19 +526,18 @@ function GitHubSettings({ state, sources, onChange }) {
             GitHub only serves the last 14 days of traffic. If you ran ghstats before, copy its history in once — Kauzl keeps no link to that file afterwards.
           </p>
           <div class="row">
-            <input style={{ flex: '1', minWidth: '260px' }} placeholder="/path/to/ghstats/data/ghstats.db" value={importPath} onInput={(e) => setImportPath(e.currentTarget.value)} aria-label="ghstats database to import" />
+            <input placeholder="/path/to/ghstats/data/ghstats.db" value={importPath} onInput={(e) => setImportPath(e.currentTarget.value)} aria-label="ghstats database to import" />
             <button class="btn" type="submit" disabled={!importPath.trim() || Boolean(busy)}>{busy === 'import' ? 'Importing…' : 'Import once'}</button>
           </div>
         </form>
-        </details>}
-        {msg && <p class={`small m-0 ${msg.ok ? 'text-good' : 'text-bad'}`}>{msg.text}</p>}
-      </div>
-    </Card>
+      </details>}
+    </>
   );
 }
 
 // Hosted (kauzl.com): a service account key first, since signing in there only says who
-// you are; "Sign in with Google instead" stays for accounts on the Google app's test list.
+// you are; "Sign in with Google instead" is the other way in, with Google's
+// "hasn't verified this app" warning until its review of Kauzl is done.
 // Signed in with Google: BigQuery and Cloud logs are asked for only when allowed here.
 function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
   const [token, setToken] = useState('');
@@ -605,10 +591,13 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
   const extra = (on, key, label) => (on ? <span class="chip">✓ {label}</span>
     : auth.mode === 'oauth' ? <a class="chip" href={googleHref(key)} title={`Ask Google for ${label} too`}>+ Allow {label}</a>
     : <span class="chip">✗ {label}</span>);
+  const signOut = async () => { await api.post('/auth/signout'); onChange(); window.dispatchEvent(new Event(CONNECTION_CHANGED)); };
   const tokenForm = (
-    <form class="stack" onSubmit={paste}>
-      <input type="password" placeholder="ya29.…" value={token} onInput={(e) => setToken(e.currentTarget.value)} aria-label="Access token" autocomplete="off" />
-      <p class="note">
+    <form class="cx-key-form" onSubmit={paste}>
+      <label class="field m-0">Access token
+        <input type="password" placeholder="ya29.…" value={token} onInput={(e) => setToken(e.currentTarget.value)} autocomplete="off" />
+      </label>
+      <p class="note m-0">
         From the <a href="https://developers.google.com/oauthplayground/" target="_blank" rel="noreferrer">OAuth Playground</a> with scopes
         <code> analytics.readonly webmasters.readonly bigquery logging.read</code>. Lasts about an hour — same as the extension.
       </p>
@@ -616,73 +605,86 @@ function ConnectCard({ auth, onChange, browser = false, hosted = false }) {
       {error && <p class="small text-bad m-0">{error.message}</p>}
     </form>
   );
+  const keyForm = (
+    <form class="cx-key-form" onSubmit={useKey}>
+      <label class="field m-0">Service account key
+        <textarea rows="4" placeholder='{ "type": "service_account", … }' value={key} onInput={(e) => setKey(e.currentTarget.value)} autocomplete="off" spellcheck={false} />
+      </label>
+      <div class="row gap-6">
+        <button class="btn primary" type="submit" disabled={keyBusy || !key.trim()}>{keyBusy ? 'Checking…' : 'Use this key'}</button>
+        <label class="btn cx-file">Choose the key file<input type="file" accept="application/json,.json" onChange={readKeyFile} /></label>
+      </div>
+      {keyError && <p class="small text-bad m-0" role="alert">{keyError.message}</p>}
+    </form>
+  );
+  const keySub = 'A robot account that only sees what you share with it. Paste its key, or choose the file.';
+  const signedIn = auth.mode === 'oauth';
   return (
-    <Card title="Google account" sub={auth.connected ? (auth.mode === 'oauth' ? 'Signed in · refreshes automatically' : auth.mode === 'service' ? 'Connected with a service account key' : 'Pasted access token') : 'Not connected'}>
-      <div class="stack">
-        {auth.connected && (
-          <div class="row">
-            <span class={`dot${auth.expired ? '' : ' on'}`} />
+    <section class="cx-access" aria-label="Connection">
+      {auth.connected && (
+        <div class="cx-key-saved">
+          <div class="cx-key-text">
             <b>{auth.email || 'Connected'}</b>
-            <span class="chip">{has('analytics.readonly') ? '✓' : '✗'} Analytics</span>
-            <span class="chip">{has('webmasters.readonly') ? '✓' : '✗'} Search Console</span>
-            {extra(bq, 'bigquery', 'BigQuery')}
-            {extra(logs, 'logging', 'Cloud logs')}
-            {auth.expiresAt && <span class="muted small">{auth.expired ? 'expired' : `expires ${new Date(auth.expiresAt).toLocaleTimeString()}`}</span>}
-            <span class="grow" style={{ flex: 1 }} />
-            <button class="btn ghost danger" type="button" onClick={async () => { await api.post('/auth/signout'); onChange(); }}>{auth.mode === 'service' ? 'Remove key' : 'Sign out'}</button>
+            <span class="small muted">
+              {signedIn ? 'Signed in with Google' : auth.mode === 'service' ? 'A service account key' : 'A pasted access token'}
+              {auth.expiresAt && !signedIn && auth.mode !== 'service' ? (auth.expired ? ', expired' : `, until ${new Date(auth.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`) : ''}
+            </span>
+            <span class="row gap-6 cx-chips">
+              <span class="chip">{has('analytics.readonly') ? '✓' : '✗'} Analytics</span>
+              <span class="chip">{has('webmasters.readonly') ? '✓' : '✗'} Search Console</span>
+              {extra(bq, 'bigquery', 'BigQuery')}
+              {extra(logs, 'logging', 'Cloud logs')}
+            </span>
           </div>
-        )}
-        {browser ? (
-          <div class="stack">
-            <b>Try the calendar with your Google data</b>
-            <p class="note m-0">In this browser, Google connects with a short-lived access token: paste one to see your own Analytics and Search Console on the calendar. It lasts about an hour; paste a new one when it runs out.</p>
-            {tokenForm}
+          <div class="row gap-6">
+            {signedIn && !browser && <a class="btn ghost" href={googleHref()}>Sign in again</a>}
+            <button class="btn ghost danger" type="button" onClick={signOut}>{auth.mode === 'service' ? 'Remove key' : 'Sign out'}</button>
           </div>
-        ) : <>
-        {auth.mode === 'service' && (
-          <p class="note m-0">
-            Add <code>{auth.email}</code> in GA4 (Admin → Property access management, Viewer) and in Search Console (Settings → Users and permissions, Restricted).
-            For BigQuery, grant Data Viewer on the export dataset and Job User on the billing project. For Firebase logs, grant Logs Viewer.
-          </p>
-        )}
-        <form class="stack" onSubmit={useKey}>
-          <b>Use a service account key, no sign-in</b>
-          <textarea rows="4" placeholder='{ "type": "service_account", … }' value={key} onInput={(e) => setKey(e.currentTarget.value)} aria-label="Service account key (JSON)" autocomplete="off" spellcheck={false} />
-          <input type="file" accept="application/json,.json" onChange={readKeyFile} aria-label="Or choose the key file" />
-          <button class="btn self-start" type="submit" disabled={keyBusy || !key.trim()}>{keyBusy ? 'Checking…' : 'Use this key'}</button>
-          {keyError && <p class="small text-bad m-0">{keyError.message}</p>}
-        </form>
-        <p class="note m-0">No key yet? <a href="#/docs?d=google">How to make one, step by step</a></p>
-        <div class="stack">
-          <div class="stack">
-            {hosted ? (
-              <details class="advanced">
-                <summary>Or sign in with Google instead</summary>
-                <div class="stack">
-                  <p class="note m-0">Only for Google accounts on the test-user list of Kauzl’s Google app; the key above works for everyone. Asks for Analytics and Search Console; allow BigQuery and Cloud logs afterwards, if you use them.</p>
-                  <a class="btn self-start" href={googleHref()}>{auth.mode === 'oauth' ? 'Sign in with Google again' : 'Sign in with Google'}</a>
-                </div>
-              </details>
-            ) : auth.oauthAvailable ? (
-              <>
-                <a class="btn primary self-start" href={googleHref()}>{auth.connected ? 'Sign in again' : 'Continue with Google'}</a>
-                <p class="note m-0">Asks for Analytics and Search Console. BigQuery and Cloud logs are asked for separately, once you allow them here.</p>
-              </>
-            ) : (
-              <p class="note">
-                Disabled. Create an OAuth client (type <b>Web application</b>, redirect URI <code>http://127.0.0.1:4318/auth/callback</code>) in Google Cloud,
+        </div>
+      )}
+      {auth.mode === 'service' && (
+        <p class="note m-0 cx-access-note">
+          Add <code>{auth.email}</code> in GA4 (Admin → Property access management, Viewer) and in Search Console (Settings → Users and permissions, Restricted).
+          For BigQuery, grant Data Viewer on the export dataset and Job User on the billing project. For Firebase logs, grant Logs Viewer.
+        </p>
+      )}
+      {auth.savedKey && <p class="note m-0 cx-access-note">Your key for <code>{auth.savedKey}</code> is kept. Sign out and Kauzl uses it again.</p>}
+
+      {browser ? (
+        <div class="cx-access-key">
+          <p class="small muted m-0">In this browser, Google connects with a short-lived access token. It lasts about an hour; paste a new one when it runs out.</p>
+          {tokenForm}
+        </div>
+      ) : (
+        <>
+          {!hosted && auth.oauthAvailable && !signedIn && (
+            <div class="cx-key-saved">
+              <div class="cx-key-text"><b>Sign in with Google</b><span class="small muted">Asks for Analytics and Search Console. You can allow BigQuery and Cloud logs afterwards.</span></div>
+              <a class="btn primary" href={googleHref()}>Continue with Google</a>
+            </div>
+          )}
+          {!auth.connected && (hosted || !auth.oauthAvailable) ? (
+            <div class="cx-access-key"><p class="small muted m-0">{keySub}</p>{keyForm}</div>
+          ) : (
+            <AccessMore label={auth.mode === 'service' ? 'Use another key' : 'Or use a service account key instead'} sub={keySub}>{keyForm}</AccessMore>
+          )}
+          {hosted && !signedIn && (
+            <AccessMore label="Or sign in with Google instead" sub="Asks to read your Analytics and Search Console. Google may warn you first, because it hasn’t reviewed Kauzl yet. You can allow BigQuery and Cloud logs afterwards, if you use them.">
+              <a class="btn self-start" href={googleHref()}>Sign in with Google</a>
+            </AccessMore>
+          )}
+          {!hosted && !auth.oauthAvailable && (
+            <AccessMore label="Or set up signing in with Google">
+              <p class="note m-0">
+                Create an OAuth client (type <b>Web application</b>, redirect URI <code>http://127.0.0.1:4318/auth/callback</code>) in Google Cloud,
                 then start Kauzl with <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>. Sign-in stores a refresh token locally so you stay connected.
               </p>
-            )}
-          </div>
-          <details class="advanced">
-          <summary>Advanced: paste an access token instead</summary>
-          {tokenForm}
-          </details>
-        </div>
-        </>}
-      </div>
-    </Card>
+            </AccessMore>
+          )}
+          <AccessMore label="Or paste an access token">{tokenForm}</AccessMore>
+        </>
+      )}
+    </section>
   );
 }
 

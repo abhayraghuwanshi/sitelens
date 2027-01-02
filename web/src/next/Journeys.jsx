@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { SiteIcon } from '../components/SiteIcon.jsx';
 import { api, qs } from '../api.js';
-import { parseHash, useAsync } from '../hooks.js';
+import { parseHash, useAsync, navigate } from '../hooks.js';
+import { useBackCloses } from './trail.js';
 import { Loading, ErrorState, Segmented } from '../components/ui.jsx';
 import { Page } from './Page.jsx';
 import { Marked } from '../components/Marks.jsx';
@@ -99,6 +100,7 @@ export function JourneysPage({ site, params }) {
   const activeKey = viewing?.key || picks.find((p) => JSON.stringify(p.steps) === JSON.stringify(steps))?.key;
   const [draft, setDraft] = useState(null);
   const [editing, setEditing] = useState(false);
+  useBackCloses(() => setEditing(false), editing);
   const edit = params?.get('edit') === '1';
   const editingMode = editing || edit;
   const effSteps = draft || steps;
@@ -165,7 +167,7 @@ export function JourneysPage({ site, params }) {
 
   return (
     <Page title="Journeys" sub="How people get to your goal, where they stop, and who comes back"
-      time={<Segmented label="Period" value={range} options={RANGES} onChange={(key) => { location.hash = `/site/${site.id}/journeys?range=${key}`; }} />}
+      time={<Segmented label="Period" value={range} options={RANGES} onChange={(key) => navigate(`/site/${site.id}/journeys?range=${key}`)} />}
       actions={
         <span class="nx-head-ctl">
           {outcome && <span class="chip" title="What this journey ends with">{outcome.label}</span>}

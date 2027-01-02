@@ -63,6 +63,8 @@ const FAMILIES = [
   [/^dev\.to$|^devto$/, 'dev.to'],
   [/(^|\.)medium\.com$|^medium$/, 'medium.com'],
   [/(^|\.)facebook\.com$/, 'Facebook'],
+  [/(^|\.)instagram\.com$|^instagram$/, 'Instagram'],
+  [/(^|\.)tiktok\.com$|^tiktok$/, 'TikTok'],
   [/(^|\.)youtube\.com$/, 'YouTube'],
   [/(^|\.)github\.com$/, 'GitHub'],
   [/chatgpt|openai/, 'ChatGPT'],
@@ -108,8 +110,10 @@ export function parseRdap(json) {
   const expiry = (json.events || []).find((e) => e.eventAction === 'expiration')?.eventDate;
   const registrar = (json.entities || []).find((e) => (e.roles || []).includes('registrar'));
   const fn = registrar?.vcardArray?.[1]?.find((f) => f[0] === 'fn')?.[3] || '';
+  const start = (json.events || []).find((e) => e.eventAction === 'registration')?.eventDate;
   return {
     expires: expiry ? Date.parse(expiry) : null,
+    registered: start ? Date.parse(start) : null,
     registrar: fn,
     nameservers: (json.nameservers || []).map((n) => String(n.ldhName || '').toLowerCase()).filter(Boolean),
     status: json.status || [],
@@ -392,6 +396,15 @@ export function createJourney({ store, products, vitals, firebase, mentions, ann
     dns: checks.dns || dnsLookup,
   };
 
+  // The day somebody registered this name, or '' when the registry doesn't say. A name under
+  // another one (me.vercel.app) has no day of its own.
+  async function registeredOn(host) {
+    const name = String(host || '').toLowerCase().replace(/^www\./, '');
+    if (!name || baseDomain(name) !== name) return '';
+    const at = await cache.wrap(`registered:${name}`, 30 * DAY, false, async () => (await lookups.rdap(name)).registered || 0);
+    return at ? new Date(at).toISOString().slice(0, 10) : '';
+  }
+
   async function domainInfo(host, fresh = false) {
     return cache.wrap(`domain:${host}`, DOMAIN_TTL, fresh, async () => {
       const domain = baseDomain(host) || host;
@@ -553,6 +566,7 @@ export function createJourney({ store, products, vitals, firebase, mentions, ann
 
   return {
     domainInfo,
+    registeredOn,
     day,
     clear(id) {
       cache.clear(`journey:${id}:`);

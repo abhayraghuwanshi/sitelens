@@ -4,8 +4,8 @@
 import { EASE, still } from './motion.jsx';
 
 const LONGEST = 6000; // after this, show the page as it is, still loading
-// Something to see. test/phone-opening.test.js checks Home's posts still have this name.
-export const READY = '.now, .middle, .blocked, .settings, .home .quiet, .home .posts';
+// Something to see. test/phone-opening.test.js checks Home's day still has this name.
+export const READY = '.now, .middle, .blocked, .settings, .home .quiet, .home .h-day';
 
 export function openUp(root) {
   const splash = document.getElementById('splash');
@@ -35,7 +35,7 @@ function fly(splash) {
   const to = home?.getBoundingClientRect();
   splash.classList.add('leaving');
   html.classList.add('opening');
-  setTimeout(() => html.classList.remove('opening'), 1100);
+  setTimeout(() => html.classList.remove('opening'), 1450);
   const end = to
     ? `translate(${to.left + to.width / 2 - from.left - from.width / 2}px, ${to.top + to.height / 2 - from.top - from.height / 2}px) scale(${to.width / from.width})`
     : 'scale(.7)';

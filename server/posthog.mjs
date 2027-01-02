@@ -23,12 +23,14 @@
 
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { posthogAccessToken } from './connect.mjs';
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
 import { historyRange } from './github.mjs';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { isPrivateAddress } from './net-guard.mjs';
+import { createLanes } from './lanes.mjs';
 
 export const DEFAULT_BASE = 'https://us.posthog.com';
 export const EU_BASE = 'https://eu.posthog.com';
@@ -107,6 +109,10 @@ export function table(res) {
   return (Array.isArray(res?.results) ? res.results : []).map((r) => (Array.isArray(r) ? Object.fromEntries(cols.map((c, i) => [c, r[i]])) : r));
 }
 
+// PostHog runs three queries at a time for a project. More than that wait at its end, and a page
+// asks six, so the last ones could run out of time there.
+const inLane = createLanes(3);
+
 const dayOf = (v) => String(v ?? '').slice(0, 10);
 const metric = (row, key) => num(row?.[key]);
 
@@ -121,11 +127,13 @@ export function createPostHog({
   const cache = createCache({ db: cacheDb, name: 'posthog', staleFor: cacheDb ? DAY : 0, now });
   let lastError = '';
 
-  async function config() {
+  // `saved`: only what's stored is wanted, so a sign-in isn't refreshed for it.
+  async function config({ saved = false } = {}) {
     const s = await store.get();
+    const signedIn = Boolean(s.sources?.posthogOAuth) && !s.sources.posthogKey;
     return {
-      token: s.sources?.posthogKey || env.POSTHOG_API_KEY || '',
-      keySource: s.sources?.posthogKey ? 'settings' : env.POSTHOG_API_KEY ? 'env' : '',
+      token: signedIn ? (saved ? '' : await posthogAccessToken({ store, fetchImpl, now }).catch((err) => { lastError = err.message; throw err; })) : s.sources?.posthogKey || env.POSTHOG_API_KEY || '',
+      keySource: signedIn ? 'oauth' : s.sources?.posthogKey ? 'settings' : env.POSTHOG_API_KEY ? 'env' : '',
       projectId: s.posthog?.projectId || env.POSTHOG_PROJECT_ID || '',
       projectSource: s.posthog?.projectId ? 'settings' : env.POSTHOG_PROJECT_ID ? 'env' : '',
       baseUrl: normalizeBase(s.posthog?.baseUrl || env.POSTHOG_BASE_URL || DEFAULT_BASE),
@@ -135,7 +143,7 @@ export function createPostHog({
     };
   }
 
-  async function query({ token, baseUrl, projectId }, body) {
+  async function query({ token, baseUrl, projectId, keySource }, body) {
     if (!PROJECT_ID.test(String(projectId || ''))) {
       throw new EngineError('No PostHog project_id yet.', {
         status: 409,
@@ -147,12 +155,12 @@ export function createPostHog({
     const url = `${base}/api/projects/${encodeURIComponent(projectId)}/query/`;
     let res;
     try {
-      res = await fetchImpl(url, {
+      res = await inLane(`${base} ${projectId}`, () => fetchImpl(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(25_000),
-      });
+      }));
     } catch (err) {
       throw new EngineError(`Couldn’t reach PostHog: ${err.message}`, { status: 502, kind: 'posthog' });
     }
@@ -160,6 +168,7 @@ export function createPostHog({
     if (res.ok) return data;
     const message = data.error || data.detail || data.message || `PostHog returned ${res.status}.`;
     if (res.status === 401 || res.status === 403) {
+      if (keySource === 'oauth') throw new EngineError(`PostHog didn’t allow that: ${message}`, { status: 502, kind: 'posthog-auth', hint: 'Settings → Integrations → PostHog → Connect PostHog.' });
       throw new EngineError(`PostHog rejected the API key: ${message}`, {
         status: 502,
         kind: 'posthog-auth',
@@ -193,7 +202,7 @@ export function createPostHog({
   }
 
   async function status() {
-    const cfg = await config();
+    const cfg = await config({ saved: true });
     return {
       baseUrl: cfg.baseUrl,
       baseSource: cfg.baseSource,
@@ -221,7 +230,7 @@ export function createPostHog({
     const cacheKey = `sites:${base}:${project}:${key.slice(-6)}`;
     return cache.wrap(cacheKey, 10 * 60_000, fresh, async () => {
       const sql = `SELECT properties.$host AS host, count() AS views FROM events WHERE event = '${PAGEVIEW}' AND properties.$host != '' AND timestamp >= now() - INTERVAL 30 DAY GROUP BY host ORDER BY views DESC LIMIT 100`;
-      const data = await hogql({ token: key, projectId: project, baseUrl: base }, sql);
+      const data = await hogql({ token: key, projectId: project, baseUrl: base, keySource: token === undefined ? cfg.keySource : '' }, sql);
       lastError = '';
       return table(data).map((r) => ({ host: String(r.host || '').trim(), views: num(r.views) })).filter((r) => r.host);
     }).catch((err) => {
@@ -237,7 +246,7 @@ export function createPostHog({
   async function matches(sitesToMatch, { fresh = false } = {}) {
     const cfg = await config();
     if (!cfg.token || !cfg.projectId) return matchSites(sitesToMatch, [], cfg.siteMap);
-    const available = await listSites({ fresh }).catch(() => []);
+    const available = await listSites({ fresh });
     return matchSites(sitesToMatch, available, cfg.siteMap);
   }
 
@@ -251,7 +260,8 @@ export function createPostHog({
   }
 
   async function save({ key, projectId, baseUrl } = {}) {
-    const cfg = await config();
+    // A new or emptied key doesn't need the old one to still work.
+    const cfg = await config({ saved: key !== undefined });
     const base = baseUrl === undefined ? cfg.baseUrl : await assertPublicBase(baseUrl, { hosted });
     const value = key === undefined ? cfg.token : String(key ?? '').trim();
     const project = projectId === undefined ? cfg.projectId : String(projectId ?? '').trim();
@@ -260,6 +270,7 @@ export function createPostHog({
     await store.update((s) => {
       s.sources = { ...(s.sources || {}) };
       if (key !== undefined) {
+        delete s.sources.posthogOAuth;
         if (value) s.sources.posthogKey = value;
         else delete s.sources.posthogKey;
       }
@@ -287,6 +298,26 @@ export function createPostHog({
     return { ok: true };
   }
 
+  // Visits by day, and by day and one more thing, for the calendar (visits.mjs). A visit is a session,
+  // on the day it began, and it came from wherever its first page did.
+  const DIMS = { source: '$referring_domain', page: '$pathname', country: '$geoip_country_name', device: '$device_type', browser: '$browser' };
+  const during = (from, to, host) => `event = '${PAGEVIEW}' AND toDate(timestamp) >= ${sqlString(from)} AND toDate(timestamp) <= ${sqlString(to)} ${hostFilterSql(host)}`;
+  const sessionsSql = (where) => `SELECT day, count() AS sessions, countIf(views <= 1) AS bounced FROM (SELECT properties.$session_id AS session, toDate(min(timestamp)) AS day, count() AS views FROM events WHERE ${where} AND properties.$session_id IS NOT NULL GROUP BY session) GROUP BY day ORDER BY day LIMIT 1000`;
+  const dailySql = (where) => `SELECT toDate(timestamp) AS day, count(DISTINCT person_id) AS visitors, count() AS pageviews FROM events WHERE ${where} GROUP BY day ORDER BY day LIMIT 1000`;
+
+  async function days(host, from, to) {
+    const ctx = await context();
+    const where = during(from, to, host);
+    const [people, visits] = (await Promise.all([hogql(ctx, dailySql(where)), hogql(ctx, sessionsSql(where))])).map(table);
+    const at = new Map(visits.map((r) => [dayOf(r.day), num(r.sessions)]));
+    return people.map((r) => ({ date: dayOf(r.day), sessions: at.get(dayOf(r.day)) || 0, users: num(r.visitors), views: num(r.pageviews) }));
+  }
+
+  async function by(host, dim, from, to) {
+    const rows = table(await hogql(await context(), `SELECT day, key, count() AS visits FROM (SELECT properties.$session_id AS session, toDate(min(timestamp)) AS day, argMin(properties.${DIMS[dim]}, timestamp) AS key FROM events WHERE ${during(from, to, host)} AND properties.$session_id IS NOT NULL GROUP BY session) GROUP BY day, key ORDER BY visits DESC LIMIT 10000`));
+    return rows.map((r) => ({ date: dayOf(r.day), key: r.key === '$direct' ? '(direct)' : String(r.key || '(not set)').replace(/^www\./, ''), value: num(r.visits) }));
+  }
+
   // Traffic for one PostHog `$host` over a history range (UTC days), shaped
   // like vercel.mjs `analytics`. `siteId` here is the matched `$host`.
   async function analytics(siteId, rangeKey = '28d', { fresh = false } = {}) {
@@ -300,16 +331,14 @@ export function createPostHog({
       const hostSql = hostFilterSql(host);
       const pageviewsOnly = `event = '${PAGEVIEW}'`;
 
-      const dailySql = `SELECT toDate(timestamp) AS day, count(DISTINCT person_id) AS visitors, count() AS pageviews FROM events WHERE ${pageviewsOnly} AND ${dayFilter} ${hostSql} GROUP BY day ORDER BY day`;
-      const sessionsSql = `SELECT properties.$session_id AS session, toDate(min(timestamp)) AS day, count() AS views FROM events WHERE ${pageviewsOnly} AND properties.$session_id IS NOT NULL AND ${dayFilter} ${hostSql} GROUP BY session ORDER BY day`;
       const totalsSql = `SELECT count(DISTINCT person_id) AS visitors, count() AS pageviews FROM events WHERE ${pageviewsOnly} AND ${dayFilter} ${hostSql}`;
       const pagesSql = `SELECT properties.$pathname AS path, count() AS views, count(DISTINCT person_id) AS visitors FROM events WHERE ${pageviewsOnly} AND ${dayFilter} ${hostSql} GROUP BY path ORDER BY views DESC LIMIT 10`;
       const referrersSql = `SELECT properties.$referring_domain AS host, count() AS views, count(DISTINCT person_id) AS visitors FROM events WHERE ${pageviewsOnly} AND ${dayFilter} ${hostSql} GROUP BY host ORDER BY views DESC LIMIT 10`;
       const goalsSql = `SELECT event AS goal, count() AS events, count(DISTINCT person_id) AS visitors FROM events WHERE event NOT LIKE '$%' AND ${dayFilter} ${hostSql} GROUP BY goal ORDER BY visitors DESC LIMIT 20`;
 
       const [dailyRes, sessionsRes, totalsRes, pagesRes, referrersRes, goalsRes] = await Promise.all([
-        hogql(ctx, dailySql),
-        hogql(ctx, sessionsSql),
+        hogql(ctx, dailySql(during(range.start, range.end, host))),
+        hogql(ctx, sessionsSql(during(range.start, range.end, host))),
         hogql(ctx, totalsSql),
         hogql(ctx, pagesSql),
         hogql(ctx, referrersSql),
@@ -321,21 +350,12 @@ export function createPostHog({
       const pageviews = align(dailyRows, dates, 'pageviews');
       const visitorsDaily = align(dailyRows, dates, 'visitors');
 
-      const sessionRows = table(sessionsRes).filter((r) => r.session);
-      const sessionsByDay = new Map();
-      const bouncedByDay = new Map();
-      for (const r of sessionRows) {
-        const d = dayOf(r.day);
-        sessionsByDay.set(d, (sessionsByDay.get(d) || 0) + 1);
-        if (num(r.views) <= 1) bouncedByDay.set(d, (bouncedByDay.get(d) || 0) + 1);
-      }
-      const sessions = dates.map((d) => sessionsByDay.get(d) || 0);
-      const bounceRate = dates.map((d) => {
-        const s = sessionsByDay.get(d) || 0;
-        return s ? ((bouncedByDay.get(d) || 0) / s) * 100 : 0;
-      });
-      const totalSessions = sessionRows.length;
-      const totalBounced = sessionRows.filter((r) => num(r.views) <= 1).length;
+      const sessionRows = table(sessionsRes);
+      const sessions = align(sessionRows, dates, 'sessions');
+      const bounced = align(sessionRows, dates, 'bounced');
+      const bounceRate = sessions.map((s, i) => (s ? (bounced[i] / s) * 100 : 0));
+      const totalSessions = sessions.reduce((a, v) => a + v, 0);
+      const totalBounced = bounced.reduce((a, v) => a + v, 0);
 
       const totalsRow = table(totalsRes)[0] || {};
       const totalVisitors = metric(totalsRow, 'visitors');
@@ -434,7 +454,7 @@ export function createPostHog({
     lastError = '';
   };
 
-  return { status, verify, save, reset, sites, listSites, matches, setMatch, query, hogql, analytics, analyticsForSite, compare };
+  return { status, verify, save, reset, sites, listSites, matches, setMatch, days, by, query, hogql, analytics, analyticsForSite, compare };
 }
 
 function referrerHost(host) {

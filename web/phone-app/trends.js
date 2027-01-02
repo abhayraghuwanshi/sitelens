@@ -9,15 +9,23 @@ export const weekday = (date) => as(date, { weekday: 'long' });
 export const dayMonth = (date) => as(date, { day: 'numeric', month: 'long' });
 export const shortDay = (date) => as(date, { day: 'numeric', month: 'short' });
 export const isYesterday = (date, now = new Date()) => date === shift(iso(now), -1);
-export const dayName = (date, now) => (isYesterday(date, now) ? 'Yesterday' : `${weekday(date)} ${dayMonth(date)}`);
+export const dayName = (date, now) => (date === iso(now || new Date()) ? 'Today' : isYesterday(date, now) ? 'Yesterday' : `${weekday(date)} ${dayMonth(date)}`);
 
 export const RANGES = [['7d', '7 days', 7], ['28d', '28 days', 28], ['90d', '3 months', 90]];
 export const spanOf = (range) => (RANGES.find(([id]) => id === range) || RANGES[1])[2];
 
 // "26 went live": a goal's name reads on from its number. "GA signup" keeps its capitals.
-const lower = (s = '') => (/^(?!App Store)[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const lower = (s = '') => (/^(?!App Store|Stripe|Dodo Payments|Polar|Paddle)[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 export const unitOf = (data, name, v) => data.unit[v === 1 ? 0 : 1] || lower(name);
 
+// A running total (people using it, stars) against where it stood on the first day on the line.
+export function grown(now, days, how) {
+  const first = days.find((d) => d.v !== null);
+  if (!first || now.v === null) return 'nothing reported';
+  if (first.date === now.date) return 'counted from this day on';
+  const by = now.v - first.v;
+  return `${by ? `${say(Math.abs(by), how)} ${by > 0 ? 'more' : 'fewer'} than` : 'the same as'} on ${shortDay(first.date)}`;
+}
 // How a day compares, in one phrase. Nothing is good or bad here: that's for you to say.
 export function compared({ v, usual }, last, how) {
   if (v === null) return 'nothing reported';
@@ -34,6 +42,24 @@ export function total(days, summary = 'sum') {
   if (summary === 'latest') return known.at(-1);
   const all = known.reduce((a, b) => a + b, 0);
   return summary === 'average' ? Math.round((all / known.length) * 10) / 10 : all;
+}
+
+/* --- which numbers Trends shows --- */
+
+// `asked`: the number a card or a link opened this page with. It's there even when it's turned off.
+export const shownIn = (menu, asked = '') => (menu?.choices ? menu.choices.filter((n) => n.on || n.id === asked) : menu?.numbers || []);
+
+// A menu with one number turned on or off.
+export function turned(menu, id, on) {
+  if (!menu?.choices) return menu;
+  const choices = menu.choices.map((n) => (n.id === id ? { ...n, on } : n));
+  return { ...menu, choices, numbers: choices.filter((n) => n.on) };
+}
+
+// The switches on a site's sheet. Its goals are in the list above them already (`listed`, by name), unless one is off.
+export function switchesOf(menu, listed = []) {
+  const on = (menu?.choices || []).filter((n) => n.on).length;
+  return (menu?.choices || []).filter((n) => !n.on || !n.id.startsWith('goal:') || !listed.includes(n.name)).map((n) => ({ id: n.id, name: n.name, on: n.on, last: n.on && on === 1 }));
 }
 
 // Whole weeks back from the last day, newest first.
@@ -122,11 +148,52 @@ const ICONS = {
   money: 'M12 3.500v17M16.500 7.500c-.8-1.500-2.400-2.200-4.500-2.200-2.600 0-4.500 1.200-4.500 3.200 0 4.500 9.500 2.200 9.500 7 0 2.100-2 3.300-5 3.300-2.500 0-4.300-.9-5-2.600',
   goal: 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8M12 11.900v.2',
 };
-const NAMED = [[/download/i, 'download'], [/install/i, 'install'], [/star/i, 'star'], [/sign.?up|account|member|lead/i, 'person'], [/live|stream/i, 'stream'], [/in use|active/i, 'use'], [/purchase|sale|order|paid/i, 'money']];
+const NAMED = [[/download/i, 'download'], [/install/i, 'install'], [/\bstar(s|red)?\b|rating/i, 'star'], [/sign.?up|account|member|lead/i, 'person'], [/live|stream/i, 'stream'], [/in use|active/i, 'use'], [/purchase|sale|order|paid|payment|revenue|income/i, 'money']];
 export function iconOf({ id, name }) {
   if (ICONS[id]) return ICONS[id];
   if (id === 'earned' || id === 'spent') return ICONS.money;
   return ICONS[NAMED.find(([re]) => re.test(name))?.[1] || 'goal'];
 }
-// Room for about eleven letters under an icon.
-export const tabName = (name) => name.replace(/^(New|Extension|App Store|Desktop) (?=\w)/, '').replace(/^./, (c) => c.toUpperCase());
+// Every number's button is as wide as the others, with room for nine letters under its icon.
+const ROOM = 9;
+const COMMON = /(?:^| )(downloads|installs|sign-?ups|stars|ratings)$/i;
+const upper = (text) => text.replace(/^./, (c) => c.toUpperCase());
+// The whole words that fit, without a small one left at the end. A first word that's too long is cut.
+function fit(text) {
+  let out = '';
+  for (const word of text.split(/[\s_]+/).filter(Boolean)) {
+    if (`${out} ${word}`.trim().length > ROOM) break;
+    out = `${out} ${word}`.trim();
+  }
+  if (out !== text) out = out.replace(/( (a|an|the|to|of|in|on|for|from|by|with|and|or|&))+$/i, '');
+  out = out.replace(/[,;:]+$/, '');
+  return upper(out || text.slice(0, ROOM - 1).replace(/[aeiou]+$/i, ''));
+}
+export function tabName(name) {
+  const short = name.trim().replace(/^(New|Extension|App Store|Desktop|Ad(?= income$| spend$)) (?=\w)/i, '');
+  return fit(short.length > ROOM ? COMMON.exec(short)?.[1] || short : short);
+}
+// The names for one bar, by id. Two that would read the same keep the words that tell them apart.
+export function tabNames(numbers) {
+  const names = {};
+  const taken = new Set();
+  const give = (n, options) => {
+    const name = options.find((o) => o && !taken.has(o.toLowerCase()));
+    taken.add(name.toLowerCase());
+    names[n.id] = name;
+  };
+  const shortOf = new Map(numbers.map((n) => [n, tabName(n.name)]));
+  const like = (n) => numbers.filter((m) => shortOf.get(m).toLowerCase() === shortOf.get(n).toLowerCase());
+  const same = numbers.filter((n) => like(n).length > 1);
+  for (const n of numbers) if (!same.includes(n)) give(n, [shortOf.get(n)]);
+  // One that is called just that keeps it.
+  const whole = (n) => n.name.trim().length <= ROOM;
+  for (const n of [...same.filter(whole), ...same.filter((n) => !whole(n))]) {
+    const words = n.name.trim().split(/[\s_]+/);
+    const others = like(n).filter((m) => m !== n).map((m) => m.name.toLowerCase().split(/[\s_]+/));
+    const own = words.filter((w) => !others.some((o) => o.includes(w.toLowerCase())));
+    const short = shortOf.get(n);
+    give(n, [whole(n) && upper(n.name.trim()), own.length && fit(own.join(' ')), ...own.map(fit), short, ...numbers.map((_, i) => `${short.slice(0, ROOM - 2).trim()} ${i + 2}`)]);
+  }
+  return names;
+}

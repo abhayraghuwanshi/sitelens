@@ -1,119 +1,85 @@
-import { formatNumber, formatDate } from '@shared/format.js';
+// Databases: what's going on in each one (server/database-story.mjs writes it). From a product, only the
+// ones it uses. ?query=<database>, or ?query=any for the first: ask it a question and see the rows.
 import { api, qs } from '../api.js';
+import { dayLabel } from '../day.js';
 import { useAsync } from '../hooks.js';
-import { Empty, Loading, ErrorState } from '../components/ui.jsx';
+import { Empty, ErrorState, Loading } from '../components/ui.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
-import { Bento } from '../components/Bento.jsx';
-import { ProductPage } from '../components/ProductPage.jsx';
-
-const dayLabel = (iso) => formatDate(iso.replaceAll('-', ''));
-const KB = 1024;
-const MB = KB * 1024;
-const GB = MB * 1024;
-const TIGHT = 0.8; // the share the alerts warn at, unless changed
-const cash = (currency) => (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
-const size = (b) => (b >= GB ? `${Number((b / GB).toFixed(1))} GB` : b >= MB ? `${Number((b / MB).toFixed(b < 10 * MB ? 1 : 0))} MB` : b > 0 ? `${Math.max(1, Math.round(b / KB))} KB` : '0 MB');
-const show = (n, v = n.value) => (n.unit === 'bytes' ? size(v) : formatNumber(v));
-const share = (n) => (n.of ? n.value / n.of : 0);
-const percent = (n) => (share(n) > 0 && share(n) < 0.01 ? 'under 1%' : `${Math.floor(share(n) * 100)}%`);
-export const TROUBLE = { paused: 'Paused', spent: 'Commands used up', down: 'Not answering', locked: 'Can’t sign in', error: 'Couldn’t check' };
+import { Icon } from '../components/icons.jsx';
+import { RunQuery } from './RunQuery.jsx';
+import { Ask, Cards, Days, Glance, Lead, Part, Ranked, Story } from './Story.jsx';
+import { useName } from './trail.js';
 
 const formLink = (query) => `#/account?${new URLSearchParams({ i: 'metrics', ...query })}`;
+const editLink = (id) => formLink({ source: id });
+const jobLink = (p) => `#/site/${p.site}/timeline?by=job&f=${p.job}`;
+export const queryLink = (site, item = 'any') => `#/${site ? `site/${encodeURIComponent(site)}/` : ''}databases?query=${encodeURIComponent(item)}`;
 
-// Your databases. Each has the same page as a host, an app or a repo: how full it is, what it's
-// used for, and its biggest tables. From a site, only the ones that site uses.
 export function Databases({ range, params }) {
   const site = params.get('site') || '';
+  return params.get('query') ? <RunQuery picked={params.get('query')} site={site} /> : <Told range={range} site={site} item={params.get('item') || ''} />;
+}
+
+function Told({ range, site, item }) {
   const data = useAsync(() => api.get(`/databases${site ? `/${site}` : ''}${qs({ range })}`), [site, range]);
   if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
   if (!data.data) return <Loading height={360} />;
-  const { databases } = data.data;
-  const add = formLink({ source: 'new', to: 'page', ...(site ? { site } : {}) });
-
-  if (!databases.length) {
-    return (
-      <div class="state">
-        <h3>{site ? 'No database on this site' : 'No databases yet'}</h3>
-        <p>{site ? 'Add one, or open one you have and tick this site in it.' : 'Add Supabase, Upstash, Neon, Postgres, MySQL, PlanetScale, Turso or Cloudflare D1 to see how full it is and be warned before it runs out.'}</p>
-        <a class="btn primary" href={add}>Add a database</a> {site && <a class="btn ghost" href="#/databases">All databases</a>}
-      </div>
-    );
-  }
-  const item = params.get('item') || '';
-  const one = databases.find((d) => d.item === item) || (site && databases.length === 1 ? databases[0] : null);
-  if (item && !one) return <Empty title="Not here any more">This database was removed, or this site doesn’t use it. <a href="#/databases">All databases</a></Empty>;
-  if (one) {
-    return (
-      <>
-        <DatabasePage key={one.item} db={one} range={data.data.range} />
-        {!item && <p class="note"><a href="#/databases">All databases</a></p>}
-      </>
-    );
-  }
-  return <List databases={databases} range={data.data.range} sites={!site} add={add} href={(d) => `#/${site ? `site/${site}/` : ''}databases?item=${encodeURIComponent(d.item)}`} />;
+  const stories = data.data.databases.map((d) => d.story);
+  const add = formLink({ source: 'new', ...(site ? { site } : {}) });
+  if (!stories.length) return <None site={site} add={add} />;
+  const one = stories.find((s) => s.id === item) || (site && stories.length === 1 ? stories[0] : null);
+  if (item && !one) return <Empty title="Not here any more">This database was removed, or this product doesn’t use it. <a href="#/databases">All databases</a></Empty>;
+  return one ? <Database key={one.id} s={one} dates={data.data.range.dates} site={site} all={!item} /> : <Every stories={stories} site={site} add={add} />;
 }
 
-// What's wrong with it, or the limit it's close to. Nothing to say is said by staying quiet.
-function statusOf(db, tight) {
-  if (TROUBLE[db.state.key]) return { text: TROUBLE[db.state.key], full: true };
-  return tight && { text: `${tight.label} ${percent(tight)} used`, full: share(tight) >= 1 };
-}
+const None = ({ site, add }) => (
+  <div class="state">
+    <h3>{site ? 'No database here yet' : 'No databases yet'}</h3>
+    <p>{site ? 'Add one, or open one you have and tick this product in it.' : 'Add Supabase, Upstash, Neon, Postgres, MySQL, PlanetScale, Turso or Cloudflare D1. Kauzl can count the people in it, and says when it’s filling up.'}</p>
+    <a class="btn primary" href={add}>Add a database</a> {site && <a class="btn ghost" href="#/databases">All databases</a>}
+  </div>
+);
 
-// All of them at once, each with every number it has. The big one is what it's closest to running out of.
-function List({ databases, range, sites, add, href }) {
-  const tiles = databases.map((d) => {
-    const tight = d.numbers.filter((n) => share(n) >= TIGHT).sort((a, b) => share(b) - share(a))[0];
-    const main = tight || d.numbers.find((n) => n.key === 'size') || d.numbers[0];
-    // The line under it is its own, or the first number's that has one.
-    const drawn = [main, ...d.numbers].find((n) => (n?.days || []).filter(Number.isFinite).length > 2);
-    const facts = d.numbers.filter((n) => n !== main).map((n) => ({ label: n.label, value: show(n), meta: n.of ? `of ${show(n, n.of)}` : n.meta, warn: share(n) >= TIGHT }));
-    if (d.cost && d.cost.amount !== null) facts.push({ label: 'Cost', value: cash(d.cost.currency)(d.cost.amount), meta: d.cost.kind === 'invoice' ? 'last invoice' : 'this month so far' });
-    if (d.tables.length) facts.push({ label: 'Biggest table', value: d.tables[0].name, meta: size(d.tables[0].bytes) });
-    return {
-      key: d.item, href: href(d), icon: <BrandIcon name={d.key} />, name: d.name, sub: [d.platform, d.plan].filter(Boolean).join(' · '), status: statusOf(d, tight),
-      main: main && { value: show(main), label: main.label.toLowerCase(), meta: main.of ? `of ${show(main, main.of)}` : main.meta },
-      ...(drawn ? { chart: { label: drawn.caption, values: drawn.days, dates: range.dates.map(dayLabel), format: (v) => show(drawn, v) } } : {}),
-      say: TROUBLE[d.state.key] ? d.state.message : '', facts, tags: sites ? d.sites.map((s) => s.label) : [],
-    };
-  });
-  return <Bento label={databases.length === 1 ? 'database' : 'databases'} tiles={tiles} actions={<a class="btn" href={add}>Add a database</a>} />;
-}
-
-function DatabasePage({ db, range }) {
-  const { cost, state } = db;
-  const numbers = db.numbers.map((n) => {
-    const bytes = n.unit === 'bytes';
-    return {
-      key: n.key, label: n.label, value: show(n),
-      meta: n.of ? <><span class={share(n) >= TIGHT ? 'text-bad' : undefined}>{percent(n)} of {show(n, n.of)}</span>{n.meta && ` · ${n.meta}`}</> : n.meta,
-      caption: n.caption, area: n.bars,
-      series: n.days && [{ label: n.label, values: bytes ? n.days.map((v) => (v === null ? null : v / MB)) : n.days }],
-      ...(bytes ? { format: (v) => size(v * MB) } : {}),
-    };
-  });
-  if (cost && cost.amount !== null) numbers.push({ key: 'cost', label: 'Cost', value: cash(cost.currency)(cost.amount), meta: cost.kind === 'invoice' ? `invoice of ${dayLabel(cost.day)}` : 'this month so far' });
-  const lists = [
-    ...(db.tables.length ? [{ key: 'tables', label: 'Biggest tables', rows: db.tables.map((t) => ({ name: t.name, value: t.bytes, note: Number.isFinite(t.rows) ? `${formatNumber(t.rows)} rows` : '' })), format: size, empty: '' }] : []),
-    ...(cost?.parts.length ? [{ key: 'cost', label: 'Invoices', rows: cost.parts.map((p) => ({ name: dayLabel(p.name), value: p.amount })), format: cash(cost.currency), empty: '' }] : []),
-  ];
-  const trouble = TROUBLE[state.key];
-  const edit = formLink({ source: db.item, to: 'page' });
-  const more = db.canAccount && !db.account;
-  const notes = [cost?.note, ...db.notes].filter(Boolean);
+// Every one of them, what's wrong first.
+function Every({ stories, site, add }) {
+  const href = (id) => `#/${site ? `site/${site}/` : ''}databases?item=${encodeURIComponent(id)}`;
+  const list = [...stories].sort((a, b) => b.wrong - a.wrong);
   return (
     <>
-      {trouble && <p class="nx-note-line bad m-0" role="status">{state.message || trouble}{state.since && Date.now() - state.since > 3_600_000 ? ` Since ${dayLabel(new Date(state.since).toISOString().slice(0, 10))}.` : ''}</p>}
-      <ProductPage icon={<BrandIcon name={db.key} small />} name={db.name} sub={[db.platform, db.plan && `${db.plan} plan`, db.sites.map((s) => s.label).join(', ')].filter(Boolean).join(' · ')}
-        actions={<a class="btn ghost" href={edit}>Edit</a>}
-        numbers={numbers} dates={range.dates} labels={range.dates.map(dayLabel)} lists={lists}
-        blocked={!numbers.length && <p class="note">{trouble ? 'Its numbers come back once it answers again.' : 'It answered, but shared no numbers.'}</p>}
-        empty="Kauzl saves one reading a day, so the chart starts tomorrow."
-        foot={(notes.length > 0 || more) && (
-          <>
-            {more && <p class="m-0"><a href={edit}>{db.key === 'upstash' ? 'Add your Upstash account key' : 'Add a Supabase access token'}</a> to see {db.key === 'upstash' ? 'commands used this month and your plan’s limits' : 'data sent out, requests, invoices, your plan’s limits, and whether it’s paused'}.</p>}
-            {notes.map((n) => <p key={n} class="m-0">{n}</p>)}
-          </>
-        )} />
+      <div class="st-top">
+        {stories.some((s) => s.canAsk) && <a class="btn" href={queryLink(site)}><Icon name="play" size={13} /> Run a query</a>}
+        <a class="btn" href={add}><Icon name="plus" size={14} /> Add a database</a>
+      </div>
+      <Cards>
+        {list.map((s) => <Glance key={s.id} href={href(s.id)} icon={<BrandIcon name={s.brand} small />} name={s.name} place={s.place} title={s.head.title} text={s.head.text} art={s.head.art} say={s.head.say}
+          foot={[...s.parts.slice(0, 2).map((p) => p.title), !site && s.sites.map((x) => x.label).join(', ')].filter(Boolean).join(' · ')} />)}
+      </Cards>
     </>
+  );
+}
+
+const MB = 1024 ** 2;
+const bytes = (v) => (v >= 1024 * MB ? `${(v / 1024 / MB).toFixed(1)} GB` : v >= MB ? `${(v / MB).toFixed(v < 10 * MB ? 1 : 0)} MB` : `${Math.round(v / 1024)} KB`);
+const money = (currency) => (v) => new Intl.NumberFormat('en-US', { style: 'currency', currency, trailingZeroDisplay: 'stripIfInteger' }).format(v);
+
+function Database({ s, dates, site, all }) {
+  useName(s.name);
+  const line = ({ bytes: size, currency, ...graph }, href) => <Days href={href} {...graph} dates={dates} labels={dates.map(dayLabel)} {...(size ? { format: bytes } : currency ? { format: money(currency) } : {})} />;
+  const body = (p) => <>{p.fix && <p><a class="btn primary" href={editLink(s.id)}>Fix the connection</a></p>}{p.graph && line(p.graph, p.job && jobLink(p))}</>;
+  return (
+    <Story aside={<>
+      {s.from.map((f) => <Ranked key={f.key} title={f.title} rows={f.rows} />)}
+      <section class="st-box st-do" aria-label={s.name}>
+        {s.canAsk && <a href={queryLink(site, s.id)}>Run a query</a>}
+        <a href={editLink(s.id)}>Change its settings</a>
+        {all && <a href="#/databases">All databases</a>}
+        {s.notes.map((n) => <p key={n}>{n}</p>)}
+      </section>
+    </>}>
+      <Lead icon={<BrandIcon name={s.brand} small />} name={s.name} place={s.place} title={s.head.title} text={s.head.text} art={s.head.art} say={s.head.say}>{body(s.head)}</Lead>
+      {s.askPeople && <Ask title="Count the people in it" text="Ask it a question once, like how many signed up each day. The answer comes in every day, here and on Home." act="Ask it something" href={queryLink(site, s.id)} />}
+      {s.parts.map((p) => <Part key={p.key} title={p.title} text={p.text} art={p.art} say={p.say}>{body(p)}</Part>)}
+      {s.account && <Ask title={s.account.act} text={s.account.text} act="Add it" href={editLink(s.id)} />}
+    </Story>
   );
 }

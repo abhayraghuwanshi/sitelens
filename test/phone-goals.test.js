@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { shownIn, switchesOf, turned } from '../web/phone-app/trends.js';
 import { add, choices, nameOf, pageOf, remove, results } from '../web/phone-app/goals.js';
 
 const step = { source: 'event', match: 'sign_up', label: 'Clicked sign up', role: 'step' };
@@ -25,4 +26,21 @@ test('names and pages read as people write them', () => {
   assert.equal(pageOf('pricing'), '/pricing');
   assert.equal(pageOf('  '), '');
   assert.equal(pageOf('two words'), '');
+});
+
+test('the switches: goals in the list above stay there, and the last one on can’t go', () => {
+  const menu = { numbers: [], choices: [{ id: 'visits', name: 'Visits', on: true }, { id: 'search', name: 'Search', on: true }, { id: 'goal:Sign-ups', name: 'Sign-ups', on: true }] };
+  assert.deepEqual(switchesOf(menu, ['Sign-ups']).map((n) => n.id), ['visits', 'search']);
+  assert.equal(switchesOf(menu).length, 3, 'all sites has no goals of its own, so they are switches there');
+  const less = turned(turned(menu, 'search', false), 'goal:Sign-ups', false);
+  assert.deepEqual(less.numbers.map((n) => n.id), ['visits']);
+  assert.deepEqual(switchesOf(less, ['Sign-ups']).map((n) => [n.id, n.on, n.last]), [['visits', true, true], ['search', false, false], ['goal:Sign-ups', false, false]]);
+  assert.deepEqual(turned(less, 'search', true).numbers.map((n) => n.id), ['visits', 'search']);
+  assert.deepEqual(switchesOf(null), []);
+});
+
+test('a card that opens a number Trends has turned off still shows that one', () => {
+  const menu = { choices: [{ id: 'visits', on: true }, { id: 'search', on: false }] };
+  assert.deepEqual([shownIn(menu).length, shownIn(menu, 'search').length], [1, 2]);
+  assert.deepEqual(shownIn({ numbers: [{ id: 'visits' }] }, 'search'), [{ id: 'visits' }], 'an answer saved before there were switches');
 });

@@ -1,14 +1,18 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Gets, Facts, SecretField } from './ConnectionKit.jsx';
+import { ErrorState, Loading } from '../../components/ui.jsx';
+import { Access, SecretField, Section } from './ConnectionKit.jsx';
+import { useSignIns } from '../../docs/docs.jsx';
+import { HostProjects } from './HostProjects.jsx';
 
 export function VercelSettings() {
   const status = useAsync(() => api.get('/vercel/status'), []);
-  const connect = useAsync(() => api.get('/connect').catch(() => ({})), []);
-  const canConnect = Boolean(connect.data?.vercel);
+  const can = useSignIns();
   const [teamId, setTeamId] = useState(null);
   const s = status.data || {};
+  const signedIn = s.tokenSource === 'oauth';
+  const hasToken = Boolean(s.tokenSource) && !signedIn;
   const team = teamId ?? s.teamId ?? '';
 
   async function saveToken(token) {
@@ -32,44 +36,23 @@ export function VercelSettings() {
 
   return (
     <>
-      <Section title="What you get">
-        <Gets items={[
-          'Production deploys as moments in each site’s Trends',
-          'Web Analytics for projects hosted on Vercel',
-          'A deploy lined up with the traffic change that followed it',
-          'What each project was charged, by day and by service, on paid plans',
-        ]} />
-      </Section>
+      <Access keyed={hasToken} keyName="an access token" keySub="It shows visits and charges too. Vercel doesn’t share those with a sign-in." error={s.lastError}
+        signIn={can && (can.vercel || signedIn ? {
+          to: 'vercel', name: 'Vercel', on: signedIn, onDisconnect: remove,
+          title: signedIn ? `You’re signed in${s.login ? ` as ${s.login}` : ''}` : hasToken ? 'Or sign in with Vercel' : 'Sign in with Vercel',
+          sub: signedIn ? 'Shows your deploys.' : hasToken ? 'Replaces your saved token, and shows deploys only.' : 'No token to copy. Shows your deploys.',
+        } : null)}>
+        <SecretField label="Vercel access token" placeholder="Paste the token" source={hasToken ? s.tokenSource : ''} envName="VERCEL_TOKEN"
+          extra={teamField} onSave={saveToken} onRemove={remove} />
+      </Access>
 
-
-      <Section title={canConnect ? 'Account' : 'Access token'}>
-        {canConnect && (
-          <div class="cx-key-saved">
-            <div class="cx-key-text">
-              <b>{s.tokenSource === 'oauth' ? `Connected${s.login ? ` as ${s.login}` : ''}` : 'Sign in with Vercel'}</b>
-              <span class="small muted">{s.tokenSource === 'oauth' ? 'Refreshes on its own.' : 'The quickest way: no token to copy.'}</span>
-            </div>
-            <div class="row gap-6">
-              <a class={`btn${s.tokenSource === 'oauth' ? ' ghost' : ' primary'}`} href="/auth/vercel">{s.tokenSource === 'oauth' ? 'Connect again' : 'Connect Vercel'}</a>
-              {s.tokenSource === 'oauth' && <button class="btn ghost danger" type="button" onClick={remove}>Disconnect</button>}
-            </div>
-          </div>
-        )}
-        {(!canConnect || s.tokenSource === 'settings' || s.tokenSource === 'env') && (
-          <SecretField label="Vercel access token" placeholder="Paste the token" source={s.tokenSource === 'oauth' ? '' : s.tokenSource || ''} envName="VERCEL_TOKEN"
-            extra={teamField} onSave={saveToken} onRemove={remove} />
-        )}
-        {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
-      </Section>
-
-      {s.tokenSource && (
-        <Section title="Signed in">
-          <Facts items={[
-            { label: 'Signed in as', value: s.login },
-            { label: 'Team', value: s.teamId && <span class="mono">{s.teamId}</span> },
-          ]} />
-        </Section>
-      )}
+      {s.tokenSource && <VercelProjects key={s.tokenSource + s.teamId} />}
     </>
   );
+}
+
+function VercelProjects() {
+  const list = useAsync((o) => api.get(`/vercel/projects${o?.fresh ? '?fresh=1' : ''}`), []);
+  if (!list.data) return <Section title="Your projects on Vercel">{list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : <Loading height={160} />}</Section>;
+  return <HostProjects title="Your projects on Vercel" projects={list.data.yours} onRefresh={() => list.reload({ fresh: true })} />;
 }

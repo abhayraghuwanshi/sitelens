@@ -6,13 +6,15 @@
 // Older links (#/todos, #/alerts, #/calendar, #/site/<id>/<old report>…) land in
 // the right view and tab through LEGACY below.
 
+import { docOf } from '../../../shared/sitelens/docs.js';
+
 // View registry. Report routes remain available for Timeline drill-downs.
 export const VIEWS = [
   // 'story' is Home: of every product (Sites.jsx), or of the site you picked (ProductFeed.jsx), which is what
   // picking one opens. Someone else's shared site has none.
   { key: 'story', label: 'Home', icon: 'grid', own: true },
   { key: 'timeline', label: 'Trends', icon: 'calendar' },
-  { key: 'jobs', label: 'Jobs', icon: 'refresh' },
+  { key: 'jobs', label: 'Sources', icon: 'plug' },
   { key: 'inbox', label: 'Notifications', icon: 'bell' },
   { key: 'pages', label: 'Pages', icon: 'pages', report: true },
   { key: 'search', label: 'Search', icon: 'search', report: true },
@@ -119,10 +121,23 @@ export function viewsFor(site) {
   return VIEWS.filter((v) => (!v.section || hasSection(site, v.key)) && (!v.warehouse || hasWarehouse(site)) && !(v.own && site?.shared) && !(v.key === 'jobs' && site?.shared));
 }
 
+// The products a page can be switched to, in the row above it: { all, sites }, or null for a page without the
+// row. Home has none (it lists your products), nor do Account and the guides. `all`: the page also has
+// one for every product together. On a phone the name in the top bar does this.
+const OF_ALL = new Set(['timeline', 'jobs', 'inbox', 'live']);
+export function switchable(view, site, sites) {
+  const section = VIEWS.some((v) => v.key === view && v.section);
+  if (!OF_ALL.has(view) && !section && !SECTIONS[view]) return null;
+  if (!site && !OF_ALL.has(view) && !section) return null;
+  const has = sites.filter((s) => (section ? hasSection(s, view) : view === 'jobs' ? !s.demo && !s.shared : view === 'journeys' || view === 'raw' ? hasWarehouse(s) : true));
+  const all = OF_ALL.has(view) || section;
+  return has.length + (all ? 1 : 0) > 1 ? { all, sites: has } : null;
+}
+
 // Phone: the bar at the bottom, then More for the rest. 
 export const PHONE_TABS = ['story', 'timeline', 'inbox'];
 export const MORE_VIEWS = [
-  { key: 'jobs', icon: 'refresh', label: 'Jobs', fact: 'Fetch data for Trends' },
+  { key: 'jobs', icon: 'plug', label: 'Sources', fact: 'Choose what comes into your feed' },
   { key: 'journeys', icon: 'route', label: 'Journeys', fact: 'What people do once here', warehouse: true },
   { key: 'github', icon: 'github', label: 'GitHub', fact: 'Stars, traffic, issues and pull requests', section: true },
   { key: 'extensions', icon: 'puzzle', label: 'Stores', fact: 'Downloads, users and rating', section: true },
@@ -130,16 +145,121 @@ export const MORE_VIEWS = [
   { key: 'databases', icon: 'database', label: 'Databases', fact: 'How full they are, and if they answer', section: true },
 ];
 
-// Views without an item in the sidebar: each has a back link.
-export const NO_ITEM = new Set(['inbox', 'live', 'health', 'raw', ...VIEWS.filter((v) => v.report).map((v) => v.key)]);
-
-// The pages you went through to get here, as [{ place, view, label, href }], this one last. Going back to
-// one drops what came after it, so two pages never point at each other. Home, Trends and Jobs start afresh,
-// and the same view of another site takes the place of the one before it.
+// ── What a page is, for going back (trail.js) ──
+// Home, Trends and Sources are where you start, so they have no way back.
 const STARTS = new Set(['story', 'feed', 'timeline', 'jobs']);
-export function walk(trail, now) {
-  if (STARTS.has(now.view)) return [now];
-  const seen = trail.findIndex((x) => x.place === now.place);
-  const before = seen >= 0 ? trail.slice(0, seen) : trail.at(-1)?.view === now.view ? trail.slice(0, -1) : trail;
-  return [...before, now].slice(-20);
+// Account's tabs. The first is the one without a ?tab.
+export const ACCOUNT_TABS = [
+  { key: 'sites', label: 'Sites & products' },
+  { key: 'integrations', label: 'Connections' },
+  { key: 'mcp', label: 'Claude & agents' },
+  { key: 'activity', label: 'Your activity' },
+];
+// What opens over a page, by its name in the address; ?panel= does on every page.
+const OVER = { inbox: ['open'], search: ['q'], traffic: ['src', 'post', 'add'], pages: ['ix'], jobs: ['job'], timeline: ['day'] };
+
+const split = (href) => {
+  const [path, search = ''] = String(href).replace(/^#/, '').split('?');
+  return [path.split('/').filter(Boolean), new URLSearchParams(search)];
+};
+
+// The one thing a page shows, or '' for a list. A form starts with +.
+const ITEM = {
+  pages: (p) => (p.get('edit') ? '+' : '') + (p.get('article') || p.get('path') || ''),
+  github: (p) => p.get('repo'),
+  extensions: (p) => (p.has('add') ? '+add' : p.get('item')),
+  hosting: (p) => p.get('item'),
+  databases: (p) => (p.get('query') ? 'query' : p.get('item')),
+  jobs: (p) => (['github', 'sql', 'api'].includes(p.get('new')) ? '+number' : p.has('new') ? '+new' : ''),
+  goals: (p) => (p.get('edit') ? '+goals' : ''),
+  docs: (p) => p.get('d') || 'how',
+  feed: (p) => p.get('of'),
+  health: (p) => p.get('site'),
+  outcomes: (p, parts) => parts[1],
+  posts: (p, parts) => parts[1],
+  account: (p) => {
+    const [i, tab, edit] = ['i', 'tab', 'edit'].map((k) => p.get(k));
+    if (i === 'metrics' && p.get('source')) return `+source:${p.get('source')}`;
+    if (i === 'metrics' && edit) return `+metric:${edit}`;
+    if ((i && i !== 'mcp') || p.get('connected')) return `i:${i || 'google'}`; // back from Google's sign-in
+    if (p.get('product') || (tab === 'products' && edit)) return `+product:${p.get('product') || edit}`;
+    if (edit === 'new') return '+site';
+    const part = p.get('part') || p.get('focus');
+    if (edit) return part ? `+part:${edit}:${part}` : `site:${edit}`;
+    return '';
+  },
+};
+
+function tabOf(view, tab, params) {
+  if (view === 'account') return params.get('i') === 'mcp' ? 'mcp' : ACCOUNT_TABS.slice(1).some((t) => t.key === tab) ? tab : '';
+  if (view === 'journeys' && tab === 'funnels') return tab;
+  return SECTIONS[view]?.tabs.slice(1).some(([k]) => k === tab) ? tab : '';
+}
+
+// An address as a page: `key` is the page or item, `open` is what's open over it. Two addresses with the same key
+// and nothing else open are one page that looks different (its period, its sort), which is no step to go back through.
+export function pageOf(href) {
+  const [parts, params] = split(href);
+  const to = resolve(parts, params);
+  const view = to.view === 'feed' && !params.get('of') ? 'story' : to.view;
+  const item = ITEM[view]?.(params, parts) || '';
+  const tab = item ? '' : tabOf(view, to.tab || params.get('tab'), params);
+  const open = [...(OVER[view] || []).filter((k) => params.get(k)).map((k) => `${k}=${params.get(k)}`), ...(params.get('panel') || '').split(',').filter(Boolean)];
+  if (view === 'timeline' && params.get('z') === 'day') open.push('z=day'); // a whole day, instead of the calendar
+  return { key: [to.scope, view, tab, item].join('/'), scope: to.scope, view, tab, item, open, form: item.startsWith('+'), top: STARTS.has(view) && !(view === 'jobs' && item), path: params.get('path') || '' };
+}
+
+// Where "←" goes on a page you didn't come to from another one (a link someone sent you).
+const PARENT = {
+  pages: ({ scope, item, form }) => (form ? `#/site/${scope}/pages?article=${encodeURIComponent(item.slice(1))}` : item && hrefFor(scope, 'pages')),
+  diagnose: ({ scope, path }) => `${hrefFor(scope, 'pages')}${path ? `?article=${encodeURIComponent(path)}` : ''}`,
+  journeys: ({ scope, tab }) => tab && hrefFor(scope, 'journeys'),
+  raw: ({ scope }) => hrefFor(scope, 'journeys'),
+  goals: ({ scope }) => `#/site/${scope}/timeline?by=goal`,
+  jobs: ({ scope, item }) => `${hrefFor(scope, 'jobs')}${item === '+number' ? '?new=1' : ''}`,
+  'alert-settings': () => '#/inbox',
+  setup: () => '#/account',
+  posts: ({ item }) => item && '#/posts',
+  docs: ({ item }) => item !== 'how' && '#/docs',
+  account: ({ item }) => {
+    const [kind, id, part] = item.split(':');
+    if (part) return `#/account?tab=sites&edit=${encodeURIComponent(id)}`;
+    return { 'i': '#/account?tab=integrations', '+source': '#/account?i=metrics', '+metric': '#/account?i=metrics', '+site': '#/account', site: '#/account', '+product': '#/account' }[kind];
+  },
+  ...Object.fromEntries(['github', 'extensions', 'hosting', 'databases'].map((view) => [view, ({ scope, item }) => item && hrefFor(scope, view)])),
+};
+export function parentOf(page, sites = []) {
+  // Someone else's site has no Home here.
+  const home = sites.find((s) => s.id === page.scope)?.shared ? 'timeline' : 'story';
+  return PARENT[page.view]?.(page) || hrefFor(page.scope, home);
+}
+
+// What "←" calls a page: `said`, the name it gave itself (useName in trail.js), or the one its address has. With a
+// day open over it, which day. A page of the same name on another product says whose it is.
+const NAMES = { feed: 'Home', live: 'Live', account: 'Account', docs: 'Docs', 'alert-settings': 'Notification settings', setup: 'Config file', health: 'Site health', posts: 'Posts', mentions: 'Mentions', outcomes: 'Goals' };
+const siteName = (sites, id) => sites.find((s) => s.id === id)?.label;
+const ITEM_NAME = {
+  pages: ({ item, form }) => (form ? 'Edit the page' : item),
+  github: ({ item }) => item.split('/').at(-1),
+  extensions: ({ form }) => (form ? 'Add to Stores' : 'Listing'),
+  hosting: () => 'Project',
+  databases: ({ item }) => (item === 'query' ? 'Run a query' : 'Database'),
+  posts: () => 'Post',
+  jobs: ({ item }) => (item === '+new' ? 'Add to your feed' : 'Add a number'),
+  goals: () => 'Edit goals',
+  docs: ({ item }) => item !== 'how' && docOf(item)?.title,
+  account: ({ item }, sites) => {
+    const [kind, id] = item.split(':');
+    if (kind === 'site' || kind === '+part') return `${siteName(sites, id) || 'Site'} settings`;
+    if (kind === 'i') return id === 'metrics' ? 'Databases' : docOf(id)?.title || 'Connection';
+    return { '+source': id === 'new' ? 'Add a database' : 'Edit the database', '+metric': 'Metric', '+site': 'Add a site', '+product': 'Product' }[kind];
+  },
+};
+const dayName = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export function nameOf(page, sites = [], now = null, said = '') {
+  const { view, tab, item, scope } = page;
+  const tabName = view === 'account' ? ACCOUNT_TABS.find((t) => t.key === (tab || 'sites')).label : tab && SECTIONS[view].tabs.find(([k]) => k === tab)?.[1];
+  const name = said || (item && ITEM_NAME[view]?.(page, sites)) || tabName || VIEWS.find((v) => v.key === view)?.label || SECTIONS[view]?.label || NAMES[view] || 'Back';
+  const day = now && /^day[=:](\d{4}-\d\d-\d\d)$/.exec(page.open.at(-1) || '')?.[1];
+  return [name, now && now.scope !== scope && nameOf(now, sites) === name && (siteName(sites, scope) || 'All sites'), day && dayName(day)].filter(Boolean).join(' · ');
 }

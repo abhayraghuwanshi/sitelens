@@ -1,5 +1,5 @@
 // One step in from Trends: a row of a list with its own line, or one thing you did and the days
-// around it. It slides over the page and goes back the same way.
+// around it.
 import { useEffect, useRef } from 'preact/hooks';
 import { useData } from './data.js';
 import { Glyph, ICON, Owl } from './looks.jsx';
@@ -11,24 +11,14 @@ const query = (o) => new URLSearchParams(o).toString();
 const THE = /^(United|Netherlands|Philippines|Dominican|Czech Rep)/;
 const visits = (n) => `${say(n)} ${n === 1 ? 'visit' : 'visits'}`;
 
-export function Deep({ is, of, ...p }) {
-  const me = useRef(null);
-  // From the left edge back, as anywhere on an iPhone.
-  useEffect(() => {
-    let x = null;
-    const down = (e) => { x = e.touches[0].clientX < 28 ? e.touches[0].clientX : null; };
-    const up = (e) => { if (x !== null && e.changedTouches[0].clientX - x > 70) p.close(); x = null; };
-    const el = me.current;
-    el.addEventListener('touchstart', down, { passive: true });
-    el.addEventListener('touchend', up);
-    el.querySelector('button')?.focus({ preventScroll: true });
-    return () => { el.removeEventListener('touchstart', down); el.removeEventListener('touchend', up); };
-  }, []);
+export function Deep({ of, back, ...p }) {
+  const first = useRef(null);
+  useEffect(() => first.current.focus({ preventScroll: true }), []);
   return (
-    <div ref={me} class={`t-deep t-deep-${is}`} role="dialog" aria-modal="true" aria-label={of.name || of.title}>
-      <header><button type="button" class="t-back" aria-label="Back" onClick={p.close}><Glyph d={ICON.back} size={22} width={2.2} /></button><b class="one">{of.title ? p.siteName : heading(of, p.siteName)}</b></header>
+    <main class="t-deep" aria-label={of.name || of.title}>
+      <header><button ref={first} type="button" class="t-back" aria-label="Back" onClick={back}><Glyph d={ICON.back} size={22} width={2.2} /></button><b class="one">{of.title ? p.siteName : heading(of, p.siteName)}</b></header>
       {of.title ? <Act e={of} {...p} /> : <Source row={of} {...p} />}
-    </div>
+    </main>
   );
 }
 
@@ -92,7 +82,7 @@ function Typed({ site, date }) {
   );
 }
 
-function Act({ e, data, name, days: near }) {
+function Act({ e, data, name, days: near, show }) {
   // Something from before the 7 days on the line gets every day there is.
   const days = near.some((d) => d.date === e.date) ? near : data.days;
   const at = days.findIndex((d) => d.date === e.date);
@@ -109,7 +99,7 @@ function Act({ e, data, name, days: near }) {
       <section class="t-sheet">
         <Say text={afterIt(e.effect)} />
         <p class="t-note">The line and the three numbers are your {unit}.</p>
-        {e.url && <a class="wide" href={e.url} target="_blank" rel="noopener">Open it</a>}
+        {e.open && <button type="button" class="wide" onClick={() => show(e.open.thing ? { thing: { ...e.open.thing, sub: dayName(e.date) } } : e.open)}>{e.kind === 'post' ? 'See the post' : 'Read more'}</button>}
       </section>
     </>
   );

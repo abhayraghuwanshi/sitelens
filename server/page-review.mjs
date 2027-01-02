@@ -14,6 +14,7 @@
 import { ValidationError } from './store.mjs';
 import { createCache } from './cache.mjs';
 import { nextGoal, progress, currentValue, goalStatus, PURPOSES } from './page-goals.mjs';
+import { localDay } from './day.mjs';
 
 const DAY = 86_400_000;
 export const DECISIONS = ['keep', 'improve', 'merge', 'remove'];
@@ -142,7 +143,7 @@ export function siteRateOf(conversions) {
   return visitors >= 50 ? Math.min(1, users / visitors) : null;
 }
 
-export function createPageReview({ articles, bing, store, outcomes = null, cacheDb = null, today = () => new Date().toLocaleDateString('en-CA'), onGoalSet = null }) {
+export function createPageReview({ articles, bing, store, outcomes = null, cacheDb = null, today = () => localDay(), onGoalSet = null }) {
   const cache = createCache({ db: cacheDb, name: 'page-review', staleFor: cacheDb ? 7 * 86_400_000 : 0 });
 
   // Suggestions and goals are always judged on 90 days (a page shouldn't look

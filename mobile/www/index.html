@@ -7,12 +7,11 @@
 <style>
 @font-face { font-family: 'Google Sans'; src: url('google-sans.woff2') format('woff2'); font-weight: 400 700; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { color-scheme: light; }
-body { margin: 0; min-height: 100vh; min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 24px) 28px calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; justify-content: center; background: linear-gradient(#c6ddfb, #ebf3fe) fixed; color: #16181d; font: 17px/24px 'Google Sans', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+:root { color-scheme: light dark; --page: #e4e7ea; --ink: #16181d; --soft: #484d58; --on-ink: #fff; --eye: #fff; --off: #8a91a0; --bad: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --page: #0e1016; --ink: #fff; --soft: #b6bcc9; --on-ink: #16181d; --eye: #2a2e3a; --off: #6b7180; --bad: #ff9a92; } }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; padding: calc(env(safe-area-inset-top) + 24px) 28px calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; justify-content: center; background: var(--page); color: var(--ink); font: 17px/24px 'Google Sans', -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
-/* Opens as iPhone's launch screen does: this colour, and the owl in the middle at this size. */
-body::before { content: ''; position: fixed; inset: 0; z-index: -1; background: #c6ddfb; transition: opacity .4s ease-out; }
-body.shown::before { opacity: 0; }
+/* Opens as iPhone's launch screen does: the page's colour, and the owl in the middle at this size. */
 svg { display: block; width: 52px; height: 52px; margin-bottom: 14px; }
 svg.mid { position: fixed; inset: 0; margin: auto; width: 10.54vmax; height: 10.93vmax; }
 .eyes { transform-origin: 32px 34px; }
@@ -30,16 +29,16 @@ button:active { transform: scale(.97); }
 section { display: flex; flex-direction: column; gap: 14px; }
 h1, p { margin: 0; }
 h1 { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
-p { color: #484d58; }
-.bad { color: #b3261e; font-weight: 500; }
+p { color: var(--soft); }
+.bad { color: var(--bad); font-weight: 500; }
 button { font: inherit; border: 0; border-radius: 16px; }
 button:focus-visible { outline: 2px solid #2467e3; outline-offset: 2px; }
-button { height: 54px; background: #16181d; color: #fff; font-weight: 600; }
-button:disabled { background: #8a91a0; }
+button { height: 54px; background: var(--ink); color: var(--on-ink); font-weight: 600; }
+button:disabled { background: var(--off); }
 </style>
 </head>
 <body>
-<svg id="owl" class="mid" viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" fill="#16181d"/><g class="eyes"><circle cx="22.500" cy="34" r="9.500" fill="#fff"/><circle cx="41.500" cy="34" r="9.500" fill="#fff"/><circle cx="22.500" cy="34" r="4.600" fill="#16181d"/><circle cx="41.500" cy="34" r="4.600" fill="#16181d"/></g></svg>
+<svg id="owl" class="mid" viewBox="5 4 54 56" aria-hidden="true"><path d="M11 26 L12 6 L25 15 Q32 13 39 15 L52 6 L53 26 Q56 34 56 38 Q56 58 32 58 Q8 58 8 38 Q8 34 11 26 Z" style="fill:var(--ink)"/><g class="eyes"><circle cx="22.500" cy="34" r="9.500" style="fill:var(--eye)"/><circle cx="41.500" cy="34" r="9.500" style="fill:var(--eye)"/><circle cx="22.500" cy="34" r="4.600" style="fill:var(--ink)"/><circle cx="41.500" cy="34" r="4.600" style="fill:var(--ink)"/></g></svg>
 <section id="in" hidden>
   <h1>Sign in to Kauzl</h1>
   <p>Use the same Google account as on kauzl.com. Your sites and numbers are already there.</p>

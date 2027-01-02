@@ -172,7 +172,7 @@ export function digestText(digest) {
   const lines = [`Kauzl digest · ${digest.day}`];
   for (const s of digest.sites) {
     if (s.error) lines.push(`• ${s.label}: ${s.error}`);
-    else lines.push(`• ${s.label}: ${num(s.sessions)} sessions (${pct(s.sessionsChange)} vs 7d), ${num(s.users)} users${s.clicks !== undefined ? `, ${num(s.clicks)} search clicks (${s.clicksDay})` : ''}`);
+    else lines.push(`• ${s.label}: ${num(s.sessions)} sessions (${pct(s.sessionsChange)} vs 7d)${Number.isFinite(s.users) ? `, ${num(s.users)} users` : ''}${s.clicks !== undefined ? `, ${num(s.clicks)} search clicks (${s.clicksDay})` : ''}`);
   }
   for (const e of digest.extensions) {
     // An App Store app has no user count.
@@ -391,22 +391,22 @@ export function createAlerts({
         const cf = cloudflare || cloudflareAnalytics;
         if (!traffic && !site.demo && !site.propertyId && cf) {
           const ca = await cf.analyticsForSite(site, '90d').catch((err) => {
-            if (err?.kind === 'needs-cloudflare' || err?.kind === 'cloudflare-unmatched' || String(err?.kind || '').includes('cloudflare')) return null;
+            if (err.kind === 'needs-cloudflare' || err.kind === 'cloudflare-unmatched') return null;
             throw err;
           });
           if (ca) {
             traffic = {
               source: 'cloudflare',
-              sessions: (ca.series?.visits || ca.series?.pageviews || ca.series?.uniqueVisits || []).slice(-dates.length),
-              users: (ca.series?.visitors || ca.series?.uniqueVisits || []).slice(-dates.length),
+              sessions: ca.series.visits.slice(-dates.length),
+              users: null, // it doesn't count people
             };
           }
         }
         if (traffic) {
           const { sessions, users } = traffic;
-          Object.assign(row, { sessions: sessions.at(-1), users: users.at(-1), sessionsChange: change(sessions), source: traffic.source });
+          Object.assign(row, { sessions: sessions.at(-1), users: users ? users.at(-1) : null, sessionsChange: change(sessions), source: traffic.source });
           if (rules.traffic.enabled) {
-            for (const [metric, series] of [['sessions', sessions], ['users', users]]) {
+            for (const [metric, series] of [['sessions', sessions], ...(users ? [['users', users]] : [])]) {
               const hit = detectAnomaly(series.at(-1), series.slice(0, -1), rules.traffic);
               if (hit) out.alerts.push(alert(t, {
                 key: `traffic:${site.id}:${metric}:${day}`, rule: 'traffic', direction: hit.direction,

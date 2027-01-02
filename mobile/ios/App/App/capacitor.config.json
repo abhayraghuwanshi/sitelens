@@ -2,7 +2,7 @@
 	"appId": "com.kazekit.kauzl",
 	"appName": "Kauzl",
 	"webDir": "www",
-	"backgroundColor": "#c6ddfb",
+	"backgroundColor": "#e4e7ea",
 	"server": {
 		"allowNavigation": [
 			"kauzl.com"
@@ -15,7 +15,7 @@
 	},
 	"plugins": {
 		"SystemBars": {
-			"style": "LIGHT"
+			"style": "DEFAULT"
 		}
 	},
 	"packageClassList": []

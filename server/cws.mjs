@@ -22,7 +22,7 @@ const ID_RE = /^[a-p]{32}$/;
 // Every ID an extension can have here, for routes and product links.
 export const EXTENSION_ID_RE = /^(?:[a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})$/;
 const LISTING = (id) => `https://chromewebstore.google.com/detail/${id}?hl=en`;
-const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
+export const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36';
 
 export const STORES = {
   chrome: { label: 'Chrome Web Store', url: (id) => `https://chromewebstore.google.com/detail/${id}` },
@@ -109,6 +109,10 @@ export function parseListing(html) {
   return listing;
 }
 
+// 'YYYY-MM-DD', or '' for anything that isn't a time.
+export const isoDay = (at) => { const ms = typeof at === 'number' ? at : Date.parse(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(at) ? `${at} UTC` : at); return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : ''; };
+const NOTES = 400;
+const notesText = (text) => { const said = decode(String(text || '').replace(/<(?:br|\/li|\/p)\b[^>]*>/gi, '\n').replace(/<\/?[a-z][^>]*>/gi, '')).replace(/\n{3,}/g, '\n\n').trim(); return said.length <= NOTES ? said : `${said.slice(0, NOTES).replace(/\s+\S*$/, '')}…`; };
 const dayText = (ms) => (Number.isFinite(ms) ? new Date(ms).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
 
 async function getJson(url, fetchImpl, what) {
@@ -153,6 +157,7 @@ export function parseFirefoxListing(j) {
     version: String(j.current_version?.version || ''),
     updated: dayText(Date.parse(j.last_updated)),
     icon: j.icon_url || '',
+    ...(isoDay(j.created) ? { released: isoDay(j.created) } : {}),
   };
 }
 
@@ -171,7 +176,43 @@ export function parseAppStoreListing(j) {
     version: String(a.version || ''),
     updated: dayText(Date.parse(a.currentVersionReleaseDate)),
     icon: a.artworkUrl100 || a.artworkUrl60 || '',
+    ...(isoDay(a.releaseDate) ? { released: isoDay(a.releaseDate) } : {}),
   };
+}
+
+/* ---------- every version there has been ---------- */
+
+// The App Store's page holds its version history as data: each version, its day and its notes.
+export function parseAppStoreVersions(html) {
+  const text = /<script[^>]*id="serialized-server-data"[^>]*>(.*?)<\/script>/s.exec(html)?.[1];
+  if (!text) return [];
+  try {
+    const page = JSON.parse(text).data?.[0]?.data?.shelfMapping?.mostRecentVersion;
+    const all = page?.seeAllAction?.pageData?.shelves?.flatMap((s) => s.items || []) || page?.items || [];
+    return all.map((x) => ({ version: String(x.primarySubtitle || '').replace(/^Version /, ''), date: isoDay(x.secondarySubtitle), notes: notesText(x.text) })).filter((v) => v.version && v.date);
+  } catch {
+    return [];
+  }
+}
+
+export const parseFirefoxVersions = (j) => (Array.isArray(j?.results) ? j.results : []).map((v) => ({
+  version: String(v.version || ''), date: isoDay(v.file?.created), notes: notesText(typeof v.release_notes === 'string' ? v.release_notes : v.release_notes?.['en-US'] || Object.values(v.release_notes || {})[0]),
+})).filter((v) => v.version && v.date);
+
+const VERSIONS = 30;
+// The version a listing began with, when the list goes back that far: its day and the store's own
+// first day can be a day or two apart.
+export function firstVersion({ released = '', versions = [] }) {
+  const oldest = versions.at(-1);
+  return released && oldest && Math.abs(Date.parse(oldest.date) - Date.parse(released)) <= 2 * 86_400_000 ? oldest : null;
+}
+// Newest first. Chrome and Edge only say when the newest one came out, so they have none here.
+export async function fetchVersions(store, id, fetchImpl = fetch, { country = 'us' } = {}) {
+  if (store === 'firefox') return parseFirefoxVersions(await getJson(`https://addons.mozilla.org/api/v5/addons/addon/${id.replace(/^firefox-/, '')}/versions/?page_size=${VERSIONS}`, fetchImpl, 'Firefox Add-ons'));
+  if (store !== 'appstore') return [];
+  const res = await fetchImpl(STORES.appstore.url(id, country), { headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new SourceError(`the App Store returned HTTP ${res.status}.`, { kind: 'source' });
+  return parseAppStoreVersions(await res.text()).slice(0, VERSIONS);
 }
 
 // One listing from any store. For Firefox, `ref` may be a slug or numeric ID.
@@ -278,11 +319,13 @@ export function createExtensionTracker({ store, fetchImpl = fetch, log = console
   async function snapshot(id) {
     const known = (await list()).find((e) => e.id === id);
     const listing = await fetchStoreListing(known?.store || 'chrome', id, fetchImpl, { country: known?.country });
+    // Read again only when there's a new version: it's a big page. Left for next time if it fails.
+    const versions = known && (!known.versions || known.version !== listing.version) ? await fetchVersions(known.store || 'chrome', id, fetchImpl, { country: known.country }).catch(() => null) : null;
     await store.update((s) => {
       const ext = (s.extensions ||= []).find((e) => e.id === id);
       if (!ext) return;
-      Object.assign(ext, { title: listing.title, icon: listing.icon, version: listing.version, updated: listing.updated, checkedAt: Date.now() });
-      const point = { date: today(), users: listing.users, usersPlus: listing.usersPlus, rating: listing.rating, ratings: listing.ratings, version: listing.version };
+      Object.assign(ext, { title: listing.title, icon: listing.icon, version: listing.version, updated: listing.updated, ...(listing.released ? { released: listing.released } : {}), ...(versions ? { versions } : {}), checkedAt: Date.now() });
+      const point = { date: today(), users: listing.users, usersPlus: listing.usersPlus, rating: listing.rating, ratings: listing.ratings, version: listing.version, out: isoDay(listing.updated) };
       ext.history ||= [];
       // One point per day; a later check the same day replaces it.
       if (ext.history.at(-1)?.date === point.date) ext.history[ext.history.length - 1] = point;

@@ -22,7 +22,7 @@ export const RETIRED = {
 // Inline styles that set spacing with a literal (margin: '8px'…). Use the
 // helpers (.m-0, .gap-8, .mt-4, .inset…) instead. Lower this as they go;
 // never raise it.
-export const MAX_INLINE_SPACING = 65;
+export const MAX_INLINE_SPACING = 49;
 
 // Files allowed raw colours: the logo is a drawing, not UI.
 const COLOUR_OK = new Set(['components/Logo.jsx']);
@@ -51,7 +51,8 @@ export function checkCss(text, file) {
     const line = lineOf(css, m.index);
     const at = { file, line, text: `${prop}: ${value}`.trim() };
     if (COLOUR.test(value)) out.push({ ...at, rule: 'colour', fix: 'use a colour token: var(--text), var(--accent), var(--on-accent)…' });
-    if (prop === 'font-size' && !/^(?:var\(--text-[a-z0-9]+\)|[\d.]+(?:em|%)|inherit|smaller|larger)$/.test(value.trim())) {
+    // A size that grows with its own box (cqi/cqb) is relative too, as long as a token is its smallest.
+    if (prop === 'font-size' && !/^(?:clamp\(var\(--text-[a-z0-9]+\),.*cq[ib].*\)|var\(--text-[a-z0-9]+\)|[\d.]+(?:em|%)|inherit|smaller|larger)$/.test(value.trim())) {
       out.push({ ...at, rule: 'font-size', fix: 'use var(--text-xs … --text-3xl), or em/% for relative sizes' });
     }
     if (/^border(?:-[a-z]+)*-radius$/.test(prop) && PX.test(value)) {

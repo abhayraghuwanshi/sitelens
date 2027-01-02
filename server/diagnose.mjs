@@ -17,6 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { ValidationError } from './store.mjs';
 import { googleState, bingState, INDEX_KINDS } from './site-health.mjs';
+import { localDay } from './day.mjs';
 
 const RUNS_KEPT = 400;
 const PATH = /^\/[^\s?#]{0,300}$/;
@@ -127,7 +128,7 @@ const UA = {
   gpt: 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.1; +https://openai.com/gptbot)',
 };
 
-export function createDiagnose({ store, editor, vitals, hub, fetchImpl = fetch, now = Date.now, today = () => new Date().toLocaleDateString('en-CA') }) {
+export function createDiagnose({ store, editor, vitals, hub, fetchImpl = fetch, now = Date.now, today = () => localDay() }) {
   const urlOf = (site, path) => `https://${String(site.host || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '')}${path}`;
 
   async function fetchAs(url, ua) {

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { formatNumber, formatRelative, formatDate } from '@shared/format.js';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
+import { useName } from '../next/trail.js';
 import { taggedLink, slug } from '../../../shared/utm.js';
 import { Card, KpiStrip, Loading, ErrorState, Empty } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
@@ -144,7 +145,7 @@ function PostList({ range }) {
 }
 
 export function Accounts({ data, open, onSaved, bare = false }) {
-  const fetchable = data.platforms.filter((p) => p.fetch);
+  const named = data.platforms.filter((p) => p.handle);
   const [rows, setRows] = useState(() => (data.accounts.length ? data.accounts : [{ platform: 'reddit', handle: '' }]));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -169,6 +170,7 @@ export function Accounts({ data, open, onSaved, bare = false }) {
   // One line per account: what's missing, the last sync error, or ready.
   function state(r, p) {
     if (!p) return null;
+    if (!p.fetch) return <span class="account-state"><span class="status-dot off" /> {p.label} doesn’t let apps read posts by username, so add its posts by URL</span>;
     if (!p.ready) {
       return <span class="account-state bad"><span class="status-dot warn" /> Needs a Product Hunt token · <a href="#/settings?i=mentions">set up</a></span>;
     }
@@ -186,11 +188,11 @@ export function Accounts({ data, open, onSaved, bare = false }) {
   const body = (
       <form class={bare ? 'stack gap-8' : 'card-body stack gap-8'} onSubmit={save}>
         {rows.map((r, i) => {
-          const p = fetchable.find((x) => x.key === r.platform);
+          const p = named.find((x) => x.key === r.platform);
           return (
             <div class="account-row" key={i}>
               <select aria-label="Platform" value={r.platform} onChange={(e) => update(i, { platform: e.currentTarget.value })}>
-                {fetchable.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                {named.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
               </select>
               <input aria-label="Username" value={r.handle} placeholder={p?.handle} onInput={(e) => update(i, { handle: e.currentTarget.value })} />
               {state(r, p)}
@@ -203,7 +205,7 @@ export function Accounts({ data, open, onSaved, bare = false }) {
           <button class="btn primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save and sync'}</button>
           {error && <span class="small text-bad">{error}</span>}
         </div>
-        <p class="note m-0">No login needed: Kauzl reads public profiles. LinkedIn and X can’t be read that way (their APIs need partner approval or a paid plan), so add those by URL{bare ? '' : ' below'}.</p>
+        <p class="note m-0">No login needed: Kauzl reads public profiles. X, Instagram, LinkedIn and TikTok don’t allow that, so add those posts by URL{bare ? '' : ' below'}.</p>
       </form>
   );
   if (bare) return body;
@@ -337,7 +339,8 @@ export function LinkBuilder({ data, bare = false }) {
 // and whether they stayed. The post itself is a link out; the analysis stays here.
 function PostDetail({ id }) {
   const data = useAsync(() => api.get(`/posts/item${qs({ id })}`), [id]);
-  if (data.error) return <><a class="btn ghost" href="#/posts"><Icon name="chevron" size={13} class="flip" /> All posts</a><ErrorState error={data.error} onRetry={data.reload} /></>;
+  useName(data.data?.post.title);
+  if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
   if (!data.data) return <><Loading height={120} /><Loading height={300} /></>;
   const d = data.data;
   const p = d.post;
@@ -348,7 +351,6 @@ function PostDetail({ id }) {
   return (
     <>
       <div class="post-head">
-        <a class="btn ghost" href="#/posts"><Icon name="chevron" size={13} class="flip" /> All posts</a>
         <h2>{p.title}</h2>
         <div class="meta-line items-center">
           <span>{d.platform.label}{p.community ? ` · ${p.community}` : ''}</span>

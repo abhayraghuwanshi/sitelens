@@ -1,32 +1,36 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { formatNumber } from '@shared/format.js';
+import { moneyText } from '@shared/money.js';
+import { logosOf } from '@shared/news.js';
 import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
 import { ErrorState, Loading } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { Page } from './Page.jsx';
+import { hrefFor } from './nav.js';
 import { useBottomSheet } from './sheet.js';
-import { TimelineDialog } from './TimelineDialog.jsx';
+import { go } from './trail.js';
+import { GITHUB_METRICS, JobForm, NewJob, jobsPath } from './JobForm.jsx';
 
-const TYPES = { github: 'GitHub', api: 'JSON API', sql: 'SQL metric' };
-const GITHUB_METRICS = { views: 'Repository views', pulls: 'Open pull requests', issues: 'Open issues', releases: 'Sync releases' };
-const timelineHref = (site) => site ? `#/site/${encodeURIComponent(site.id)}/timeline` : '#/timeline';
+const timelineHref = (site) => `#/site/${encodeURIComponent(site.id)}/timeline`;
 
+// Sources: what comes into a site's feed. The places that are connected, and the numbers you added yourself
+// ("jobs" in the code and the address). What happens behind it, how often and when last, is in the panel.
 export function TimelineJobs({ site, sites }) {
-  const base = timelineHref(site);
   const writable = sites.filter((item) => !item.shared && !item.demo);
   const own = site && !site.shared && !site.demo;
-  const [creating, setCreating] = useState(false);
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  if (own && params.has('new')) return <NewJob key={site.id} site={site} params={params} />;
   return (
-    <Page title="Jobs" sub={own ? 'What Kauzl collects for this site, and when.' : writable.length ? 'What Kauzl collects for each site, and when. Pick a site:' : 'What Kauzl collects for each site, and when.'}
-      back={{ href: base, label: 'Trends' }}
-      actions={own && <button type="button" class="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={14} /> New job</button>}>
-      {own ? <JobManager key={site.id} site={site} base={base} creating={creating} setCreating={setCreating} />
+    <Page title="Sources" sub={own || !writable.length ? 'What shows up in your feed, and where it comes from.' : 'What shows up in your feed, and where it comes from. Pick a site:'}
+      actions={own && <a class="btn primary" href={`${jobsPath(site)}?new=1`}><Icon name="plus" size={14} /> Add to your feed</a>}>
+      {own ? <JobManager key={site.id} site={site} base={timelineHref(site)} />
         : writable.length ? (
-          // Your own sites, one click each (sample and shared sites don't run jobs).
+          // Your own sites, one click each (sample and shared sites have nothing to set up).
           <div class="nx-pick">
             {writable.map((item) => (
-              <a key={item.id} class="nx-pick-row" href={`#/site/${encodeURIComponent(item.id)}/jobs`}>
+              <a key={item.id} class="nx-pick-row" href={`${jobsPath(item)}${params.has('new') ? '?new=1' : ''}`}>
                 <b>{item.label}</b><span class="muted">{item.host}</span>
               </a>
             ))}
@@ -34,10 +38,10 @@ export function TimelineJobs({ site, sites }) {
         ) : (
           <section class="card card-plain stack tl-jobs">
             <p class="m-0">
-              {site?.demo ? 'The Demo site is sample data, so it doesn’t run jobs.'
-                : site?.shared ? `${site.label} is shared with you to view, so its jobs are set up by ${site.shared.by}.`
-                : 'Jobs run for your own sites, and you haven’t added one yet.'}
-              {' '}Add your site and Kauzl starts collecting its visits, searches and releases.
+              {site?.demo ? 'The Demo site is sample data, so nothing has to be connected.'
+                : site?.shared ? `${site.label} is shared with you to view, so ${site.shared.by} chooses what comes in.`
+                : 'You haven’t added a site yet.'}
+              {' '}Add your site, then choose what you want to hear about.
             </p>
             <div class="row"><a class="btn primary" href="#/account?tab=sites&edit=new"><Icon name="plus" size={14} /> Add a site</a></div>
           </section>
@@ -63,46 +67,38 @@ const shortDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefin
 const fullTime = (at) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function every(ms) {
-  if (!ms) return 'When you open Trends';
-  if (ms >= DAY) return ms === DAY ? 'Daily' : `Every ${span(ms)}`;
-  return ms % (60 * MIN) === 0 ? (ms === 60 * MIN ? 'Hourly' : `Every ${ms / (60 * MIN)} h`) : `Every ${ms / MIN} min`;
+  if (!ms) return 'Each time you open Kauzl';
+  if (ms >= DAY) return ms === DAY ? 'Every day' : `Every ${span(ms)}`;
+  return ms % (60 * MIN) === 0 ? (ms === 60 * MIN ? 'Every hour' : `Every ${ms / (60 * MIN)} h`) : `Every ${ms / MIN} min`;
 }
 
 // A status the user has to act on, and what Kauzl is doing otherwise.
 const needsYou = (status) => /attention|^Needs|^Check|^Link a/.test(status || '');
 
-// One row's cells, the same for both kinds: state, schedule, last run, next run.
-function runCells({ state, schedule, last, next, now }) {
-  return (
-    <>
-      <td class="tl-sched-when">{schedule}</td>
-      <td class="tl-sched-last">
-        <span class={`tl-run ${state}`}><span class={`nx-dot${state === 'ok' ? ' on' : state === 'bad' ? ' bad' : ''}`} aria-hidden="true" />
-          {last.at ? <span title={fullTime(last.at)}>{last.label} {ago(last.at, now)}</span> : <span>{last.label}</span>}
-        </span>
-      </td>
-      <td class="tl-sched-next">{next}</td>
-    </>
-  );
-}
-
 function nextRun({ lastAt, everyMs, now, paused, running }) {
-  if (running) return <span class="tl-run run">Running…</span>;
-  if (paused) return <span class="muted">Paused</span>;
-  if (!everyMs) return <span class="muted">—</span>;
-  if (!lastAt) return <span class="muted">—</span>;
+  if (running) return 'Reading now';
+  if (paused) return 'Waits for you';
+  if (!everyMs || !lastAt) return null;
   const at = lastAt + everyMs;
-  return at <= now ? 'Due now' : <span title={fullTime(at)}>in {span(at - now)}</span>;
+  return at <= now ? 'Any moment' : <span title={fullTime(at)}>in {span(at - now)}</span>;
 }
 
-function JobManager({ site, base, creating, setCreating }) {
+function JobManager({ site, base }) {
   const url = `/sites/${site.id}/timeline-jobs`;
   const data = useAsync(() => api.get(url), [url]);
   const [running, setRunning] = useState({});
   const [error, setError] = useState(null);
 
+  // A number that's being read (a new one starts by itself) shows up when it's done.
+  const waiting = data.data?.jobs.some((job) => job.running);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setTimeout(data.reload, 1500);
+    return () => clearTimeout(timer);
+  }, [data.data]);
+
   async function act(job, remove = false) {
-    if (remove && !confirm(`Remove “${job.label}” and its saved values?`)) return;
+    if (remove && !confirm(`Remove “${job.label}”? Its posts and saved days go too.`)) return;
     setError(null);
     setRunning((current) => ({ ...current, [job.id]: true }));
     try {
@@ -123,105 +119,93 @@ function JobManager({ site, base, creating, setCreating }) {
   const own = data.data.jobs.map((job) => ownRow(job, now, running[job.id]));
   const openKey = new URLSearchParams(location.hash.split('?')[1] || '').get('job');
   const open = [...auto, ...own].find((row) => row.key === openKey);
-  const jobsHref = `#/site/${encodeURIComponent(site.id)}/jobs`;
+  const jobsHref = jobsPath(site);
   const href = (key) => `${jobsHref}?job=${encodeURIComponent(key)}`;
-  const go = (key) => { location.hash = href(key); };
+
+  // What needs you comes first.
+  const rows = [...auto, ...own].sort((a, b) => (b.state === 'bad') - (a.state === 'bad'));
 
   return (
     <div class="stack tl-jobs">
       {error && <ErrorState error={error} />}
-      {creating && <TimelineDialog title="New job" onClose={() => setCreating(false)}>
-        <JobForm site={site} url={url} metrics={data.data.metrics} onClose={() => setCreating(false)} onSaved={() => {
-          setCreating(false);
-          data.reload();
-        }} />
-      </TimelineDialog>}
-
-      <div class="card tl-sched-wrap">
-        <table class="data tl-sched">
-          <thead>
-            <tr><th>Job</th><th>Schedule</th><th>Last run</th><th>Next run</th><th><span class="sr-only">Open</span></th></tr>
-          </thead>
-          <tbody>
-            <tr class="tl-sched-group"><th colSpan={5} scope="colgroup">
-              <span>Built in · from your connections</span>
-              <a class="todo-link" href={`#/account?tab=sites&edit=${encodeURIComponent(site.id)}`}>Manage connections →</a>
-            </th></tr>
-            {auto.length ? auto.map((row) => <SchedRow key={row.key} row={row} href={href(row.key)} onOpen={() => go(row.key)} selected={row.key === openKey} now={now} />)
-              : <tr><td colSpan={5} class="muted">Connect a data source and its sync shows up here.</td></tr>}
-            <tr class="tl-sched-group"><th colSpan={5} scope="colgroup"><span>Your jobs</span></th></tr>
-            {own.length ? own.map((row) => <SchedRow key={row.key} row={row} href={href(row.key)} onOpen={() => go(row.key)} selected={row.key === openKey} now={now} />)
-              : <tr><td colSpan={5} class="muted">None yet. A job can sync GitHub, or collect one number a day from an API or a SQL query, and show it in Trends.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      {rows.length ? (
+        <ul class="tl-src-list">
+          {rows.map((row) => <li key={row.key}><SourceRow row={row} href={href(row.key)} selected={row.key === openKey} now={now} /></li>)}
+        </ul>
+      ) : (
+        <section class="card card-plain stack">
+          <p class="m-0">Nothing comes in yet. Connect a place you already use, or add a number of your own.</p>
+        </section>
+      )}
 
       {open && (
         <JobPanel row={open} close={jobsHref} now={now}>
           {open.custom ? (
-            <OwnJobPanel job={open.job} row={open} site={site} url={url} base={base} metrics={data.data.metrics} busy={open.running}
-              onRun={() => act(open.job)} onRemove={async () => { await act(open.job, true); location.hash = jobsHref; }}
+            <OwnJobPanel job={open.job} row={open} site={site} url={url} base={base} lists={data.data} busy={open.running}
+              onRun={() => act(open.job)} onRemove={async () => { await act(open.job, true); go(jobsHref); }}
               onSaved={data.reload} />
-          ) : <AutoJobPanel job={open.job} base={base} />}
+          ) : <AutoJobPanel job={open.job} brand={open.brand} site={site} base={base} />}
         </JobPanel>
       )}
     </div>
   );
 }
 
-// A built-in sync, as one scheduler row.
+// A connected place, as one row.
 function autoRow(job, now) {
   const bad = needsYou(job.status);
   return {
-    key: `auto:${job.id}`, job, custom: false, brand: job.id, label: job.label, sub: job.output,
-    state: bad ? 'bad' : job.lastSync || job.lastReported ? 'ok' : 'wait',
+    key: `auto:${job.id}`, job, custom: false, brand: job.brand || job.id, label: job.label, sub: job.output,
+    state: bad ? 'bad' : job.lastSync || job.lastReported || job.status === 'On' ? 'ok' : 'wait',
     schedule: every(job.every),
-    last: bad ? { label: job.status } : job.lastSync ? { label: 'Synced', at: job.lastSync }
-      : job.lastReported ? { label: `Data to ${shortDay(job.lastReported)}` } : { label: job.every ? 'Not run yet' : job.status },
+    last: bad ? { label: job.status } : job.lastSync ? { at: job.lastSync }
+      : job.lastReported ? { label: `Up to ${shortDay(job.lastReported)}` } : { label: job.every ? 'Coming soon' : job.status },
     next: nextRun({ lastAt: job.lastSync, everyMs: job.every, now, paused: bad, running: job.status === 'Syncing' }),
     running: job.status === 'Syncing',
   };
 }
 
-// A job you made, as one scheduler row.
+const FROM = { sql: 'From your database', api: 'From a web address' };
+
+// A number you added, as one row: what it was last.
 function ownRow(job, now, clicked) {
   const busy = Boolean(clicked || job.running);
   const failed = Boolean(job.error);
+  const from = job.type === 'github' ? `${GITHUB_METRICS[job.githubMetric || 'releases']}${job.repo ? ` of ${job.repo}` : ''}` : FROM[job.type];
   return {
-    key: `job:${job.id}`, job, custom: true, brand: job.type, label: job.label, error: job.error,
-    sub: [job.type === 'github' ? GITHUB_METRICS[job.githubMetric || 'releases'] : TYPES[job.type], job.repo].filter(Boolean).join(' · '),
+    key: `job:${job.id}`, job, custom: true, brand: job.brand || job.type, label: job.label, error: job.error,
+    sub: [from, job.latest && `${job.currency ? moneyText(job.latest.value, job.currency) : formatNumber(job.latest.value)} on ${shortDay(job.latest.date)}`, job.feed === false && 'only in Trends'].filter(Boolean).join(' · '),
     state: failed ? 'bad' : job.lastSuccess ? 'ok' : 'wait',
-    schedule: job.schedule === 'daily' ? 'Daily' : 'On demand',
-    last: job.lastRun ? { label: failed ? 'Failed' : 'Succeeded', at: job.lastRun } : { label: 'Never run' },
+    schedule: job.schedule === 'daily' ? 'Every day' : 'Only when you ask',
+    last: failed ? { label: 'Couldn’t read it' } : job.lastRun ? { at: job.lastRun } : { label: busy ? 'Reading…' : 'Not read yet' },
     next: nextRun({ lastAt: job.lastRun, everyMs: job.schedule === 'daily' ? DAY : 0, now, running: busy }),
     running: busy,
   };
 }
 
-// The whole row opens the job; the name is the link, for keyboards and new tabs.
-function SchedRow({ row, href, onOpen, selected, now }) {
+const When = ({ row, now }) => (
+  <span class={`tl-run ${row.state}`}><span class={`nx-dot${row.state === 'ok' ? ' on' : row.state === 'bad' ? ' bad' : ''}`} aria-hidden="true" />
+    {row.last.at ? <span title={fullTime(row.last.at)}>{ago(row.last.at, now)}</span> : <span>{row.last.label}</span>}
+  </span>
+);
+
+function SourceRow({ row, href, selected, now }) {
   return (
-    <tr class={`clickable${selected ? ' selected' : ''}`} onClick={(e) => { if (!e.target.closest('a')) onOpen(); }}>
-      <td class="tl-sched-job"><div class="tl-sched-id">
-        <BrandIcon name={row.brand} />
-        <div>
-          <a class="tl-sched-name" href={href}>{row.label}</a>
-          <small>{row.sub}</small>
-          {row.error && <small class="bad">{row.error}</small>}
-        </div>
-      </div></td>
-      {runCells({ ...row, now })}
-      <td class="tl-sched-go" aria-hidden="true"><Icon name="chevron" size={14} /></td>
-    </tr>
+    <a class={`tl-src${selected ? ' selected' : ''}`} href={href}>
+      <BrandIcon name={row.brand} />
+      <span class="tl-src-b"><b>{row.label}</b><small>{row.sub}</small>{row.error && <small class="bad">{row.error}</small>}</span>
+      <When row={row} now={now} />
+      <Icon name="chevron" size={14} />
+    </a>
   );
 }
 
-// One side panel for the clicked job, like the app's day and page panels; a sheet on phones.
+// One side panel for the clicked source, like the app's day and page panels; a sheet on phones.
 function JobPanel({ row, close, now, children }) {
   const box = useRef(null);
-  useBottomSheet(box, () => { location.hash = close; });
+  useBottomSheet(box, () => go(close));
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') location.hash = close; };
+    const onKey = (e) => { if (e.key === 'Escape') go(close); };
     addEventListener('keydown', onKey);
     box.current?.focus();
     return () => removeEventListener('keydown', onKey);
@@ -233,7 +217,7 @@ function JobPanel({ row, close, now, children }) {
         <span class="nx-grab nx-drawer-grab" aria-hidden="true" />
         <header class="sp-h">
           <div class="sp-bar">
-            <nav class="sp-trail" aria-label="Kind"><span class="sp-kind">{row.custom ? 'Your job' : 'Built-in sync'}</span></nav>
+            <nav class="sp-trail" aria-label="Kind"><span class="sp-kind">{row.custom ? 'Your number' : 'Connected'}</span></nav>
             <a class="nx-icon-btn" href={close} aria-label="Close"><Icon name="x" size={14} /></a>
           </div>
           <div class="tl-jp-id">
@@ -246,10 +230,9 @@ function JobPanel({ row, close, now, children }) {
         </header>
         <div class="nx-drawer-body tl-jp">
           <dl class="tl-jp-facts">
-            <dt>Schedule</dt><dd>{row.schedule}</dd>
-            <dt>Last run</dt><dd><span class={`tl-run ${row.state}`}><span class={`nx-dot${row.state === 'ok' ? ' on' : row.state === 'bad' ? ' bad' : ''}`} aria-hidden="true" />
-              {row.last.at ? `${row.last.label} ${ago(row.last.at, now)} · ${fullTime(row.last.at)}` : row.last.label}</span></dd>
-            <dt>Next run</dt><dd>{row.next}</dd>
+            <dt>Last came in</dt><dd><When row={row} now={now} /></dd>
+            <dt>Kauzl looks</dt><dd>{row.schedule}</dd>
+            {row.next && <><dt>Next time</dt><dd>{row.next}</dd></>}
           </dl>
           {row.error && <p class="bad small m-0" role="status">{row.error}</p>}
           {children}
@@ -259,123 +242,42 @@ function JobPanel({ row, close, now, children }) {
   );
 }
 
-function AutoJobPanel({ job, base }) {
+// Its posts are the feed with only this place in it. The feed has the stores each by their own logo.
+const postsOf = (site, brand) => `${hrefFor(site.id, 'story')}${brand === 'search' ? '?show=google' : ['extensions', 'plausible', 'posthog', 'cloudflare'].includes(brand) ? '' : `?show=${logosOf([brand])[0]}`}`;
+
+function AutoJobPanel({ job, brand, site, base }) {
   const timeline = job.timeline && (Object.keys(job.timeline).length ? `${base}?${new URLSearchParams(job.timeline)}` : base);
   const bad = needsYou(job.status);
   return (
-    <>
-      <div class="row gap-8">
-        {timeline && <a class="btn primary" href={timeline}>See in Trends</a>}
-        <a class="btn" href={job.settings}>{bad ? 'Fix the connection' : 'Connection settings'}</a>
-      </div>
-      <p class="note m-0">Kauzl runs this sync for you on the schedule above. What it collects is set in the connection’s settings.</p>
-    </>
+    <div class="row gap-8">
+      {bad ? <a class="btn primary" href={job.settings}>Fix the connection</a> : <a class="btn primary" href={postsOf(site, brand)}>See it in your feed</a>}
+      {timeline && <a class="btn" href={timeline}>See in Trends</a>}
+      {!bad && <a class="btn" href={job.settings}>Settings</a>}
+    </div>
   );
 }
 
-function OwnJobPanel({ job, row, site, url, base, metrics, busy, onRun, onRemove, onSaved }) {
+function OwnJobPanel({ job, row, site, url, base, lists, busy, onRun, onRemove, onSaved }) {
   const releases = job.type === 'github' && (!job.githubMetric || job.githubMetric === 'releases');
   const [saved, setSaved] = useState(false);
+  const inFeed = job.lastSuccess && job.feed !== false;
   return (
     <>
       <div class="row gap-8">
-        <button type="button" class="btn primary" disabled={busy} onClick={onRun}>{busy ? 'Running…' : 'Run now'}</button>
+        {inFeed && <a class="btn primary" href={postsOf(site, job.currency ? 'money' : row.brand)}>See it in your feed</a>}
         {job.lastSuccess && <a class="btn" href={releases ? base : `${base}?by=job&f=${encodeURIComponent(job.id)}`}>See in Trends</a>}
+        <button type="button" class={`btn${inFeed ? '' : ' primary'}`} disabled={busy} onClick={onRun}>{busy ? 'Reading…' : 'Read it now'}</button>
       </div>
       <section class="tl-jp-config" aria-labelledby="tl-jp-config">
-        <h3 id="tl-jp-config" class="nx-label-sm">Configure</h3>
-        <JobForm key={`${job.id}:${job.updatedAt || ''}`} site={site} url={url} metrics={metrics} job={job}
+        <h3 id="tl-jp-config" class="nx-label-sm">Change it</h3>
+        <JobForm key={`${job.id}:${job.updatedAt || ''}`} type={job.type} site={site} url={url} lists={lists} job={job}
           onSaved={() => { setSaved(true); onSaved(); }} onChange={() => setSaved(false)} />
         {saved && <p class="good small m-0" role="status">Saved.</p>}
       </section>
       <section class="tl-jp-danger">
-        <button type="button" class="btn ghost danger" disabled={busy} onClick={onRemove}>Remove job</button>
-        <span class="muted small">Its values leave Trends too.</span>
+        <button type="button" class="btn ghost danger" disabled={busy} onClick={onRemove}>Remove it</button>
+        <span class="muted small">It leaves your feed and Trends.</span>
       </section>
     </>
-  );
-}
-
-export function NewTimelineJob({ site, onClose, onSaved }) {
-  const url = `/sites/${site.id}/timeline-jobs`;
-  const data = useAsync(() => api.get(url), [url]);
-  if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
-  if (!data.data) return <Loading height={120} />;
-  return <JobForm site={site} url={url} metrics={data.data.metrics} onClose={onClose} onSaved={onSaved} />;
-}
-
-// New job (no `job`), or a saved job's configuration (`job`), which saves in place.
-function JobForm({ site, url, metrics, job = null, onClose, onSaved, onChange }) {
-  const [form, setForm] = useState(job
-    ? { type: job.type, label: job.label, schedule: job.schedule, url: job.url || '', path: job.path || '', token: '', clearToken: false, metricId: job.metricId || '', githubMetric: job.githubMetric || 'releases', repo: job.repo || '' }
-    : { type: 'github', label: '', schedule: 'manual', url: '', path: '', token: '', metricId: '', githubMetric: 'views', repo: '' });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const field = (key) => (event) => {
-    const value = event.currentTarget.type === 'checkbox' ? event.currentTarget.checked : event.currentTarget.value;
-    setForm((current) => ({ ...current, [key]: value }));
-    onChange?.();
-  };
-
-  async function save(event) {
-    event.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      await api.post(job ? `${url}/${job.id}` : url, form);
-      onSaved();
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form class="stack tl-job-form" onSubmit={save}>
-      <div class="tl-create-fields">
-        <label>Job name<input value={form.label} maxLength={80} required onInput={field('label')} /></label>
-        <label>Source<select value={form.type} onChange={field('type')}>{Object.entries(TYPES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <label>Run<select value={form.schedule} onChange={field('schedule')}><option value="manual">On demand</option><option value="daily">Daily</option></select></label>
-      </div>
-      {form.type === 'github' && (
-        <>
-          <div class="tl-create-fields">
-            <label>Metric<select value={form.githubMetric} onChange={field('githubMetric')}>
-              {Object.entries(GITHUB_METRICS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select></label>
-            {form.githubMetric !== 'releases' && <label>Repository<input value={form.repo} required maxLength={150} placeholder="owner/repo" onInput={field('repo')} /></label>}
-          </div>
-          <p class="muted small m-0">Uses your connected GitHub account. <a href="#/account?i=github">GitHub settings</a></p>
-        </>
-      )}
-      {form.type === 'api' && (
-        <div class="tl-create-fields">
-          <label>Public HTTPS endpoint<input type="url" value={form.url} required onInput={field('url')} placeholder="https://example.com/stats" /></label>
-          <label>Numeric JSON field<input value={form.path} onInput={field('path')} placeholder="e.g. totals.visits" /></label>
-          <label>Bearer token (optional)<input value={form.token} type="password" autoComplete="off" maxLength={4096} onInput={field('token')}
-            placeholder={job?.authenticated && !form.clearToken ? 'Saved. Leave blank to keep it' : ''} disabled={form.clearToken} /></label>
-        </div>
-      )}
-      {form.type === 'api' && job?.authenticated && (
-        <label class="tl-check"><input type="checkbox" checked={form.clearToken} onChange={field('clearToken')} /> Remove the saved token</label>
-      )}
-      {form.type === 'api' && <p class="muted small m-0">The job uses GET and saves one value per day. Leave the field blank if the response is a single number.</p>}
-      {form.type === 'sql' && (
-        <>
-          {metrics.length > 0 && <label>Connected SQL metric<select required value={form.metricId} onChange={field('metricId')}>
-            <option value="">Choose a query</option>
-            {metrics.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-          </select></label>}
-          <a class="todo-link" href={`#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id, timeline: 'jobs' })}`}>Set up a read-only SQL query →</a>
-        </>
-      )}
-      {error && <ErrorState error={error} />}
-      <div class="row gap-8">
-        <button type="submit" class={`btn${job ? '' : ' primary'}`} disabled={busy || (form.type === 'sql' && !form.metricId)}>{busy ? 'Saving…' : job ? 'Save changes' : 'Create job'}</button>
-        {onClose && <button type="button" class="btn ghost" onClick={onClose} disabled={busy}>Cancel</button>}
-      </div>
-      {job && <p class="muted small m-0">Changing where the number comes from starts its values over.</p>}
-    </form>
   );
 }

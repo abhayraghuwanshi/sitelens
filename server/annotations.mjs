@@ -6,16 +6,18 @@
 //  - cws: Web Store version changes seen in the daily listing snapshots;
 //  - anything else via registerSource(name, fn) (e.g. Vercel deploys).
 //
-// Annotation: { id, date: 'YYYY-MM-DD', label, kind, source, url?, scope?, body?, author?, via?, model?, createdAt? }
+// Annotation: { id, date: 'YYYY-MM-DD', label, kind, source, url?, scope?, body?, author?, via?, model?, createdAt?, updatedAt? }
+//   (one by Claude can have labels, figures, people and a list too: claude-post.mjs)
 //   (a note's url is a link you added with it: a newsletter, a launch page…)
 //   kind: 'release' | 'extension' | 'deploy' | 'note' | 'claude' | 'alert'
 //   scope: 'site:<id>' | 'repo:<owner/name>' | 'ext:<id>'; no scope = global.
 
-import { STORES } from './cws.mjs';
+import { firstVersion, isoDay, STORES } from './cws.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { ValidationError } from './store.mjs';
+import { postParts } from './claude-post.mjs';
 
 export const ANNOTATION_KINDS = ['release', 'extension', 'deploy', 'note', 'claude', 'alert', 'mention', 'post', 'custom'];
 export const NOTE_AUTHORS = ['you', 'claude'];
@@ -79,12 +81,30 @@ export function createAnnotations({ store, githubDbPath = () => null, extensions
       ...(scope ? { scope } : {}),
       ...(url ? { url } : {}),
       ...(page ? { page } : {}),
-      ...(author === 'claude' ? { author, body, via: input.via === 'app' ? 'app' : 'mcp', createdAt: new Date().toISOString(), ...(input.model ? { model: String(input.model).slice(0, 60) } : {}) } : body ? { body } : {}),
+      ...(author === 'claude' ? { author, body, via: input.via === 'app' ? 'app' : 'mcp', createdAt: new Date().toISOString(), ...(input.model ? { model: String(input.model).slice(0, 60) } : {}), ...postParts(input) } : body ? { body } : {}),
     };
     await store.update((s) => {
       s.annotations = [...(s.annotations || []), note];
     });
     return note;
+  }
+
+  // Claude changes a post of its own: what's given is replaced, the rest stays, and it's news again.
+  async function editPost(id, input = {}) {
+    const label = String(input.label ?? '').trim().slice(0, 140);
+    const date = String(input.date ?? '').trim();
+    if (input.label !== undefined && !label) throw new ValidationError('A post needs a title.');
+    if (input.date !== undefined && (!DATE.test(date) || Number.isNaN(Date.parse(date)))) throw new ValidationError('Pick a date (YYYY-MM-DD).');
+    const body = String(input.body ?? '').trim();
+    if (body.length > BODY_MAX) throw new ValidationError(`Keep the write-up under ${BODY_MAX} characters.`);
+    const change = { ...(label ? { label } : {}), ...(date ? { date } : {}), ...(input.body !== undefined ? { body } : {}), ...postParts(input) };
+    if (!Object.keys(change).length) throw new ValidationError('Say what to change: the title, body, date, labels, figures, people or list.');
+    let post = null;
+    await store.update((s) => {
+      s.annotations = (s.annotations || []).map((n) => (n.id === id && n.author === 'claude' ? (post = { ...n, ...change, updatedAt: new Date().toISOString() }) : n));
+    });
+    if (!post) throw new ValidationError('Only Claude’s own posts can be edited, and that one doesn’t exist.');
+    return post;
   }
 
   // `author` limits which notes may go, so Claude can only delete its own.
@@ -108,7 +128,7 @@ export function createAnnotations({ store, githubDbPath = () => null, extensions
     return [...types].sort((a, b) => a[1].localeCompare(b[1])).map(([key, label]) => ({ key, label }));
   }
 
-  return { list, registerSource, addNote, removeNote, customTypes };
+  return { list, registerSource, addNote, editPost, removeNote, customTypes };
 }
 
 // Keeps annotations inside [from, to] whose scope is one of `scopes` (globals
@@ -148,29 +168,28 @@ export function githubReleases(path, { from = '', to = '' } = {}) {
   }
 }
 
-// A version change is the first snapshot day showing a new version; the first
-// snapshot is a baseline, not a release.
+// The versions of each listing, on the day each came out where the store says it, else on the first
+// day it was seen. The first one seen is a baseline: it's here only when its own day is known.
 export function extensionVersions(list) {
-  const out = [];
-  for (const ext of list) {
+  return list.flatMap((ext) => {
+    const name = ext.label || ext.title || 'Extension';
+    const seen = new Map();
+    for (const { version, date, notes } of [...(ext.versions || [])].reverse()) if (version && !seen.has(version)) seen.set(version, { date, notes });
     let prev = null;
-    for (const point of ext.history || []) {
-      if (!point.version) continue;
-      if (prev && point.version !== prev) {
-        out.push({
-          id: `cws-${ext.id}-${point.version}`,
-          date: point.date,
-          label: `${ext.label || ext.title || 'Extension'} v${point.version}`,
-          kind: 'extension',
-          source: 'cws',
-          url: (STORES[ext.store] || STORES.chrome).url(ext.id, ext.country),
-          scope: `ext:${ext.id}`,
-        });
-      }
-      prev = point.version;
+    for (const p of ext.history || []) {
+      if (!p.version) continue;
+      // A store says the day it was updated, and a listing edited later isn't a new version.
+      const date = prev === null ? p.out || (p.version === ext.version && isoDay(ext.updated)) : p.version !== prev ? p.date : '';
+      if (date && !seen.has(p.version)) seen.set(p.version, { date });
+      prev = p.version;
     }
-  }
-  return out;
+    const event = (id, date, label, more) => ({ id: `cws-${ext.id}-${id}`, date, label, kind: 'extension', source: 'cws', place: (STORES[ext.store] || STORES.chrome).label, url: (STORES[ext.store] || STORES.chrome).url(ext.id, ext.country), scope: `ext:${ext.id}`, ...more });
+    const first = firstVersion(ext)?.version;
+    return [
+      ...(ext.released ? [event('first', ext.released, `${name} first came out`, { first: true })] : []),
+      ...[...seen].filter(([version]) => version !== first).map(([version, v]) => event(version, v.date, `${name} v${version}`, { version, ...(v.notes ? { notes: v.notes } : {}) })),
+    ];
+  });
 }
 
 export function annotationRoutes({ annotations }) {
@@ -180,6 +199,7 @@ export function annotationRoutes({ annotations }) {
       return { annotations: await annotations.list({ from: query.get('from') || '', to: query.get('to') || '', scopes: scopes.length ? scopes : null, author: query.get('author') || '' }) };
     }],
     ['POST', /^\/api\/annotations$/, async ({ body }) => annotations.addNote(body)],
+    ['POST', /^\/api\/annotations\/([\w-]+)$/, async ({ match, body }) => annotations.editPost(match[1], body)],
     ['DELETE', /^\/api\/annotations\/([\w-]+)$/, async ({ match, query }) => {
       await annotations.removeNote(match[1], { author: query?.get('author') || '' });
       return { ok: true };

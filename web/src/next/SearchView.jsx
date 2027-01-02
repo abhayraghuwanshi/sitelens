@@ -5,6 +5,7 @@ import { useAsync, usePersistent } from '../hooks.js';
 import { Loading, ErrorState, Segmented } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { Drawer, hrefWith } from './Drawer.jsx';
+import { go, useKept } from './trail.js';
 import { usePhoneWidth } from './Page.jsx';
 import { HoverLayer } from './HoverChart.jsx';
 
@@ -80,7 +81,7 @@ const zoneOf = (p) => (p == null ? ['Not showing', 'off'] : p <= 3.5 ? ['Top 3',
 export const engineOf = (params) => (params.get('eng') === 'bing' ? 'bing' : 'google');
 export const engineSub = (eng) => (eng === 'bing' ? 'Bing search' : 'Google search');
 export function EngineSwitch({ params }) {
-  const set = (key) => { location.hash = hrefWith('eng', key === 'google' ? '' : key).slice(1); };
+  const set = (key) => go(hrefWith('eng', key === 'google' ? '' : key));
   return <Segmented label="Search engine" value={engineOf(params)} options={ENGINES} onChange={set} />;
 }
 
@@ -91,8 +92,8 @@ export function SearchView({ site, range, params }) {
   // Page titles for the Next-moves cards (paths are hard to read); paths until they arrive.
   const review = useAsync(() => api.get(`/sites/${site.id}/page-review${qs({ range })}`).catch(() => null), [site.id, range]);
   const eng = engineOf(params);
-  const [all, setAll] = useState(false);
-  const [list, setList] = useState(false);
+  const [all, setAll] = useKept('all', false);
+  const [list, setList] = useKept('list', false);
 
   if (hub.error) return <ErrorState error={hub.error} onRetry={hub.reload} />;
   if (!hub.data) return <Loading height={320} owl label="Reading Google and Bing…" />;
@@ -242,7 +243,7 @@ export function SearchView({ site, range, params }) {
 
       <p class="muted small m-0">Click a search for the full detail. Extra visits are an estimate from a usual click-rate curve, to rank searches, not a forecast.</p>
 
-      {opened && <QueryPanel site={site} r={opened} eng={eng} onClose={() => { location.hash = hrefWith('q', '').slice(1); }} />}
+      {opened && <QueryPanel site={site} r={opened} eng={eng} onClose={() => go(hrefWith('q', ''))} />}
     </div>
   );
 }

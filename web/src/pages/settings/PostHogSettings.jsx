@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
-import { Section, Gets, Facts } from './ConnectionKit.jsx';
+import { Access, SiteMatches } from './ConnectionKit.jsx';
+import { useSignIns } from '../../docs/docs.jsx';
 
 const DEFAULT_BASE = 'https://us.posthog.com';
 const EU_BASE = 'https://eu.posthog.com';
@@ -12,7 +13,9 @@ const EU_BASE = 'https://eu.posthog.com';
 export function PostHogSettings() {
   const status = useAsync(() => api.get('/posthog/status'), []);
   const list = useAsync(() => api.get('/posthog/sites').catch(() => null), []);
+  const can = useSignIns();
   const s = status.data || {};
+  const signedIn = s.keySource === 'oauth';
   const connected = Boolean(s.keySource) && Boolean(s.projectId);
   const [baseUrl, setBaseUrl] = useState(null);
   const [projectId, setProjectId] = useState(null);
@@ -27,7 +30,7 @@ export function PostHogSettings() {
     setBusy(true);
     setMsg(null);
     try {
-      await api.post('/posthog/settings', { key, projectId: project, baseUrl: base });
+      await api.post('/posthog/settings', { ...(key.trim() ? { key } : {}), projectId: project, baseUrl: base });
       setKey('');
       setMsg({ ok: true, text: 'Saved.' });
       status.reload();
@@ -45,7 +48,7 @@ export function PostHogSettings() {
     try {
       await api.post('/posthog/settings', { key: '', projectId: project, baseUrl: base });
       setKey('');
-      setMsg({ ok: true, text: 'Removed the saved key.' });
+      setMsg({ ok: true, text: 'Disconnected.' });
       status.reload();
       list.reload();
     } catch (err) {
@@ -62,23 +65,19 @@ export function PostHogSettings() {
 
   return (
     <>
-      <Section title="What you get">
-        <Gets items={[
-          'Daily unique visitors, pageviews, sessions and bounce rate for each site',
-          'Top pages, top referrers and custom conversion events',
-          'Traffic alerts when a site has no GA4 property',
-        ]} />
-      </Section>
-
-
-      <Section title="PostHog">
+      <Access keyed={Boolean(s.keySource) && !signedIn} keySub="For your own PostHog server, or if you’d rather not sign in." error={s.lastError}
+        signIn={can && (can.posthog || signedIn ? {
+          to: 'posthog', name: 'PostHog', on: signedIn, onDisconnect: remove,
+          title: signedIn ? 'You’re signed in' : 'Sign in with PostHog',
+          sub: signedIn ? `Reading project ${s.projectId}. Connect again to pick another one.` : 'No key to copy. PostHog asks which project Kauzl may read.',
+        } : null)}>
         <form class="cx-key-form" onSubmit={save}>
           <label class="field m-0">PostHog base URL
             <input class="mono" placeholder={DEFAULT_BASE} value={base} onInput={(e) => setBaseUrl(e.currentTarget.value)} />
             <small>{DEFAULT_BASE} (US), {EU_BASE} (EU), or your self-hosted PostHog address.</small>
           </label>
           <label class="field m-0">Personal API Key
-            <input type="password" class="mono" autocomplete="off" spellcheck={false} placeholder={s.keySource ? '•••••••••••• (saved)' : 'phx_…'} value={key} onInput={(e) => setKey(e.currentTarget.value)} />
+            <input type="password" class="mono" autocomplete="off" spellcheck={false} placeholder={s.keySource && !signedIn ? '•••••••••••• (saved)' : 'phx_…'} value={key} onInput={(e) => setKey(e.currentTarget.value)} />
             <small>{s.keySource === 'env' ? <>From <code>POSTHOG_API_KEY</code> in .env</> : s.keySource ? 'A key is saved. Leave blank to keep it.' : <>Or set <code>POSTHOG_API_KEY</code> in <code>.env</code>.</>}</small>
           </label>
           <label class="field m-0">Project ID
@@ -86,43 +85,16 @@ export function PostHogSettings() {
             <small>{s.projectSource === 'env' ? <>From <code>POSTHOG_PROJECT_ID</code> in .env</> : <>Or set <code>POSTHOG_PROJECT_ID</code> in <code>.env</code>.</>}</small>
           </label>
           <div class="row gap-6">
-            <button class="btn primary" type="submit" disabled={busy || !project.trim() || (!key.trim() && !s.keySource)}>{busy ? 'Checking…' : 'Save'}</button>
+            <button class="btn primary" type="submit" disabled={busy || !project.trim() || (!key.trim() && (!s.keySource || signedIn))}>{busy ? 'Checking…' : 'Save'}</button>
             {s.keySource === 'settings' && <button class="btn ghost danger" type="button" disabled={busy} onClick={remove}>Remove</button>}
           </div>
         </form>
         {msg && <p class={`small m-0 ${msg.ok ? 'text-good' : 'text-bad'}`}>{msg.text}</p>}
-        {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
-      </Section>
-
-      {connected && (
-        <Section title="PostHog">
-          <Facts items={[
-            { label: 'PostHog URL', value: <span class="mono">{s.baseUrl}</span> },
-            { label: 'Project ID', value: s.projectId && <span class="mono">{s.projectId}</span> },
-            { label: 'API key', value: s.keySource === 'env' ? 'From .env' : 'Saved in Kauzl' },
-          ]} />
-        </Section>
-      )}
+      </Access>
 
       {connected && list.data && (
-        <Section title="Your sites in PostHog" sub="Matched by the $host on $pageview events, ignoring www. Pick the PostHog site by hand if it guessed wrong.">
-          {list.data.matches?.length ? (
-            <div class="cx-list">
-              {list.data.matches.map((m) => (
-                <div key={m.id} class="cx-list-row">
-                  <span class="cx-list-name">
-                    <b>{m.label}</b>
-                    <span class="small muted">{m.host || 'no address'}{m.manual ? ' · picked by hand' : m.siteId ? ' · matched by domain' : ''}</span>
-                  </span>
-                  <select value={m.siteId} aria-label={`PostHog site for ${m.label}`} onChange={(e) => match(m.id, e.currentTarget.value)}>
-                    <option value="">Not in PostHog</option>
-                    {list.data.sites.map((x) => <option key={x.host} value={x.host}>{x.host}</option>)}
-                  </select>
-                </div>
-              ))}
-            </div>
-          ) : <p class="muted m-0">Add a site in Settings → Sites & products first.</p>}
-        </Section>
+        <SiteMatches service="PostHog" sub="Matched by the address in your page views. Pick one by hand if it guessed wrong."
+          rows={list.data.matches.map((m) => ({ ...m, value: m.siteId }))} options={list.data.sites.map((x) => ({ value: x.host, label: x.host }))} onPick={match} />
       )}
     </>
   );

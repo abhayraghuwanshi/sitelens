@@ -3,14 +3,15 @@ import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 import { Icon } from '../../components/icons.jsx';
+import { Loading } from '../../components/ui.jsx';
 
 // The parts every connection's own page is made of, top to bottom:
 //   ConnectionHero  logo, name, status pill, what it gives, a link to the service
-//   Gets            what you get, in a few plain lines
-//   Steps           numbered setup, shown until it's connected
+//   Access          connecting it: the sign-in first, with the key folded under it
 //   SecretField     the key: a masked "saved" row, or a field with show/hide
+//   SiteMatches     which of your sites is which over there
 //   Section, Facts  titled blocks and label/value lines for the rest
-// One look for all of them, so a key page isn't a bare input box.
+// What you get and what Kauzl can see follow from its guide (Settings.jsx → ConnectionDetail).
 
 // Sent after a key is saved or removed, so the page header's status refreshes.
 export const CHANGED = 'kauzl:connection-changed';
@@ -18,6 +19,8 @@ export const CHANGED = 'kauzl:connection-changed';
 // status: { on, warn, text } (same shape as the Connections rows).
 export function ConnectionHero({ brand, name, tagline, status, link }) {
   const tone = status ? (status.warn ? 'warn' : status.on ? 'on' : 'off') : '';
+  // The pill already says whether it's connected; the line under it is for anything more.
+  const more = status && (status.warn || (status.on && status.text !== 'Connected')) ? status.text : '';
   return (
     <header class="cx-hero">
       {brand ? <BrandIcon name={brand} large title={name} /> : <span class="brand-tile lg"><Icon name="plug" size={22} /></span>}
@@ -31,37 +34,11 @@ export function ConnectionHero({ brand, name, tagline, status, link }) {
             </span>
           )}
         </div>
-        {status?.text && <p class={`cx-status-line ${status.warn ? 'text-bad' : 'muted'}`}>{status.text}</p>}
         {tagline && <p class="cx-tagline">{tagline}</p>}
+        {more && <p class={`cx-status-line ${status.warn ? 'text-bad' : 'muted'}`}>{more}</p>}
       </div>
       {link && <a class="btn ghost cx-open" href={link.href} target="_blank" rel="noreferrer">{link.label} ↗</a>}
     </header>
-  );
-}
-
-export function Gets({ items }) {
-  return (
-    <ul class="cx-gets">
-      {items.map((t) => <li key={t}><Icon name="check" size={13} /><span>{t}</span></li>)}
-    </ul>
-  );
-}
-
-// items: [{ title, body?, href?, cta? }]
-export function Steps({ items }) {
-  return (
-    <ol class="cx-steps">
-      {items.map((s, i) => (
-        <li key={i}>
-          <span class="cx-step-n">{i + 1}</span>
-          <div class="cx-step-body">
-            <b>{s.title}</b>
-            {s.body && <p class="small muted m-0">{s.body}</p>}
-          </div>
-          {s.href && <a class="btn ghost" href={s.href} target="_blank" rel="noreferrer">{s.cta || 'Open'} ↗</a>}
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -92,6 +69,79 @@ export function Facts({ items }) {
         <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>
       ))}
     </dl>
+  );
+}
+
+// Signing in to a service in place of pasting its key.
+export function SignInRow({ to, name, on, title, sub, onDisconnect }) {
+  return (
+    <div class="cx-key-saved">
+      <div class="cx-key-text"><b>{title}</b><span class="small muted">{sub}</span></div>
+      <div class="row gap-6">
+        <a class={`btn ${on ? 'ghost' : 'primary'}`} href={`/auth/${to}`}>{on ? 'Connect again' : `Connect ${name}`}</a>
+        {on && <button class="btn ghost danger" type="button" onClick={onDisconnect}>Disconnect</button>}
+      </div>
+    </div>
+  );
+}
+
+// Another way in, folded under the main one inside the same card.
+export const AccessMore = ({ label, sub, children }) => (
+  <details class="cx-access-more">
+    <summary>{label}</summary>
+    <div>{sub && <p class="small muted m-0">{sub}</p>}{children}</div>
+  </details>
+);
+
+// Connecting, in one card. With a sign-in, that's the first thing and the key is folded under it;
+// without one, or with a key in use, the key is. `signIn` is SignInRow's props, null where there's
+// none, undefined while Kauzl is still being asked. `keyed`: a key is what connects it now.
+export function Access({ signIn = null, keyed = false, keyName = 'an API key', keySub, error, children }) {
+  if (signIn === undefined) return <Loading height={96} />;
+  const row = signIn && <SignInRow {...signIn} />;
+  return (
+    <section class="cx-access" aria-label="Connection">
+      {row && !keyed && row}
+      {children && (row && !keyed ? (
+        <AccessMore label={`Or use ${keyName} instead`} sub={keySub}>{children}</AccessMore>
+      ) : <div class="cx-access-key">{keySub && !keyed && <p class="small muted m-0">{keySub}</p>}{children}</div>)}
+      {row && keyed && row}
+      {error && <p class="cx-access-error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+// Your sites, each with what it's matched to over there.
+//   rows: [{ id, label, host, manual, value, end? }]   options: [{ value, label }]
+// `end` takes the picker's place, for a site that uses several.
+export function SiteMatches({ service, title = `Your sites in ${service}`, sub, rows, options, none = `Not in ${service}`, onPick, actions }) {
+  const [error, setError] = useState('');
+  const pick = async (id, value) => {
+    setError('');
+    try { await onPick(id, value); } catch (err) { setError(`${err.message}${err.hint ? ` ${err.hint}` : ''}`); }
+  };
+  return (
+    <Section title={title} sub={sub || 'Matched by domain. Pick one by hand if it guessed wrong.'} actions={actions}>
+      {rows.length ? (
+        <div class="cx-list">
+          {rows.map((m) => (
+            <div key={m.id} class="cx-list-row">
+              <span class="cx-list-name">
+                <b>{m.label}</b>
+                <span class="small muted">{m.host || 'no address'}{m.manual ? ' · picked by hand' : ''}</span>
+              </span>
+              {m.end || (
+                <select value={m.value} aria-label={`${service} site for ${m.label}`} onChange={(e) => pick(m.id, e.currentTarget.value)}>
+                  <option value="">{none}</option>
+                  {options.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+                </select>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : <p class="muted m-0">No sites yet. <a href="#/account?tab=sites&edit=new">Add your first one</a>, and it’s matched here.</p>}
+      {error && <p class="small text-bad m-0" role="alert">{error}</p>}
+    </Section>
   );
 }
 

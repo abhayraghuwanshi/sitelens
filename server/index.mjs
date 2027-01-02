@@ -14,12 +14,15 @@ import { createBigQuery, BigQueryError } from './bigquery.mjs';
 import { createEngines, EngineError } from './engines.mjs';
 import { listAccountSummaries, listDataStreams, GaApiError } from '../shared/sitelens/ga4.js';
 import { listSearchSites } from '../shared/sitelens/gsc.js';
-import { githubOverview, githubRepo, githubStatus, HISTORY_RANGES, historyRange, SourceError } from './github.mjs';
+import { githubLastWords, githubOverview, githubRepo, githubRepoList, githubRepoSeries, githubStarDays, githubStatus, HISTORY_RANGES, historyRange, SourceError } from './github.mjs';
+import { periodBefore, repoStories, repoStory } from './github-story.mjs';
 import { createExtensionTracker, extensionView, STORES } from './cws.mjs';
+import { storeStory } from './store-story.mjs';
 import { listingAnalytics, listingInstallDays, findListingProperty, listProperties } from './cws-ga.mjs';
 import { createAppStore, appStoreRoutes } from './app-store.mjs';
 import { isApp } from '../shared/stores.js';
 import { createCache, openCacheDb, requestContext } from './cache.mjs';
+import { inZone, localDay } from './day.mjs';
 import { createGitHubSync } from './github-sync.mjs';
 import { createTimelineJobs, timelineJobRoutes } from './timeline-jobs.mjs';
 import { createTimelineSources } from './timeline-sources.mjs';
@@ -48,10 +51,12 @@ import { createPlausible, plausibleRoutes } from './plausible.mjs';
 import { createPostHog, posthogRoutes } from './posthog.mjs';
 import { createFly, flyRoutes } from './fly.mjs';
 import { createNetlify, netlifyRoutes } from './netlify.mjs';
+import { cloudflarePagesRoutes, createCloudflarePages } from './cloudflare-pages.mjs';
+import { createPayments, paymentRoutes } from './payments.mjs';
 import { createMentions, mentionRoutes } from './mentions.mjs';
 import { createFirebase, firebaseRoutes } from './firebase.mjs';
 import { createAiSearch, aiSearchRoutes, ENGINES, ENGINE_ON } from './ai-search.mjs';
-import { createCalendar, calendarRoutes } from './calendar.mjs';
+import { addDays, createCalendar, calendarRoutes } from './calendar.mjs';
 import { storyRoutes, createStory } from './story.mjs';
 import { createTodos, todoRoutes } from './todos.mjs';
 import { createTodoContext } from './todo-context.mjs';
@@ -65,18 +70,26 @@ import { createRedditCycles, redditCycleRoutes } from './reddit-cycles.mjs';
 import { createPageJourney, pageJourneyRoutes } from './page-journey.mjs';
 import { createCalendarStore } from './calendar-store.mjs';
 import { createFeed, feedRoutes } from './feed.mjs';
-import { samplePicture } from './site-pictures.mjs';
+import { createCosts } from './feed-money.mjs';
 import { createLinks, linkRoutes } from './links.mjs';
 import { setHomeRepo, showsOnHome } from './home-repos.mjs';
 import { createPhone, phoneRoutes } from './phone.mjs';
 import { createPhoneLens } from './phone-lens.mjs';
+import { createVisits } from './visits.mjs';
 import { createPhoneTrend, phoneTrendRoutes } from './phone-trend.mjs';
 import { createPhoneNews, phoneNewsRoutes } from './phone-news.mjs';
+import { createPhonePublic } from './phone-public.mjs';
+import { createPhoneHome, phoneHomeRoutes } from './phone-home.mjs';
+import { createUptime } from './phone-home-uptime.mjs';
+import { createPhoneConnect, phoneConnectRoutes } from './phone-connect.mjs';
+import { createPhoneSetup, phoneSetupRoutes } from './phone-setup.mjs';
+import { createStoreSearch } from './store-search.mjs';
 import { createPhoneDoor, phoneCode, phoneKey, phoneLinks } from './phone-door.mjs';
 import { createAnalyst, analystRoutes } from './claude-analyst.mjs';
 import { createCustomMetrics, customMetricRoutes } from './custom-metrics.mjs';
 import { createDatabases, databaseRoutes } from './databases.mjs';
-import { createConnect, githubAccessToken } from './connect.mjs';
+import { createSupabase, supabaseRoutes } from './supabase.mjs';
+import { CAN_LINK, createConnect, githubAccessToken } from './connect.mjs';
 import { createSiteConfig, siteConfigRoutes, searchGroups } from './site-config.mjs';
 
 // How old a stored Google answer may be and still show while a fresh one loads.
@@ -93,6 +106,8 @@ const MIME = {
   '.json': 'application/json',
   '.woff2': 'font/woff2',
 };
+
+const LINKING = new RegExp(`^/auth/(${CAN_LINK.join('|')})(/callback)?$`);
 
 export function createApp({ store = createStore(), port = 4318, env = process.env, fetchImpl = fetch } = {}) {
   const auth = createAuth({ store, port, env, fetchImpl });
@@ -136,6 +151,12 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     return match.id;
   }
 
+  async function listingNumbers(id, range, fresh) {
+    const propertyId = await listingProperty(id);
+    return sourceCache.wrap(`listing:${propertyId}:${range.key}:${range.end}`, 10 * 60_000, fresh, async () =>
+      ({ range, ...(await listingAnalytics({ token: await auth.installsToken(), propertyId, range })) }));
+  }
+
   // Installs per day of one listing: App Store downloads from Apple's reports (null
   // where a day isn't in yet), an extension's from its store-listing property.
   async function installDays(id, dates) {
@@ -165,6 +186,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const cloudflareAnalytics = createCloudflareAnalytics({ store, env, cacheDb, fetchImpl });
   const fly = createFly({ store, env, cacheDb, fetchImpl });
   const netlify = createNetlify({ store, env, cacheDb, fetchImpl });
+  const pages = createCloudflarePages({ store, cacheDb, fetchImpl });
+  const payments = createPayments({ store, fetchImpl });
   // Which repos belong to a site: the same rule Articles and Funnels use (picked
   // for its product, its Vercel project's repo, or homepage set to the site). Cached so the tab stays quick; a changed link list misses.
   const siteRepoCache = new Map(); // site id → { at, linked, value }
@@ -201,6 +224,15 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const funnelSuggest = createFunnelSuggest({ store, engines, getToken: githubToken, vercel, fetchImpl });
   const articles = createArticles({ auth, store, getToken: githubToken, vercel, cacheDb, fetchImpl });
   const annotations = createAnnotations({ store, githubDbPath: () => (github.hasDb() ? github.dbPath : null), extensions });
+  // What each site's product put out in a period and the day before: its posts, its repos' releases, its apps' versions.
+  async function putOut(siteIds, range) {
+    const products = (await store.get()).products || [];
+    return new Map(await Promise.all(siteIds.map(async (id) => {
+      const own = products.filter((p) => p.siteId === id);
+      const scopes = [`site:${id}`, ...own.flatMap((p) => [...(p.repos || []).map((r) => `repo:${r}`), ...(p.extensionIds || []).map((e) => `ext:${e}`)])];
+      return [id, await annotations.list({ from: addDays(range.start, -1), to: range.end, scopes })];
+    })));
+  }
   const editor = createArticleEditor({ auth, store, articles, annotations, getToken: githubToken, env, fetchImpl });
   const vitals = createVitals({ dbPath: join(store.dir, 'vitals.db'), store, env, getToken: () => auth.token(), bigquery, fetchImpl, deployedAt: () => newestDeploys() });
   const siteConfig = createSiteConfig({ dir: join(store.dir, 'config'), cacheDb, repos: async (site) => (await siteRepoScope(site)).repos, getToken: githubToken, fetchImpl });
@@ -209,6 +241,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   annotations.registerSource('vercel', (q) => vercel.annotations(q));
   annotations.registerSource('fly', (q) => fly.annotations(q));
   annotations.registerSource('netlify', (q) => netlify.annotations(q));
+  annotations.registerSource('cloudflarepages', (q) => pages.annotations(q));
   annotations.registerSource('mentions', (q) => mentions.annotations(q));
   const firebase = createFirebase({ dbPath: join(store.dir, 'firebase.db'), store, getToken: () => auth.token(), bigquery, fetchImpl });
   annotations.registerSource('firebase', (q) => firebase.annotations(q));
@@ -216,7 +249,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const bing = createBing({ dbPath: join(store.dir, 'bing.db'), store, env, fetchImpl });
   const searchHub = createSearchHub({ engines, bing, auth, fetchImpl });
   const journey = createJourney({ store, products, vitals, firebase, mentions, annotations, auth, bing, fetchImpl });
-  const hosting = createHosting({ store, vercel, netlify, fly, firebase, env });
+  const hosting = createHosting({ store, vercel, netlify, pages, fly, firebase, env });
   const outcomes = createOutcomes({ store, products, auth, listingProperty, installDays, hosting, githubDbPath: () => (github.hasDb() ? github.dbPath : null), siteConfig, cacheDb });
   const campaigns = createCampaigns({ auth, siteConfig, store });
   const adDays = createAdDays({ auth, store });
@@ -225,8 +258,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const pageReview = createPageReview({ articles, bing, store, outcomes, cacheDb, onGoalSet: (e) => todos.carryGoal(e) });
   const siteHealth = createSiteHealth({ pageReview, hub: searchHub, vitals });
   const pageJourney = createPageJourney({ engines, outcomes, store, auth, cacheDb });
-  const setup = createProductSetup({ products, store, firebase, vercel, netlify, fly, journey, mentions, outcomes });
-  const history = createCalendarStore({ dbPath: join(store.dir, 'calendar.db'), store, auth });
+  const setup = createProductSetup({ products, store, firebase, vercel, netlify, fly, pages, journey, mentions, outcomes });
+  const history = createCalendarStore({ dbPath: join(store.dir, 'calendar.db'), store, auth, visits: createVisits({ plausible, posthog, cloudflare: cloudflareAnalytics }) });
   const posts = createPosts({ dbPath: join(store.dir, 'posts.db'), store, mentions, auth, history, cacheDb, fetchImpl });
   annotations.registerSource('posts', (q) => posts.annotations(q));
   const aiSearch = createAiSearch({ dbPath: join(store.dir, 'ai-search.db'), store, auth, firebase, siteConfig, env });
@@ -237,17 +270,29 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const redditCycles = createRedditCycles({ dbPath: join(store.dir, 'reddit-cycles.db'), store, auth, mentions, posts, baseUrl: `http://127.0.0.1:${port}`, env, fetchImpl, mcpFetch: hosted ? (url, init) => selfFetch(handle, url, init) : fetchImpl });
   const customMetrics = createCustomMetrics({ store, siteConfig, env, fetchImpl, hosted });
   const databases = createDatabases({ store, metrics: customMetrics, env, fetchImpl, hosted });
-  const automaticJobs = createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly, plausible, netlify });
-  const timelineJobs = createTimelineJobs({ store, github, metrics: customMetrics, automaticJobs, fetchImpl });
+  const automaticJobs = createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly, plausible, netlify, pages, payments });
+  const timelineJobs = createTimelineJobs({ store, github, metrics: customMetrics, automaticJobs, fetchImpl,
+    // Your repos to pick from, the site's own first.
+    repos: async (siteId) => {
+      const all = github.hasDb() ? githubRepoList(github.dbPath).map((r) => r.name) : [];
+      const own = (await siteRepoScope(await store.site(siteId))).repos.filter((name) => all.includes(name));
+      return [...own, ...all.filter((name) => !own.includes(name))];
+    } });
+  // What people paid you counts like the numbers you add yourself.
+  const moneyAnd = (own, paid) => async (of) => (await Promise.all([own(of), paid(of)])).flat();
+  const ownNumbers = moneyAnd(timelineJobs.forFeed, payments.numbers);
+  // Where to add or remove repos on GitHub.
+  const githubReposUrl = () => (connect.available('github') ? `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new` : '');
   const connect = createConnect({ store, env, fetchImpl, baseUrl: env.STUDIO_HOST ? `https://${env.STUDIO_HOST}` : `http://127.0.0.1:${port}` });
-  const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
+  const supabase = createSupabase({ store, metrics: customMetrics, connect, env, fetchImpl });
+  const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: moneyAnd(timelineJobs.series, payments.series), bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
-  const phone = createPhone({ calendar, history, engines, store, customMetrics });
+  const phone = createPhone({ calendar, history, engines, store, customMetrics, numbers: ownNumbers, open: createPhonePublic({ store, calendar, githubDbPath: () => (github.hasDb() ? github.dbPath : null) }) });
   const trends = createPhoneTrend({ phone, calendar });
   const links = createLinks({ store, auth, cache: createCache({ db: cacheDb, name: 'links', staleFor: cacheDb ? STALE_FOR : 0 }) });
   // Host → when its newest deploy of the last two days went live.
   async function newestDeploys() {
-    const day = (back) => new Date(Date.now() - back * 86_400_000).toLocaleDateString('en-CA');
+    const day = (back) => localDay(Date.now() - back * 86_400_000);
     const [{ events }, sites] = await Promise.all([calendar.events({ site: 'all', from: day(2), to: day(0) }), store.sites()]);
     const out = new Map();
     for (const e of events.filter((x) => x.kind === 'deploy' && x.at)) {
@@ -256,11 +301,27 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }
     return out;
   }
-  const feed = createFeed({ pictures: vitals.pictures, warnings: () => alerts.warnings(), links, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const feed = createFeed({ sales: appStore.sales, costs: createCosts({ hosting, databases }), numbers: ownNumbers, loose: payments.loose, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
+  const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), registeredOn: journey.registeredOn, posts, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const phoneSetup = createPhoneSetup({
+    store, auth, products, extensions, cache: sourceCache, find: createStoreSearch({ cache: sourceCache, fetchImpl }),
+    saved: (id) => engines.clearSite(id),
+    removed: (id) => { engines.clearSite(id); history.forget(id); },
+    listed: (id) => { if (isApp(id)) appStore.added(); },
+    github: {
+      source: async () => githubSource((await store.get()).sources),
+      available: () => connect.available('github'),
+      choose: githubReposUrl,
+      status: () => { const s = github.status(); return { ...s, login: s.login || (github.hasDb() ? githubStatus(github.dbPath).login : '') }; },
+      repos: () => (github.hasDb() ? githubRepoList(github.dbPath) : []),
+      sync: () => github.sync(),
+    },
+  });
+  const phoneConnect = createPhoneConnect({ store, connect, env, metrics: customMetrics, vercel, netlify, pages, fly, plausible, posthog, cloudflare: cloudflareAnalytics, bing, appStore, payments, posts });
   const phoneLens = createPhoneLens({ calendar, store, auth, links });
-  const story = createStory({ calendar, today: () => new Date().toLocaleDateString('en-CA') });
-  const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => new Date().toLocaleDateString('en-CA') }) });
+  const story = createStory({ calendar, today: () => localDay() });
+  const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => localDay() }) });
   // Diagnose: run a check on one page; each run lands on that page's timeline.
   const diagnose = createDiagnose({ store, editor, vitals, hub: searchHub, fetchImpl });
   // A page's timeline (server/page-events.mjs): its visits, commits, notes and to-dos as one list of events.
@@ -320,13 +381,16 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...pageJourneyRoutes({ journey: pageJourney, siteOr404 }),
     ...vercelRoutes({ vercel, store, siteOr404, auth }),
     ...hostingRoutes({ hosting, siteOr404 }),
-    ...databaseRoutes({ databases, siteOr404 }),
+    ...databaseRoutes({ databases, siteOr404, numbers: timelineJobs.byDatabase, notes: putOut }),
+    ...supabaseRoutes({ supabase }),
     ...appStoreRoutes({ appStore }),
     ...plausibleRoutes({ plausible, store, siteOr404, auth }),
     ...posthogRoutes({ posthog, store, siteOr404, auth }),
-    ...cloudflareRoutes({ cloudflareAnalytics, store, siteOr404, auth }),
+    ...cloudflareRoutes({ cloudflareAnalytics, store }),
     ...flyRoutes({ fly, store }),
     ...netlifyRoutes({ netlify, store }),
+    ...cloudflarePagesRoutes({ pages, store }),
+    ...paymentRoutes({ payments }),
     ...firebaseRoutes({ firebase }),
     ...aiSearchRoutes({ aiSearch, siteOr404 }),
     ...analystRoutes({ analyst, siteOr404 }),
@@ -340,6 +404,9 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...phoneRoutes({ phone, lens: phoneLens, analyst }),
     ...phoneTrendRoutes({ trends }),
     ...phoneNewsRoutes({ phoneNews }),
+    ...phoneHomeRoutes({ phoneHome }),
+    ...phoneSetupRoutes({ phoneSetup }),
+    ...phoneConnectRoutes({ phoneConnect }),
     ...storyRoutes({ story, siteOr404 }),
     ...todoRoutes({ todos }),
     ...nextStepRoutes({ story, engines, outcomes, posts, store, siteOr404 }),
@@ -447,9 +514,11 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         vercel: { source: vercelStatus.tokenSource, login: vercelStatus.login, error: vercelStatus.lastError },
         plausible: { source: plausibleStatus.keySource, baseUrl: plausibleStatus.baseUrl, error: plausibleStatus.lastError },
         posthog: { source: posthogStatus.keySource, projectId: posthogStatus.projectId || '', baseUrl: posthogStatus.baseUrl, error: posthogStatus.lastError || '' },
-        cloudflare: await cloudflareAnalytics.status().then((c) => ({ source: c.tokenSource, accountId: c.accountId || '', error: c.lastError || '' })).catch(() => ({ source: '' })),
+        cloudflare: await cloudflareAnalytics.status().then((c) => ({ source: c.tokenSource, error: c.lastError || '' })).catch(() => ({ source: '' })),
         fly: await fly.status().then((f) => ({ source: f.tokenSource, login: f.login, orgs: f.orgs.length, error: f.lastError })).catch(() => ({ source: '' })),
         netlify: await netlify.status().then((n) => ({ source: n.tokenSource, login: n.login, error: n.lastError })).catch(() => ({ source: '' })),
+        cloudflarePages: await pages.status().then((p) => ({ source: p.tokenSource, error: p.lastError })).catch(() => ({ source: '' })),
+        payments: Object.fromEntries(await Promise.all(payments.keys.map(async (key) => [key, await payments.status(key)]))),
         appStore: await appStore.status(),
         // Each tracked extension or app, as its own row on Connections.
         extensions: {
@@ -465,7 +534,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         bing: { source: src.bingApiKey ? 'settings' : src.bingOAuth?.refreshToken ? 'oauth' : from('', env.BING_WEBMASTER_KEY) },
         anthropic: { source: from(src.anthropicKey, env.ANTHROPIC_API_KEY), weekly: Boolean(saved.aiSearch?.weekly) },
         openrouter: {
-          source: from(src.openrouterKey, env.OPENROUTER_API_KEY),
+          source: src.openrouterKey && saved.aiSearch?.openrouterVia === 'oauth' ? 'oauth' : from(src.openrouterKey, env.OPENROUTER_API_KEY),
           on: ENGINES.filter((e) => e.via === 'openrouter' && { ...ENGINE_ON, ...(saved.aiSearch?.engines || {}) }[e.key]).map((e) => e.label),
         },
         customMetrics: {
@@ -492,7 +561,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }],
     // What Claude can do over MCP: each tool's name, what it says it does, and whether it changes anything.
     ['GET', /^\/api\/mcp\/tools$/, async () => ({
-      tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description, writes: Boolean(t.write) })),
+      tools: MCP_TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, writes: Boolean(t.write) })),
       prompts: MCP_PROMPTS.map((p) => ({ name: p.name, description: p.description })),
     })],
     // What an MCP client needs to launch server/mcp.mjs with this install's
@@ -544,8 +613,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       const scope = await siteRepoScope(site);
       return { ...githubOverview(githubDb(), range, new Set(scope.repos)), scope };
     }],
-    // One issue or pull request with its text and comments: ?repo=me/app&number=12
-    ['GET', /^\/api\/github\/item$/, async ({ query }) => {
+    // One issue or pull request with its text and comments: ?repo=me/app&number=12. The phone asks for the same.
+    ['GET', /^\/api\/(github|phone)\/item$/, async ({ query }) => {
       const repo = query.get('repo') || '';
       const number = Number(query.get('number'));
       if (!Number.isInteger(number) || number < 1 || !githubOverview(githubDb(), '7d').repos.some((r) => r.name === repo)) throw new ValidationError('That isn’t an issue or pull request in your synced repos.');
@@ -560,7 +629,34 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         return { siteId: site.id, label: site.label || site.host, host: site.host || '', repos: scope.repos, note: scope.note };
       })),
     })],
-    ['GET', /^\/api\/github\/repo$/,async ({ query }) => githubRepo(githubDb(), query.get('name') || '', query.get('range') || '28d')],
+    // Every repo in a sentence, those with news first, and who waits for you. ?site= only that site's.
+    ['GET', /^\/api\/github\/stories$/, async ({ query }) => {
+      const site = query.get('site') && (await store.sites()).find((s) => s.id === query.get('site'));
+      const scope = site ? await siteRepoScope(site) : null;
+      const [path, names] = [githubDb(), scope && new Set(scope.repos)];
+      const all = githubOverview(path, query.get('range') || '28d', names);
+      const { range } = all;
+      const stars = githubStarDays(path, names && [...names], [addDays(range.start, -1), range.end]);
+      const { login, issues } = githubLastWords(path);
+      return { range, scope, blocked: all.issuesBlocked, ...repoStories(all, { starsBy: new Map(stars.repos.map((r) => [r.name, r.days])), people: stars.people, words: issues, login, today: range.end }) };
+    }],
+    // One repo told in full.
+    ['GET', /^\/api\/github\/story$/, async ({ query }) => {
+      const path = githubDb();
+      const x = githubRepo(path, query.get('name') || '', query.get('range') || '28d');
+      const { range, repo } = x;
+      const { name } = repo;
+      const { repos: [stars], people } = githubStarDays(path, [name], [addDays(range.start, -1), ...range.dates]);
+      const { login, issues } = githubLastWords(path);
+      const earlier = periodBefore(range);
+      const [was] = githubRepoSeries(path, [name], earlier);
+      const counted = (since) => since && since <= earlier.start;
+      const { repos: [wereStars] } = githubStarDays(path, [name], [addDays(earlier.start, -1), earlier.end]);
+      const [first, last] = wereStars.days;
+      const notes = await annotations.list({ from: addDays(range.start, -1), to: range.end, scopes: [`repo:${name}`] });
+      const before = { ...(Number.isFinite(first) && Number.isFinite(last) ? { stars: Math.max(0, last - first) } : {}), ...(counted(repo.since.downloads) ? { downloads: was.downloads } : {}), ...(counted(repo.since.traffic) ? { uniques: was.uniques } : {}) };
+      return { range, story: repoStory(x, { starDays: stars.days, who: people.filter((p) => p.at >= range.start), before, words: issues, login, today: range.end, notes }) };
+    }],
 
     ['GET', /^\/api\/extensions$/, async ({ query }) => {
       const range = historyRange(query.get('range') || '28d');
@@ -568,20 +664,34 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       // An app's downloads in the period go beside the extensions' users in the list.
       const list = await Promise.all((await extensions.list()).map(async (e) => {
         const app = isApp(e.id) ? await appStore.view(e.id, range) : null;
-        return { ...extensionView(e, range), ...(app ? app.status === 'ready' ? { downloads: app.downloads, downloadsBefore: app.previous, downloadDays: app.days } : { downloads: null } : {}) };
+        return { ...extensionView(e, range), story: storeStory(e, { range, today: range.end, app }) };
       }));
       return { range, extensions: list, login: { available: oauthAvailable, ...installs } };
     }],
-    ['POST', /^\/api\/extensions$/, async ({ body }) => extensions.add(body.id, body.label, body.store)],
+    // One listing told in full: its downloads from Apple, or its installs from its store page's Analytics.
+    ['GET', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})\/story$/, async ({ match, query }) => {
+      const range = historyRange(query.get('range') || '28d');
+      const ext = (await extensions.list()).find((e) => e.id === match[1]);
+      if (!ext) throw new SourceError('Unknown extension.', { kind: 'notfound' });
+      const { oauthAvailable, installs: login = null } = await auth.status();
+      const notes = await annotations.list({ from: addDays(range.start, -1), to: range.end, scopes: [`ext:${ext.id}`] });
+      const more = { range, today: range.end, notes, login: { available: oauthAvailable, ...login } };
+      if (isApp(ext.id)) {
+        await appStore.freshen();
+        more.app = await appStore.view(ext.id, range);
+      } else if ((ext.store || 'chrome') === 'chrome') {
+        try { more.installs = await listingNumbers(ext.id, range, query.has('fresh')); } catch (err) { more.installsError = { kind: err.kind || '', message: err.message, hint: err.hint || '' }; }
+      }
+      return { range, story: storeStory(ext, more) };
+    }],
+    ['POST', /^\/api\/extensions$/, async ({ body }) => { const it = await extensions.add(body.id, body.label, body.store); if (isApp(it.id)) appStore.added(); return it; }],
     ['DELETE', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})$/, async ({ match }) => {
       await extensions.remove(match[1]);
       return { ok: true };
     }],
     ['GET', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})\/analytics$/, async ({ match, query }) => {
       const range = historyRange(query.get('range') || '28d');
-      const propertyId = await listingProperty(match[1]);
-      return sourceCache.wrap(`listing:${propertyId}:${range.key}:${range.end}`, 10 * 60_000, query.has('fresh'), async () =>
-        ({ range, ...(await listingAnalytics({ token: await auth.installsToken(), propertyId, range })) }));
+      return listingNumbers(match[1], range, query.has('fresh'));
     }],
     ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12}|ios-\d{5,12})\/refresh$/, async ({ match }) => extensions.snapshot(match[1])],
     ['POST', /^\/api\/extensions\/([a-p]{32}|firefox-\d{1,12})\/import$/, async ({ match, body }) => extensions.importCsv(match[1], body.filename, body.csv)],
@@ -606,8 +716,14 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       bing: connect.available('bing'),
       vercel: connect.available('vercel'),
       github: connect.available('github'),
+      posthog: connect.available('posthog'),
+      plausible: connect.available('plausible'),
+      netlify: connect.available('netlify'),
+      cloudflare: connect.available('cloudflare'),
+      openrouter: connect.available('openrouter'),
+      supabase: connect.available('supabase'),
       // Where to add or remove repos once GitHub is connected.
-      githubRepos: connect.available('github') ? `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new` : '',
+      githubRepos: githubReposUrl(),
     })],
     ['GET', /^\/api\/google\/bq-export$/, async ({ query }) => {
       const property = String(query.get('property') || '');
@@ -818,7 +934,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     if (url.pathname === '/auth/google') {
       try {
         // ?add=bigquery,logging asks for those permissions too; ?for=installs is the second sign-in.
-        res.writeHead(302, { Location: auth.startUrl(String(url.searchParams.get('add') || '').split(','), { installs: url.searchParams.get('for') === 'installs' }) }).end();
+        res.writeHead(302, { Location: await auth.startUrl(String(url.searchParams.get('add') || '').split(','), { installs: url.searchParams.get('for') === 'installs' }) }).end();
       } catch (err) {
         redirectWithError(res, appUrl, err.message);
       }
@@ -836,18 +952,19 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }
 
     // "Connect Bing" / "Connect Vercel": out to the provider and back.
-    const linking = url.pathname.match(/^\/auth\/(bing|vercel|github)(\/callback)?$/);
+    const linking = url.pathname.match(LINKING);
     if (linking) {
       const [, name, callback] = linking;
       try {
-        if (!callback) return res.writeHead(302, { Location: connect.startUrl(name) }).end();
+        if (!callback) return res.writeHead(302, { Location: await connect.startUrl(name) }).end();
         const result = await connect.finish(name, url.searchParams);
         if (result?.next) return res.writeHead(302, { Location: result.next }).end();
         if (name === 'github') {
           github.reset();
           github.sync().catch(() => {});
-        } else (name === 'bing' ? bing : vercel).reset();
-        res.writeHead(302, { Location: `${appUrl}#/settings?i=${name}` }).end();
+        } else ({ bing, vercel, posthog, plausible, netlify, cloudflare: cloudflareAnalytics, supabase: databases })[name]?.reset();
+        // Supabase comes back to its list of projects, to pick from.
+        res.writeHead(302, { Location: `${appUrl}#/${name === 'supabase' ? 'account?i=metrics&source=new&platform=supabase' : `settings?i=${name}`}` }).end();
       } catch (err) {
         console.error(`[connect ${name}]`, err.message);
         redirectWithError(res, appUrl, err.message);
@@ -868,16 +985,6 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       }).end(icon.body);
     }
 
-    // What a site looked like after a deploy, for its post in the feed (server/site-pictures.mjs).
-    const pictureMatch = req.method === 'GET' && url.pathname.match(/^\/api\/sites\/([\w-]+)\/picture$/);
-    if (pictureMatch) {
-      const site = await store.site(pictureMatch[1]);
-      const at = Number(url.searchParams.get('at')) || 0;
-      const picture = site?.demo ? await samplePicture(at) : site?.host ? vitals.picture(site.host, at) : null;
-      if (!picture) return res.writeHead(404, { 'Cache-Control': 'private, max-age=60' }).end();
-      return res.writeHead(200, { 'Content-Type': picture.type, 'Cache-Control': 'private, max-age=2592000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).end(picture.body);
-    }
-
     if (url.pathname.startsWith('/api/')) {
       // CSRF guard: state-changing calls need a header a cross-site form cannot send.
       if (req.method !== 'GET' && req.headers['x-studio'] !== '1') return send(res, 403, { error: 'Missing X-Studio header.' });
@@ -888,7 +995,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       const ctx = { wait: req.headers['x-studio-wait'] === '1', stale: false, refreshes: [] };
       try {
         const body = req.method === 'GET' ? {} : await readJson(req);
-        const data = await requestContext.run(ctx, () => route[2]({ match: url.pathname.match(route[1]), query: url.searchParams, body, req }));
+        const data = await requestContext.run(ctx, () => inZone(req.headers['x-studio-zone'], () => route[2]({ match: url.pathname.match(route[1]), query: url.searchParams, body, req, gone: () => whenGone(res) })));
         return send(res, 200, data ?? {}, ctx.stale ? { 'X-Studio-Stale': '1' } : {});
       } catch (err) {
         return sendError(res, err);
@@ -898,7 +1005,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     return serveStatic(url.pathname, res, dataTag);
   }
 
-  return { handle, store, auth, todos, engines, extensions, appStore, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, hosting, databases, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs };
+  return { handle, store, auth, todos, engines, extensions, appStore, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, hosting, databases, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs, payments };
 }
 
 // Calls handle() as if over HTTP and returns a fetch Response.
@@ -952,6 +1059,13 @@ async function readJson(req) {
 function send(res, status, data, headers = {}) {
   res.writeHead(status === 502 ? 424 : status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(data));
+}
+
+// Aborts when whoever asked leaves before the answer, for work worth stopping then.
+function whenGone(res) {
+  const left = new AbortController();
+  res.once?.('close', () => { if (!res.writableEnded) left.abort(); });
+  return left.signal;
 }
 
 function sendError(res, err) {
@@ -1022,6 +1136,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const app = createApp({ port });
   app.extensions.start();
   app.appStore.start();
+  app.payments.start();
   app.github.start();
   app.vitals.start();
   app.alerts.start();

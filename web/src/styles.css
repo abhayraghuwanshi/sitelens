@@ -68,6 +68,8 @@
   --font: "Google Sans Variable", "Google Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   /* Page titles, event titles and headline figures. */
   --display: var(--font);
+  /* The people in the feed (components/crowd). Yellow is somebody new. */
+  --crowd-shadow: #d9dcdb; --crowd-legs: #59648a; --crowd-coat: #2b3150; --crowd-head: #c9cfdc; --crowd-hair: #14161f; --crowd-new: #ffcf33; --crowd-thing: #aab4c5; --crowd-shade: rgba(12, 14, 28, .24); --crowd-dark: #0f1118;
   /* Type scale: every font-size in the app is one of these. */
   --text-xs: 11px;
   --text-sm: 12px;
@@ -122,6 +124,7 @@
     --seq-5: #2a9a8c;
     --seq-6: #5fbfb1;
     --seq-7: #9ad9cf;
+    --crowd-shadow: #0c0c0b; --crowd-coat: #98a3c7; --crowd-head: #eef0f7; --crowd-hair: #3a425e; --crowd-thing: #7681a5;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-pop: 0 12px 32px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.35);
   }
@@ -164,6 +167,7 @@
   --seq-5: #2a9a8c;
   --seq-6: #5fbfb1;
   --seq-7: #9ad9cf;
+  --crowd-shadow: #0c0c0b; --crowd-coat: #98a3c7; --crowd-head: #eef0f7; --crowd-hair: #3a425e; --crowd-thing: #7681a5;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-pop: 0 12px 32px -8px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.35);
 }
@@ -177,7 +181,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--accent-ink); text-decoration: none; }
-a:hover { text-decoration: underline; }
+/* Only a link that is plain words: under a whole row or card it would run below every line inside. */
+a:hover:not(:has(*)) { text-decoration: underline; }
 button, input, select, textarea { font: inherit; color: inherit; }
 code, .mono { font-family: var(--mono); font-size: var(--text-sm); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
@@ -238,6 +243,12 @@ input[type="text"], input[type="search"], input[type="password"], input[type="nu
   font: inherit; font-size: var(--text-md);
 }
 input:not([type="checkbox"]):not([type="radio"]), select { height: 34px; box-sizing: border-box; }
+/* One arrow for every menu, with room around it: the browser's own sits on the edge. */
+select:not([multiple]):not([size]):not(.tl-goal-metric) {
+  appearance: none; padding-right: 30px; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='gray' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center;
+}
 input::placeholder { color: var(--text-3); }
 /* Label text with an inline hint ("optional"), so fields in a grid stay aligned. */
 label.field .field-label { display: flex; align-items: baseline; gap: 6px; }
@@ -558,12 +569,7 @@ button.pp-num[aria-pressed="true"] { background: var(--accent-soft); }
 .claude-comment header b { font-weight: 600; text-wrap: balance; }
 .claude-mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--claude); color: var(--surface); margin-top: 1px; }
 .claude-meta { font-size: var(--text-xs); color: var(--text-3); padding-left: 26px; }
-.claude-body { padding-left: 26px; font-size: var(--text-md); line-height: 1.55; color: var(--text-2); }
-.claude-body p, .claude-body ul, .claude-body ol { margin: 6px 0 0; }
-.claude-body p { white-space: pre-line; overflow-wrap: anywhere; }
-.claude-body li { margin-top: 3px; overflow-wrap: anywhere; }
-.claude-body .claude-h { font-weight: 600; color: var(--text); }
-.claude-body ul, .claude-body ol { padding-left: 18px; }
+.claude-body { display: grid; gap: 8px; padding-left: 26px; font-size: var(--text-md); line-height: 1.55; color: var(--text-2); }
 .back-link { display: inline-block; margin-bottom: 12px; font-size: var(--text-md); }
 .integration-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .integration {

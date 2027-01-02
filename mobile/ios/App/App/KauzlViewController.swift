@@ -16,6 +16,11 @@ class KauzlViewController: CAPBridgeViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Before a page has drawn, the launch screen's colour, light or dark. The config can only hold one.
+        if let page = UIColor(named: "Sky") {
+            webView?.backgroundColor = page
+            webView?.scrollView.backgroundColor = page
+        }
         // iPhone fades this colour in behind the clock, so it follows the page's own (theme-color).
         tint = webView?.observe(\.themeColor) { web, _ in
             guard let color = web.themeColor else { return }

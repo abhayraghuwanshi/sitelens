@@ -15,7 +15,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import { ValidationError } from './store.mjs';
-import { localDay } from './alerts.mjs';
+import { localDay, localHour } from './day.mjs';
 import { sourceFamily } from './journey.mjs';
 import { metricTotal } from './custom-metrics.mjs';
 
@@ -93,6 +93,8 @@ export function shiftRows(current, previous, { key = (r) => r.key, scale = 1 } =
 
 const num = (v) => Math.round(Number(v) || 0).toLocaleString('en-US');
 const pct = (v) => `${Math.round(Math.abs(v) * 100)}%`;
+// Cloudflare counts visits, not people.
+const countsPeople = (ga) => [...ga.values()].some((v) => v.users);
 const signed = (v) => `${v >= 0 ? '+' : '−'}${num(Math.abs(v))}`;
 
 // The day as a few plain sentences. Every input is optional.
@@ -287,6 +289,9 @@ function timelineAlert({ id, title, detail, rule, direction, link, value, baseli
 /* ---------- The service ---------- */
 
 export function createCalendar({ store, history, annotations, extensions = null, githubDbPath = () => null, adDays = null, goalDays = null, customMetrics = null, citationDays = null, jobSeries = null, bingDays = null, ignoredMentions = null, now = () => Date.now() }) {
+  // Whether anything counts this site's visits: Google Analytics, or what history found.
+  const counts = async (site) => Boolean(site.demo || site.propertyId || (await history.via?.(site)));
+
   // Which sites, repos and extensions a view covers. 'all' = every real site
   // (the sample only when there's nothing else); a site adds its product's repos and extensions.
   async function scope(siteParam = 'all') {
@@ -295,14 +300,16 @@ export function createCalendar({ store, history, annotations, extensions = null,
       const real = all.filter((s) => !s.demo);
       return { key: 'all', sites: real.length ? real : all.filter((s) => s.demo), repos: null, extIds: null, scopes: null };
     }
+    // A product without a website is a place of its own: its apps and repos, and no visits.
+    const alone = /^product:/.test(siteParam);
     const site = all.find((s) => s.id === siteParam);
-    if (!site) throw new ValidationError('Unknown site.');
-    const products = ((await store.get()).products || []).filter((p) => p.siteId === site.id);
+    const products = ((await store.get()).products || []).filter((p) => (alone ? `product:${p.id}` === siteParam : p.siteId === site?.id));
+    if (alone ? !products.length : !site) throw new ValidationError('Unknown site.');
     const repos = [...new Set(products.flatMap((p) => p.repos || []))];
     const extIds = [...new Set(products.flatMap((p) => p.extensionIds || []))];
     return {
-      key: site.id, sites: [site], repos, extIds,
-      scopes: [`site:${site.id}`, ...repos.map((r) => `repo:${r}`), ...extIds.map((e) => `ext:${e}`)],
+      key: siteParam, sites: site ? [site] : [], repos, extIds,
+      scopes: [...(site ? [`site:${site.id}`] : []), ...repos.map((r) => `repo:${r}`), ...extIds.map((e) => `ext:${e}`)],
     };
   }
 
@@ -310,8 +317,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
 
   function demoSeries(site, from, to) {
     const today = localDay(now());
-    const t = new Date(now());
-    const elapsed = (t.getHours() * 60 + t.getMinutes()) / 1440;
+    const elapsed = localHour(now()) / 24;
     const ga = new Map();
     for (let d = from; d <= to; d = addDays(d, 1)) {
       const v = demoDay(site.id, d);
@@ -401,6 +407,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     let searchLast = '';
     let hasSearch = false;
     let hasTraffic = false;
+    let hasUsers = false;
     if (days[0] <= today) {
       const results = await Promise.all(sc.sites.map(async (s) => {
         try {
@@ -413,6 +420,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
       for (const r of results.filter(Boolean)) {
         if (r.ga) {
           hasTraffic = true;
+          hasUsers ||= countsPeople(r.ga);
           for (const [d, v] of r.ga) {
             sessions.set(d, (sessions.get(d) || 0) + (v.sessions || 0));
             users.set(d, (users.get(d) || 0) + (v.users || 0));
@@ -442,7 +450,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
         future,
         partial: date === today,
         sessions: value,
-        users: future || !hasTraffic ? null : users.get(date) || 0,
+        users: future || !hasUsers ? null : users.get(date) || 0,
         baseline: baseline === null ? null : Math.round(baseline),
         change: t.change,
         tone: t.tone,
@@ -515,12 +523,12 @@ export function createCalendar({ store, history, annotations, extensions = null,
       if (ga) {
         const series = new Map([...ga].map(([d, v]) => [d, v.sessions || 0]));
         out.sessions = series.get(date) || 0;
-        out.users = ga.get(date)?.users || 0;
+        out.users = countsPeople(ga) ? ga.get(date)?.users || 0 : null;
         out.baseline = weekdayBaseline(series, date, { start: from });
         out.trend = [...Array(29)].map((_, i) => addDays(date, i - 28)).map((d) => ({ date: d, sessions: series.get(d) || 0 }));
         if (detail && out.sessions + (out.baseline || 0) > 0) {
           const before = (rows) => rows.reduce((a, r) => a + r.value, 0);
-          const byHour = (d) => (site.demo ? demoHours(site.id, d, d === today ? (now() - new Date(now()).setHours(0, 0, 0, 0)) / 3_600_000 : 24)
+          const byHour = (d) => (site.demo ? demoHours(site.id, d, d === today ? localHour(now()) : 24)
             : history.hours ? history.hours(site, d).catch(() => null) : null);
           const [src, land, ctry, hrs, one, two] = await Promise.all([
             breakdown(site, date, 'source'), breakdown(site, date, 'page'),
@@ -631,6 +639,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const add = (map, d, v) => map.set(d, (map.get(d) || 0) + (v || 0));
     const errors = [];
     let hasTraffic = false;
+    let hasUsers = false;
     let hasSearch = false;
     let searchLast = '';
     for (const s of sc.sites) {
@@ -638,6 +647,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
         const { ga, sc: search } = await siteSeries(s, lookback, r.to);
         if (ga) {
           hasTraffic = true;
+          hasUsers ||= countsPeople(ga);
           for (const [d, v] of ga) {
             add(sums.sessions, d, v.sessions);
             add(sums.users, d, v.users);
@@ -672,7 +682,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
         date: d,
         weekday: weekdayName(d),
         sessions,
-        users: hasTraffic ? sums.users.get(d) || 0 : null,
+        users: hasUsers ? sums.users.get(d) || 0 : null,
         views: hasTraffic ? sums.views.get(d) || 0 : null,
         baseline: baseline === null ? null : Math.round(baseline),
         change: t.change === null || !Number.isFinite(t.change) ? null : Math.round(t.change * 1000) / 1000,
@@ -720,7 +730,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
     const blocked = [];
     const citationDates = new Set();
     for (const s of sc.sites) {
-      if (!['goal', 'citation', 'metric', 'job', 'bing'].includes(by) && !s.demo && (by === 'query' ? !s.searchSite : !s.propertyId)) continue;
+      if (!['goal', 'citation', 'metric', 'job', 'bing'].includes(by) && !s.demo && (by === 'query' ? !s.searchSite : !(await counts(s)))) continue;
       try {
         let found;
         if (by === 'bing') {
@@ -740,7 +750,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
           for (const feed of feeds) {
             const key = multi ? `${s.label} ${feed.id}` : feed.id;
             cur.set(key, 0);
-            goalMeta.set(key, { label: multi ? `${s.label} ${feed.label}` : feed.label, sparse: true, summary: 'latest' });
+            goalMeta.set(key, { label: multi ? `${s.label} ${feed.label}` : feed.label, sparse: true, summary: feed.summary || 'latest', ...(feed.currency ? { currency: feed.currency } : {}) });
             const points = Object.entries(feed.points || {}).sort(([a], [b]) => a.localeCompare(b));
             metricTotals.set(key, {
               value: points.findLast(([date]) => date >= r.from && date <= r.to)?.[1] ?? null,
@@ -832,7 +842,7 @@ export function createCalendar({ store, history, annotations, extensions = null,
       from: r.from, to: r.to, previous: { from: prevFrom, to: addDays(r.from, -1) }, site: sc.key, by,
       ...(daily ? { dates } : {}),
       metric: by === 'bing' ? 'clicks' : by === 'job' || by === 'metric' ? 'value' : by === 'citation' ? 'answers' : by === 'query' ? 'clicks' : by === 'goal' ? 'people' : 'sessions',
-      note: by === 'bing' ? 'Daily search traffic reported by Bing Webmaster Tools.' : by === 'job' ? 'Saved values from Jobs.' : by === 'metric' ? 'Daily values from connected metrics.' : by === 'citation' ? 'Answers citing each domain. Days without checks are blank.' : by === 'goal' ? 'Daily counts by goal or metric.' : 'Stored per day as the top 100 rows, so long-tail totals are slightly low.',
+      note: by === 'bing' ? 'Daily search traffic reported by Bing Webmaster Tools.' : by === 'job' ? 'Your own numbers, from Sources.' : by === 'metric' ? 'Daily values from connected metrics.' : by === 'citation' ? 'Answers citing each domain. Days without checks are blank.' : by === 'goal' ? 'Daily counts by goal or metric.' : 'Stored per day as the top 100 rows, so long-tail totals are slightly low.',
       rows,
       errors,
       // Goals that are set but can't be read, and why.
@@ -840,19 +850,20 @@ export function createCalendar({ store, history, annotations, extensions = null,
     };
   }
 
-  async function rangeEvents({ from = '', to = '', site = 'all' } = {}) {
+  // `whole`: Claude's posts with everything in them, not only how they start.
+  async function rangeEvents({ from = '', to = '', site = 'all', whole = false } = {}) {
     const r = span(from, to);
     const sc = await scope(site);
     const [events, alerts, customTypes] = await Promise.all([eventsFor(sc, r.from, r.to), alertsFor(sc, r.from, r.to), annotations.customTypes?.(sc.scopes) || []]);
     return {
       from: r.from, to: r.to, site: sc.key,
-      events: events.map(({ id, date, at, label, kind, source, url, scope: sc2, page, author, body, eventType, value }) => ({ id, date, label, kind, source, url, scope: sc2, ...(kind === 'deploy' && at ? { at } : {}), ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, 400) : undefined } : {}) })),
+      events: events.map(({ id, date, at, label, kind, source, url, scope: sc2, page, author, body, eventType, value, first, version, notes, place, ...more }) => ({ id, date, label, kind, source, url, scope: sc2, ...(place ? { place } : {}), ...(first ? { first } : {}), ...(version ? { version } : {}), ...(notes ? { notes } : {}), ...(kind === 'deploy' && at ? { at } : {}), ...(kind === 'custom' ? { eventType, value, ...(body ? { body: String(body).slice(0, 400) } : {}) } : {}), ...(page ? { page } : {}), ...(author ? { author, body: body ? String(body).slice(0, whole ? undefined : 400) : undefined, ...(whole && kind === 'claude' ? { post: { ...more, body: body || '' } } : {}) } : {}) })),
       customTypes,
       alerts: alerts.map((a) => ({ ...timelineAlert(a), date: a.day, key: a.key, subject: a.subject, siteId: a.siteId || '', read: Boolean(a.read) })),
     };
   }
 
-  return { month, day, metrics, breakdown: rangeBreakdown, events: rangeEvents };
+  return { scope, month, day, metrics, breakdown: rangeBreakdown, events: rangeEvents, counts };
 }
 
 export function calendarRoutes({ calendar, history }) {

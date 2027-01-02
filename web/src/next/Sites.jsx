@@ -6,14 +6,14 @@ import { pushPanel } from './Panel.jsx';
 import { JourneyLine } from './Journeys.jsx';
 import { Widgets } from './Widgets.jsx';
 import { Composer } from './Composer.jsx';
-import { Feed, OpenSource, Products } from './Feed.jsx';
+import { Feed, Products } from './Feed.jsx';
 
 export const ADD_SITE = '#/account?tab=sites&edit=new';
 
 // All sites' home, the page you see when no site is picked. Laid out like a social home page:
 // the feed of what's new across every product is one column down the middle, from the very top,
-// with a box to add what you did. Left of it, and staying put while it scrolls: your products and
-// a few numbers as widgets. Right: journeys, what's waiting on you, your open-source repos, and
+// with a box to add what you did. Left of it, and staying put while it scrolls: your products, with
+// their open-source repos, and a few numbers as widgets. Right: journeys, what's waiting on you, and
 // small links to the docs. A narrower window puts the right column under the left one.
 // Picking a product opens its own Home, laid out the same way (ProductFeed.jsx).
 export function Sites({ sites, auth, viewer, browser = false, goals, name = '', onReload }) {
@@ -52,7 +52,6 @@ export function Sites({ sites, auth, viewer, browser = false, goals, name = '', 
               </section>
             )}
             <Waiting sites={sites} auth={auth} viewer={viewer} browser={browser} goals={goals} />
-            {!viewer && <OpenSource feed={feed} />}
             <nav class="nx-home-foot" aria-label="More">
               {!viewer && <a href="#/account?tab=integrations">Connections</a>}
               <a href={pushPanel({ kind: 'doc', key: 'how' })}>How Kauzl works</a>
@@ -72,7 +71,7 @@ export function useStay(ref) {
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof ResizeObserver !== 'function') return undefined;
-    const set = () => el.style.setProperty('--stay', `${Math.min(0, innerHeight - el.offsetHeight - 84)}px`);
+    const set = () => el.style.setProperty('--stay', `${Math.min(0, innerHeight - el.offsetHeight - 32)}px`);
     const watch = new ResizeObserver(set);
     watch.observe(el);
     addEventListener('resize', set);

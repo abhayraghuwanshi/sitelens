@@ -27,7 +27,7 @@ export function LinkSheet({ is, link, graph, close }) {
               </>
             )}
         </div>
-        <div class="thing-to"><button type="button" class="wide main" onClick={() => graph({ site: link.site, metric: 'visits', look: 'link' })}>All your UTM links</button></div>
+        <div class="thing-to"><button type="button" class="wide main" onClick={() => graph({ site: link.site, metric: 'visits', list: 'link' })}>All your UTM links</button></div>
       </div>
     </div>
   );

@@ -1,9 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFeed, createFeed, followed, mainResult, readChange } from '../server/feed.mjs';
-import { SOURCES, isFrom, logosOf, placeName, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
+import { SOURCES, isFrom, logosOf, aroundText, afterText, lookOf, newsLook } from '../shared/sitelens/news.js';
 import { setHomeRepo, showsOnHome } from '../server/home-repos.mjs';
+import { todaySoFar } from '../server/feed-today.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
+import { openWritable } from '../server/github-sync.mjs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const shop = { key: 'site:s1', label: 'Shop', site: 's1' };
 const ownerOf = () => shop;
@@ -77,6 +82,34 @@ test('the feed lists products without a site, and gives what they share to one p
   // A product that is only one listing opens that listing's page.
   assert.deepEqual(out.products.map((p) => p.href ?? null), [null, null, '#/extensions?item=own']);
   assert.deepEqual(out.errors, ['Lab: no access']);
+});
+
+test('each repo on Home says whose it is: a site’s, a product’s without one, or nobody’s', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'studio-feed-'));
+  try {
+    const path = join(dir, 'github.db');
+    const db = openWritable(path);
+    ['me/desk', 'me/lab', 'me/dotfiles'].forEach((name, i) => {
+      db.prepare('INSERT INTO repos (id, name, private) VALUES (?, ?, 0)').run(i + 1, name);
+      db.prepare("INSERT INTO repo_stats (repo_id, date, stars) VALUES (?, '2026-12-28T00:00:00Z', ?)").run(i + 1, 9 - i);
+    });
+    db.close();
+    const none = async () => ({ goals: [], rows: [] });
+    const out = await createFeed({
+      store: { sites: async () => sites, get: async () => ({ homeRepos: { 'me/desk': true, 'me/lab': true, 'me/dotfiles': true } }) }, extensions: { list: async () => [{ id: 'own', store: 'chrome', title: 'Lab for Chrome', history: [{ date: '2026-12-27', users: 9 }, { date: '2026-12-28', users: 12, rating: 4.5, ratings: 2 }] }] },
+      products: { list: async () => [{ id: 'desk', label: 'Desk', siteId: 'a', repos: ['me/desk'], extensionIds: [] }, { id: 'lab', label: 'Lab', siteId: '', repos: ['me/lab'], extensionIds: ['own'] }] },
+      calendar: { events: async () => ({ events: [], alerts: [] }) },
+      outcomes: { claims: async () => new Map([['stars:me/desk', 'a']]), goalDays: none, productDays: none },
+      githubDbPath: () => path, today: () => '2026-12-28',
+    }).get();
+    assert.deepEqual(out.openSource.map((r) => [r.short, r.owner]), [['desk', 'site:a'], ['lab', 'product:lab'], ['dotfiles', 'repo:me/dotfiles']]);
+    // The keys Home's products go by.
+    assert.deepEqual(out.products.map((p) => p.key), ['site:b', 'site:a', 'product:lab']);
+    // Each has its store listings, with what the store last said.
+    assert.deepEqual(out.products.map((p) => p.stores), [[], [], [{ id: 'own', name: 'Lab for Chrome', via: ['chromewebstore'], users: 12, usersPlus: false, rating: 4.5, ratings: 2 }]]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('Home starts with your own starred public repos, and your switch wins', async () => {
@@ -195,6 +228,41 @@ test('what you note yourself is its own post, apart from the day’s alerts', ()
 });
 
 test('in one product’s feed a post is from the place it came from', () => {
-  assert.deepEqual([placeName('@supabase'), placeName('@github @reddit'), placeName('')], [['@supabase', ''], ['@github', '@reddit'], ['Kauzl', '']]);
   assert.deepEqual([logosOf(['googleanalytics', 'fly']), logosOf(undefined)], [['analytics', 'fly'], []]);
+});
+
+test('an app you just added is in the feed from its first day, and nothing is told twice', async () => {
+  const app = { id: 'own', store: 'appstore', label: 'Lab', released: '2026-03-01', versions: [{ version: '1.1', date: '2026-12-20', notes: 'Dark mode' }, { version: '1.0', date: '2026-03-01', notes: '' }], history: [{ date: '2026-12-26', users: null, rating: 5, ratings: 3, version: '1.1' }] };
+  const none = { goals: [], rows: [] };
+  const world = ({ events = [], added = '2026-12-26' } = {}) => createFeed({
+    store: { sites: async () => [{ id: 'demo', label: 'Sample', demo: true }], get: async () => ({}) }, products: { list: async () => [{ id: 'lab', label: 'Lab', siteId: '', repos: [], extensionIds: ['own'] }] },
+    extensions: { list: async () => [{ ...app, history: [{ ...app.history[0], date: added }] }] },
+    calendar: { events: async () => ({ events, alerts: [] }) }, outcomes: { claims: async () => new Map(), goalDays: async () => none, productDays: async () => none }, today: () => '2026-12-28',
+  });
+  const { apps } = await world().get();
+  assert.deepEqual(apps.map((a) => [a.about, a.date, a.product.label, a.source, a.via[0]]), ['first', 'version', 'ratings'].map((x) => [x, '2026-12-26', 'Lab', 'app', 'appstore']));
+  assert.deepEqual([apps[1].quote, apps[2].figure, apps[2].text], ['Dark mode', { value: '5', label: 'Out of 5, from 3 ratings' }, '']);
+  assert.equal(apps[0].link, '#/extensions?item=own');
+  // Its newest version is a post of its own already.
+  const out = { id: 'cws-own-1.1', date: '2026-12-20', kind: 'extension', label: 'Lab v1.1', scope: 'ext:own' };
+  assert.deepEqual((await world({ events: [out] }).get()).apps.map((a) => a.about), ['first', 'ratings']);
+  // Long added, it says one thing while there's no news, and nothing once there is; its own feed has room.
+  const old = { added: '2026-08-01' };
+  assert.deepEqual((await world(old).get()).apps.map((a) => a.about), ['first']);
+  assert.deepEqual((await world({ ...old, events: [out] }).get()).apps, []);
+  assert.deepEqual((await world({ ...old, events: [out] }).get({ of: 'product:lab' })).apps.map((a) => a.about), ['first', 'ratings']);
+});
+
+test('today so far has each site’s visits and what was counted today, and says which posts it tells', () => {
+  const today = '2026-12-28';
+  const lab = { key: 'site:s2', label: 'Lab', site: 's2' };
+  const item = (product, date, ...entries) => ({ id: `${date}:result:${product.key}`, date, kind: 'result', product, entries });
+  const items = [item(shop, today, { label: 'Went live', value: 3, source: 'web', via: ['googleanalytics'] }), item(lab, today, { label: 'Downloads', value: 48, source: 'github', via: ['github'] }), item(lab, today, { label: 'App Store', value: 9, currency: 'USD' }), item(shop, '2026-12-27', { label: 'Went live', value: 10, source: 'web' })];
+  const sites = [{ product: lab, days: [{ date: today, sessions: 0 }] }, { product: shop, days: [{ date: '2026-12-27', sessions: 30 }, { date: today, sessions: 9 }] }];
+  const rows = todaySoFar({ sites, items, today });
+  assert.deepEqual(rows.map((r) => [r.title, r.sub, r.value, r.link, r.item]), [
+    ['Shop', '', '9 visits', '#/site/s1/traffic', ''], ['3 people went live', 'Shop', '', '', items[0].id], ['Lab was downloaded 48 times', '', '', '', items[1].id],
+  ]);
+  assert.deepEqual(todaySoFar({ sites: [sites[1]], items: [], today, own: true }).map((r) => [r.title, r.value]), [['Visits', '9']]);
+  assert.deepEqual(todaySoFar({ sites: [sites[0]], items: [], today }), []);
 });

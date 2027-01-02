@@ -33,15 +33,14 @@ function fakePostHog() {
     if (sql.includes('properties.$host AS host')) {
       return json(200, { results: POSTHOG_SITES.map((s) => [s.host, s.views]), columns: ['host', 'views'] });
     }
-    // Per-session bounce rows.
+    // Sessions a day, and how many saw one page.
     if (sql.includes('GROUP BY session')) {
       return json(200, {
         results: [
-          ['a', '2026-10-28', 1],
-          ['b', '2026-10-30', 3],
-          ['c', '2026-10-30', 1],
+          ['2026-10-28', 1, 1],
+          ['2026-10-30', 2, 1],
         ],
-        columns: ['session', 'day', 'views'],
+        columns: ['day', 'sessions', 'bounced'],
       });
     }
     // Daily visitors + pageviews.
@@ -157,6 +156,25 @@ test('analytics posts a HogQL query with Bearer auth and returns vercel-shaped d
     assert.match(pages.body.query.query, /properties\.\$pathname/);
     const refs = calls.find((c) => c.body?.query?.query?.includes('GROUP BY host'));
     assert.match(refs.body.query.query, /properties\.\$referring_domain/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('never more than three questions at once: PostHog keeps the rest waiting', async () => {
+  const { dir, store, fetchImpl } = await setup();
+  try {
+    let running = 0;
+    let most = 0;
+    const slow = async (...args) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return fetchImpl(...args);
+    };
+    const posthog = createPostHog({ store, env: {}, fetchImpl: slow, now: () => NOW });
+    await Promise.all([posthog.analytics('example.com', '28d'), posthog.analytics('example.com', '7d')]);
+    assert.equal(most, 3);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

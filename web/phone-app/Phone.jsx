@@ -1,109 +1,139 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api } from '../src/api.js';
+import { Add } from './Add.jsx';
 import { Ask } from './Ask.jsx';
-import { Bar } from './Bar.jsx';
-import { signOut, useData, useOld, warm } from './data.js';
+import { Bar, Panel } from './Bar.jsx';
+import { forgetNumbers, useData, useOld, warm } from './data.js';
 import { Goals } from './Goals.jsx';
-import { Glyph, ICON } from './looks.jsx';
-import { Slide, useLeaving } from './motion.jsx';
-import { News, newsPath } from './News.jsx';
+import { homePath } from './home.js';
+import { Home } from './Home.jsx';
+import { Leaving, still } from './motion.jsx';
 import { LimitSheet } from './LimitSheet.jsx';
 import { LinkSheet } from './LinkSheet.jsx';
-import { DESK, Empty, HOSTED, Trouble } from './states.jsx';
+import { useNav, Views } from './nav.jsx';
+import { Settings, SETUP } from './Settings.jsx';
+import { back, covers, cross, edit, isSetting, pageOf, pagesOf, push, root, set, shut, siteOf, start, stillOn, swap } from './stack.js';
+import { CAN_SET, DESK, Empty, Trouble } from './states.jsx';
 import { useSkin } from './skin.js';
-import { trendPath, Trends } from './Trends.jsx';
+import { ThingSheet } from './ThingSheet.jsx';
+import { Deep } from './TrendDeep.jsx';
+import { trendPath, Trends, useMenu } from './Trends.jsx';
 import { RANGES } from './trends.js';
 import { since } from './words.js';
 
-// `npm run phone` over Wi-Fi only lets a phone look and add to the timeline (server/phone-door.mjs).
-const CAN_SET = HOSTED || ['127.0.0.1', 'localhost'].includes(location.hostname);
-
-// The last view, so the app opens where you left it. Private windows may refuse storage.
+// What each tab was about, so the app opens on the same products. Private windows may refuse storage.
 const kept = () => { try { return JSON.parse(localStorage.getItem('kauzl-phone')) || {}; } catch { return {}; } };
 const keep = (v) => { try { localStorage.setItem('kauzl-phone', JSON.stringify(v)); } catch { /* fine without it */ } };
+function opening() {
+  const { of = '', site = 'all', metric = '', range } = kept();
+  return start({ of }, { site, metric, range: RANGES.some(([id]) => id === range) ? range : '28d' });
+}
 
-const q = (o) => new URLSearchParams(o).toString();
+// A limit and a link have sheets of their own; a post, a GitHub issue or anything else is read in one.
+const kindOf = (it) => (it.limit ? 'limit' : it.post || it.item || it.thing ? 'thing' : 'link');
+const top = (smooth) => scrollTo({ top: 0, behavior: smooth && !still() ? 'smooth' : 'auto' });
 
 export function Phone() {
-  const [view, setView] = useState(() => ({ site: 'all', metric: '', range: '28d', tab: 'home', ...kept() }));
-  const [panel, setPanel] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const [goaling, setGoaling] = useState(false);
-  const [asking, setAsking] = useState(null);
-  const [link, setLink] = useState(null);
-  const [shown, setShown] = useState(null); // stays while the sheet slides away
+  const { nav, page, sheet, go, root: me, slide } = useNav(opening);
   const [fresh, setFresh] = useState(0);
-  const set = (patch) => setView((v) => { const next = { ...v, ...patch }; keep({ site: next.site, metric: next.metric, range: next.range }); return next; });
-  // Home's feed is asked for with the menu, not after it: the app opens on it.
-  useState(() => { if (view.tab === 'home') warm(newsPath(view.site === 'all' ? '' : `site:${view.site}`)); });
-  const menu = useData(`/phone?${q({ site: view.site })}`);
+  const [home, trends] = [nav.home[0], nav.timeline[0]];
+  // Home is asked for with the menu, not after it: the app opens on it.
+  useState(() => warm(homePath(home.of)));
+  const menu = useData('/phone?site=all');
+  const setup = useData(CAN_SET && isSetting(page) ? SETUP : '');
+  // A product has one name, the one it has on Home.
+  const names = useData(homePath(home.of)).data?.products || [];
+  const named = (s) => ({ ...s, name: names.find((p) => p.key === `site:${s.id}` || p.key === s.id)?.name || s.name });
+  const sites = (menu.data?.sites || []).map(named);
+  const webs = sites.filter((s) => !s.alone); // goals and posts belong to a website
+  useSkin();
+  useEffect(() => keep({ of: home.of, site: trends.site, metric: trends.metric, range: trends.range }), [home.of, trends.site, trends.metric, trends.range]);
 
-  // A site that was removed, or a menu that no longer has the chosen number.
-  useEffect(() => { if (!menu.waiting && menu.error?.kind === 'validation' && view.site !== 'all') set({ site: 'all' }); }, [menu.error]);
-  const [last, setLast] = useState(null);
-  useEffect(() => { if (menu.data) setLast(menu.data); }, [menu.data]);
-  const numbers = menu.data?.numbers || last?.numbers || [];
-  const sites = menu.data?.sites || last?.sites || [];
-  // Opens on what matters: your first goal, else visits.
-  const metric = numbers.some((n) => n.id === view.metric) ? view.metric
-    : (numbers.find((n) => n.id.startsWith('goal:') && !n.quiet) || numbers.find((n) => n.id === 'visits') || numbers[0])?.id || '';
-  const range = RANGES.some(([id]) => id === view.range) ? view.range : '28d';
-  const trends = view.tab === 'timeline';
-  useSkin(trends);
+  // The bar and the panel are about the page they're on, also while Settings covers it.
+  const base = pagesOf(nav).findLast((e) => !covers(e)) || home;
+  const at = useMenu(base, menu.data);
+  const site = sites.find((s) => s.id === (base.page === 'trends' ? base.site : siteOf(base.of, sites)));
+  const web = webs.find((s) => s.id === site?.id);
+  const next = pageOf(cross(nav, nav.tab === 'home' ? 'timeline' : 'home', sites));
   useEffect(() => {
     // The other tab loads early, so changing to it is instant.
-    if (!metric || view.tab === 'settings') return undefined;
-    const next = trends ? newsPath(view.site === 'all' ? '' : `site:${view.site}`)
-      : trendPath({ site: view.site, metric, range });
-    const id = setTimeout(() => warm(next), 900);
+    if (covers(page) || !menu.data) return undefined;
+    const id = setTimeout(() => {
+      if (next.page === 'home') { warm(homePath(next.of)); return; }
+      warm(`/phone?${new URLSearchParams({ site: next.site })}`);
+      if (next.metric) warm(trendPath(next));
+    }, 900);
     return () => clearTimeout(id);
-  }, [metric, range, view.site, view.tab]);
-  const panelIs = useLeaving(panel, 180);
-  const addIs = useLeaving(adding, 260);
-  const goalsIs = useLeaving(goaling, 260);
-  const linkIs = useLeaving(Boolean(link), 260);
-  const askIs = useLeaving(Boolean(asking), 260);
-  // A row on Home opens its own site's number; going back to Home shows the sites you had there.
-  const open = (to) => { scrollTo(0, 0); set({ tab: 'timeline', look: '', ...to, from: view.site }); };
-  const show = (it) => { setShown(it); setLink(it); };
-  // A product on Home is the site you're looking at, on Trends too. One without a website, or a
-  // repo, is only on Home (`of`).
-  const look = (key) => { scrollTo(0, 0); set(key.startsWith('site:') ? { site: key.slice(5), of: '', from: '' } : { site: 'all', of: key, from: '' }); };
-  const go = (tab) => { if (tab !== view.tab) scrollTo(0, 0); set({ tab, look: '', ...(tab === 'home' && view.from ? { site: view.from, from: '' } : {}) }); setPanel(false); };
-  const pick = (id) => { scrollTo(0, 0); set({ metric: id }); setPanel(false); };
-  const site = sites.find((s) => s.id === view.site);
+  }, [nav.tab, page.id, next.of, next.site, Boolean(menu.data)]);
+
+  const close = () => go(shut);
+  const goBack = () => go(back);
+  const open = (entry) => go((s) => push(s, entry));
+  const show = (it) => open({ sheet: kindOf(it), it });
+  // A number opens as a page over the one you're on, never as the other tab.
+  // `asked`: it shows that number also when Trends has it turned off.
+  const graph = (to) => open({ page: 'trends', metric: 'visits', range: trends.range, ...to, asked: to.metric || 'visits' });
+  // Turned off while it's the number on screen: on to the first one left.
+  const turnedOff = (places, id) => go((s) => edit(s, (e) => (e.page === 'trends' && e.asked === id && places.includes(e.site || 'all') ? { ...e, asked: '', metric: e.metric === id ? '' : e.metric } : e)));
+  const ask = (topic) => open({ sheet: 'ask', topic, site: web?.id || 'all', name: site?.name || 'All sites' });
+  // Other choices on the page you're on start at its top.
+  const choose = (patch) => { top(); go((s) => set(s, patch)); };
+  const pick = (metric) => { top(); go((s) => set(shut(s), { metric })); };
+  const tap = (tab) => {
+    if (tab !== nav.tab) go((s) => cross(s, tab, sites));
+    else if (pagesOf(nav).length > 1) go(root);
+    else if (sheet) close();
+    else top(true);
+  };
+  // Added, connected or removed something: the numbers are asked for again. What's gone isn't looked at any more.
+  const changed = (gone) => {
+    forgetNumbers();
+    setFresh((n) => n + 1);
+    menu.retry();
+    if (gone) go((s) => edit(s, (e) => (e.of === gone ? { ...e, of: '' } : e.site === gone || `site:${e.site}` === gone ? { ...e, site: 'all' } : e)));
+  };
+  const start_ = CAN_SET ? () => open({ page: 'add' }) : null;
+
+  const draw = (e) => {
+    if (isSetting(e)) return <Settings here={e} canSet={CAN_SET} setup={setup} go={go} goals={(s) => open({ sheet: 'goals', site: s })} changed={changed} />;
+    if (e.page === 'deep') return <Deep {...e} sites={sites} show={show} back={goBack} go={(id, list) => graph({ site: id, list })} />;
+    if (menu.error && !menu.data) return <Trouble error={menu.error} retry={menu.retry} />;
+    if (!menu.data) return <div class="wait" role="status" aria-label="Loading" />;
+    if (e.page === 'home' && sites.length) return <Home of={e.of} sites={sites} look={(of) => choose({ of })} open={open} graph={graph} show={show} ask={ask} fresh={fresh} back={e.id === home.id ? null : goBack} add={sites.every((s) => s.id === 'demo') ? start_ : null} />;
+    if (!sites.length && !menu.data.numbers.length) return <Empty add={start_} />;
+    return (
+      <Trends here={e} all={menu.data} named={named} pick={pick} change={(patch) => go((s) => set(s, patch, e.id))} ask={ask} show={show} open={open}
+        back={e.id === trends.id || e.id === home.id ? null : goBack} every={e.id === page.id && sheet?.sheet === 'every'} setEvery={(on) => (on ? open({ sheet: 'every' }) : close())} />
+    );
+  };
+  const panel = sheet?.sheet === 'panel';
+  const of = (kind) => (sheet?.sheet === kind ? sheet : null);
 
   return (
-    <div class={trends ? 'phone on-trends' : 'phone'}>
-      <div class="sky" />
-      {view.tab === 'settings' ? <Settings />
-        : menu.error && !numbers.length ? <Trouble error={menu.error} retry={menu.retry} />
-        : view.tab === 'home' && sites.length ? <News of={view.site === 'all' ? view.of || '' : `site:${view.site}`} sites={sites} look={look} open={open} show={show} add={() => setAdding(true)} ask={setAsking} fresh={fresh} />
-          : !numbers.length ? (menu.data && !menu.waiting ? <Empty /> : <div class="wait" role="status" aria-label="Loading" />)
-            : <Trends site={view.site} siteName={site?.name || 'All your sites'} sites={sites} metric={metric} range={range} numbers={numbers} first={view.look} pick={pick} go={(id) => { scrollTo(0, 0); set({ site: id, metric: 'visits', of: '', from: '' }); }} ask={setAsking} show={show} />}
-      {panel && <button type="button" class="scrim" aria-label="Close" onClick={() => setPanel(false)} />}
-      {panelIs && (
-        <div class={`panel panel-${panelIs}`} role="group" aria-label="Sites, dates and settings">
-          <div class="strip">
-            <Slide on={`${view.site}${sites.length}`} />
-            {[{ id: 'all', name: 'All sites' }, ...sites].map((s) => <button type="button" key={s.id} class="site" aria-pressed={view.site === s.id} onClick={() => set({ site: s.id, of: '', from: '' })}>{s.name}</button>)}
-          </div>
-          {trends && metric !== 'live' && (
-            <div class="ranges"><Slide on={range} />{RANGES.map(([id, label]) => <button type="button" key={id} aria-pressed={range === id} onClick={() => set({ range: id })}>{label}</button>)}</div>
-          )}
-          <div class="panel-end">
-            <button type="button" class="to-settings" onClick={() => go('settings')}><Glyph d={ICON.settings} size={22} width={1.6} />Settings</button>
-            {CAN_SET && sites.length > 0 && <button type="button" class="to-settings" onClick={() => { setPanel(false); setGoaling(true); }}><Glyph d={ICON.goal} size={22} width={1.6} />Goals</button>}
-          </div>
-        </div>
-      )}
-      {view.tab !== 'settings' && <Old />}
-      <Bar tab={view.tab} go={go} numbers={numbers} metric={metric} pick={pick} site={site} panel={panel} toggle={() => setPanel(!panel)} />
-      {askIs && <Ask is={askIs} topic={asking} site={view.site} name={site?.name || 'All sites'} close={() => setAsking(null)} />}
-      {linkIs && shown.limit && <LimitSheet is={linkIs} w={shown.limit} close={() => setLink(null)} />}
-      {linkIs && !shown.limit && <LinkSheet is={linkIs} link={shown} graph={(to) => { setLink(null); open(to); }} close={() => setLink(null)} />}
-      {goalsIs && <Goals is={goalsIs} sites={sites} site={goaling?.id ? goaling : site} close={() => setGoaling(false)} saved={menu.retry} />}
-      {addIs && <Add is={addIs} sites={sites} site={view.site} close={() => setAdding(false)} done={() => { setAdding(false); setFresh((n) => n + 1); }} />}
+    <div class="phone" ref={me}>
+      <Views nav={nav} slide={slide} draw={draw} />
+      {panel && <button type="button" class="scrim" aria-label="Close" onClick={close} />}
+      <Leaving on={of('panel')} ms={180}>{(_, is) => (
+        <Panel is={is} home={base.page === 'home'} of={base.of} site={base.site} sites={sites} look={(key) => choose({ of: key })} range={base.range}
+          setSite={(id) => choose({ site: id })} setRange={base.page === 'trends' && at.metric !== 'live' ? (range) => go((s) => set(s, { range })) : null}
+          add={base.page === 'home' && sites.length > 0 ? () => go((s) => swap(s, { sheet: 'add', site: web?.id })) : null} settings={() => go((s) => swap(s, { page: 'main' }))}
+          goals={CAN_SET && sites.length > 0 ? () => go((s) => swap(s, { sheet: 'goals', site: site || (sites.length === 1 ? sites[0] : null) })) : null} />
+      )}</Leaving>
+      {!isSetting(page) && <Old />}
+      <Bar tab={nav.tab} go={tap} numbers={base.page === 'trends' ? at.numbers : []} metric={at.metric} pick={pick} covered={covers(page)}
+        name={site?.name || (base.page === 'trends' ? 'All sites' : 'All products')} panel={panel} toggle={() => (panel ? close() : open({ sheet: 'panel' }))} />
+      <Leaving on={of('ask')}>{(e, is) => <Ask key={e.id} is={is} topic={e.topic} site={e.site} name={e.name} close={close} />}</Leaving>
+      <Leaving on={of('limit')}>{(e, is) => <LimitSheet is={is} w={e.it.limit} close={close} />}</Leaving>
+      <Leaving on={of('thing')}>{(e, is) => <ThingSheet key={e.id} is={is} open={e.it} close={close} />}</Leaving>
+      {/* The list it links to may be the one you came from. */}
+      <Leaving on={of('link')}>{(e, is) => <LinkSheet key={e.id} is={is} link={e.it} graph={(to) => (page.page === 'trends' && page.site === to.site ? close() : graph(to))} close={close} />}</Leaving>
+      <Leaving on={of('goals')}>{(e, is) => (
+        <Goals is={is} sites={sites} site={e.site} turnedOff={turnedOff} pick={(s) => open({ sheet: 'goals', site: s, listed: true })} back={e.listed ? goBack : null} close={close}
+          saved={() => { menu.retry(); go(stillOn(e.id, shut)); }} />
+      )}</Leaving>
+      <Leaving on={of('add')}>{(e, is) => (
+        <Add is={is} sites={webs} site={e.site} close={close}
+          done={(got) => { setFresh((n) => n + 1); go(stillOn(e.id, (s) => (got.kind === 'post' ? swap(s, { sheet: 'thing', it: { post: got.id } }) : back(s)))); }} />
+      )}</Leaving>
     </div>
   );
 }
@@ -120,65 +150,3 @@ function Old() {
     </p>
   );
 }
-
-// Add a post or a note. A link to a known site becomes a post, so its visits can be matched.
-function Add({ is, sites, site, close, done }) {
-  const [text, setText] = useState('');
-  const [to, setTo] = useState(site === 'all' ? sites[0]?.id : site);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const link = text.match(/https?:\/\/\S+/)?.[0] || '';
-  const save = async (e) => {
-    e.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try {
-      const d = new Date();
-      await api.post('/timeline', { url: link, text: text.replace(link, '').trim(), site: to, date: d.toLocaleDateString('en-CA') });
-      done();
-    } catch (err) { setError(err.message); setBusy(false); }
-  };
-  return (
-    <div class={`cover cover-${is}`} role="dialog" aria-modal="true" aria-label="Add something you did">
-      <button type="button" class="scrim dark" aria-label="Close" onClick={close} />
-      <form class="card" onSubmit={save}>
-        <h2>What did you do?</h2>
-        <textarea rows="3" value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder="Paste a link to your post, or write a note" aria-label="A link or a note" autofocus />
-        {sites.length > 1 && <div class="strip"><Slide on={to} />{sites.map((s) => <button type="button" key={s.id} class="site" aria-pressed={to === s.id} onClick={() => setTo(s.id)}>{s.name}</button>)}</div>}
-        {error && <p class="note bad">{error}</p>}
-        <button type="submit" class="main" disabled={!text.trim() || busy}>{busy ? 'Adding' : 'Add'}</button>
-      </form>
-    </div>
-  );
-}
-
-// Always reachable, even when the numbers aren't: it's where you sign out.
-function Settings() {
-  return (
-    <main class="home settings">
-      <h1>Settings</h1>
-      <section class="sheet">
-        <h2>Account</h2>
-        {HOSTED ? <Account /> : <p class="note">This is Kauzl on your own computer, so there’s no account to sign out of.</p>}
-        <h2>Sites and Google</h2>
-        {/* target=_blank leaves the iPhone app for the browser, which has its own sign-in. */}
-        {HOSTED ? <><p class="note">Add a site or connect Google on the web. You may need to sign in there once.</p><a class="wide" href="/#/account?tab=sites" target="_blank" rel="noopener">Open kauzl.com</a></>
-          : <p class="note">To add a site or connect Google, open {DESK} on your computer.</p>}
-      </section>
-    </main>
-  );
-}
-function Account() {
-  const { data, error, retry } = useData('/me');
-  if (error) return <><p class="note bad">Couldn’t load your account.</p><button type="button" class="wide" onClick={retry}>Try again</button></>;
-  if (!data) return <p class="note" role="status">Loading</p>;
-  // Using Kauzl in this browser without an account: signing out there would delete its data.
-  if (!data.email) return <><p class="note">You’re using Kauzl in this browser without an account.</p><a class="wide" href="/login">Sign in</a></>;
-  return <><p class="note">Signed in as</p><p class="who">{data.email}</p><p class="note">Your last numbers are kept on this phone so the app opens with them. Signing out removes them.</p><SignOut /></>;
-}
-
-function SignOut() {
-  const go = async (e) => { e.preventDefault(); const form = e.currentTarget; await signOut(); form.submit(); };
-  return <form method="post" action="/logout" onSubmit={go}><button type="submit" class="wide bad">Sign out</button></form>;
-}
-

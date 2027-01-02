@@ -379,7 +379,7 @@ export function TimelineAdd({ site, sites, date, today, onClose, onAdded }) {
   );
 }
 
-const PLATFORMS = { reddit: 'Reddit', x: 'X', linkedin: 'LinkedIn', hn: 'Hacker News', devto: 'DEV', medium: 'Medium', ph: 'Product Hunt', bluesky: 'Bluesky', lobsters: 'Lobsters', mastodon: 'Mastodon' };
+const PLATFORMS = { reddit: 'Reddit', x: 'X', instagram: 'Instagram', tiktok: 'TikTok', linkedin: 'LinkedIn', hn: 'Hacker News', devto: 'DEV', medium: 'Medium', ph: 'Product Hunt', bluesky: 'Bluesky', lobsters: 'Lobsters', mastodon: 'Mastodon' };
 
 // Yesterday when it's in view, else the month's biggest mover, else its last day.
 function defaultDay(m) {

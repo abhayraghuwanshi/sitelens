@@ -5,7 +5,7 @@ import { mkdtemp, rm, readFile, readdir, writeFile, mkdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { createGateway, userKey, parseEmails, parseMasterKey, browserUserFrom } from '../server/hosted.mjs';
+import { appEnv, createGateway, userKey, parseEmails, parseMasterKey, browserUserFrom } from '../server/hosted.mjs';
 import { createStore } from '../server/store.mjs';
 import { isPrivateAddress } from '../server/net-guard.mjs';
 import { selfFetch } from '../server/index.mjs';
@@ -87,6 +87,10 @@ after(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+test('a setting pasted with a line break still works, and only the listed ones reach a user’s app', () => {
+  assert.deepEqual(appEnv({ NETLIFY_CLIENT_ID: '\nnid', NETLIFY_CLIENT_SECRET: ' nsec\n', VERCEL_CLIENT_ID: ' ', MASTER_KEY: 'k' }), { NETLIFY_CLIENT_ID: 'nid', NETLIFY_CLIENT_SECRET: 'nsec' });
+});
+
 test('master key must be 32 bytes', () => {
   assert.throws(() => parseMasterKey('short'));
   assert.equal(parseMasterKey(randomBytes(32).toString('base64')).length, 32);
@@ -136,6 +140,23 @@ test('the privacy policy and terms are public, linked from the home page, and th
   const home = (await call('/home')).body;
   assert.match(home, /href="\/privacy"/);
   assert.match(home, /href="\/terms"/);
+});
+
+test('the guides are public, at one address each, and linked from the home page', async () => {
+  const list = await call('/docs');
+  assert.equal(list.status, 200);
+  assert.match(list.body, /href="\/docs\/github"/);
+  const guide = await call('/docs/github');
+  assert.equal(guide.status, 200);
+  assert.match(guide.body, /<link rel="canonical" href="https:\/\/kauzl\.com\/docs\/github">/);
+  assert.match(guide.body, /href="\/start#\/account\?tab=integrations&i=github"/);
+  assert.equal((await call('/docs/google')).headers.location, '/docs/google-analytics'); // a guide's key
+  assert.equal((await call('/docs/')).headers.location, '/docs');
+  const gone = await call('/docs/nope');
+  assert.equal(gone.status, 404);
+  assert.match(gone.body, /noindex/);
+  assert.equal((await call('/docs/%2e%2e/admin')).headers.location, '/login');
+  assert.match((await call('/home')).body, /href="\/docs"/);
 });
 
 test('without a session: / is the home page, other pages go to sign-in, the API says 401', async () => {
@@ -204,6 +225,28 @@ test('sign-in asks Google for openid email only; the Google card’s sign-in con
   const more = new URL((await call('/login/google?connect=1&add=bigquery,evil', { headers })).headers.location).searchParams;
   assert.match(more.get('scope'), /auth\/bigquery/);
   assert.doesNotMatch(more.get('scope'), /logging|evil/);
+});
+
+test('connecting a service from the iPhone app’s browser signs in first, then goes on to it', async () => {
+  const headers = { 'fly-client-ip': '203.0.113.41' };
+  const state = async (then) => new URL((await call(`/login/google?then=${then}`, { headers })).headers.location).searchParams.get('state');
+  const done = await call(`/login/callback?code=alice@example.com&state=${await state('github')}`, { headers });
+  assert.equal(done.headers.location, '/auth/github');
+  const cookie = String(done.headers['set-cookie']).split(';')[0];
+  assert.equal((await call('/login/google?then=posthog', { cookie, headers })).headers.location, '/auth/posthog', 'signed in already');
+  // Only services Kauzl connects to; anything else is a plain sign-in.
+  const other = await call(`/login/callback?code=alice@example.com&state=${await state(encodeURIComponent('//evil.example'))}`, { headers });
+  assert.doesNotMatch(other.headers.location, /evil/);
+  const stranger = await call(`/login/callback?code=eve@example.com&state=${await state('github')}`, { headers });
+  assert.doesNotMatch(String(stranger.headers.location), /auth\/github/);
+});
+
+test('the document PostHog reads about Kauzl is public', async () => {
+  const doc = JSON.parse((await call('/oauth/client.json')).body);
+  assert.equal(doc.client_id, `https://${HOST}/oauth/client.json`);
+  const logo = await call(new URL(doc.logo_uri).pathname);
+  assert.deepEqual([logo.status, logo.headers['content-type']], [200, 'image/png'], 'its logo opens without signing in');
+  assert.ok(doc.redirect_uris.includes(`https://${HOST}/auth/posthog/callback`));
 });
 
 test('the second sign-in, for extension installs, comes back to the app and keeps who is signed in', async () => {
@@ -456,6 +499,7 @@ test('sharing a site: the person sees only that site, read-only, and loses it wh
   assert.equal((await call(`/api/sites/${shared.id}`, { method: 'DELETE', cookie: carol, headers: { origin: ORIGIN, 'x-studio': '1' } })).status, 403);
   assert.equal((await write(`/api/sites/${shared.id}/warehouse/sql`, { sql: 'SELECT 1' }, carol)).status, 403);
   assert.equal((await write('/api/sites', { host: 'carol.com' }, carol)).status, 403);
+  for (const site of [shared.id, 'all']) assert.equal((await write('/api/phone/shown', { site, id: 'visits', on: false }, carol)).status, 403);
   assert.equal((await write('/api/shares', { site: shared.id, email: 'dave@example.com' }, carol)).status, 403);
   assert.equal((await call('/api/google/properties', { cookie: carol })).status, 403);
   assert.equal((await call('/api/mcp/tokens', { cookie: carol })).status, 403);
@@ -540,6 +584,23 @@ test('home and sign-in pages may load the brand fonts; both link the free tools'
   assert.match(login.headers['content-security-policy'], /fonts\.googleapis\.com/);
   assert.match(login.body, /href="\/tools\/">Free tools/);
   assert.match(login.body, /href="\/home">← Back to home/);
+});
+
+test('the home page’s film waits for its turn to load, and can be sent in parts', async () => {
+  const { body } = await call('/home');
+  const [film] = body.match(/<video[^>]*>/);
+  for (const word of ['muted', 'loop', 'playsinline', 'controls', 'preload="none"', 'aria-label=']) assert.ok(film.includes(word), word);
+  assert.doesNotMatch(film, /autoplay/); // the script starts it, unless the visitor asked for less motion
+  const src = film.match(/src="([^"]+)"/)[1];
+  const whole = await call(src, { method: 'HEAD' });
+  const size = Number(whole.headers['content-length']);
+  assert.deepEqual([whole.status, whole.headers['content-type'], whole.headers['accept-ranges']], [200, 'video/mp4', 'bytes']);
+  const part = async (range) => { const r = await call(src, { headers: { range } }); return [r.status, r.headers['content-range'], r.headers['content-length']]; };
+  assert.deepEqual(await part('bytes=0-1'), [206, `bytes 0-1/${size}`, '2']);
+  assert.deepEqual(await part(`bytes=${size - 5}-`), [206, `bytes ${size - 5}-${size - 1}/${size}`, '5']);
+  assert.deepEqual(await part('bytes=-5'), [206, `bytes ${size - 5}-${size - 1}/${size}`, '5']);
+  assert.equal((await part(`bytes=${size}-`))[0], 416);
+  assert.equal((await call(film.match(/poster="([^"]+)"/)[1], { method: 'HEAD' })).headers['content-type'], 'image/jpeg');
 });
 
 test('the landing page advertises Reddit Cycles without Content Cycles', async () => {
@@ -627,7 +688,8 @@ test('home offers the web and phone apps and the waitlist API rejects bad emails
   assert.match(home.body, /class="headline">I built a way to turn meeting notes into tasks/);
   assert.doesNotMatch(home.body, /Ask AI|Sample answer/);
   assert.match(home.body, /What did you do today/);
-  assert.match(home.body, /@googleanalytics/);
+  assert.match(home.body, /Google Analytics<\/span>/);
+  assert.doesNotMatch(home.body, />@\w/); // its logo and name, not a handle
   assert.match(home.body, /420 visits that day, usually 160/);
   for (const source of ['web', 'app', 'github', 'hosting', 'social']) {
     assert.ok(home.body.includes(`value="${source}" aria-pressed="false"`));
@@ -850,6 +912,11 @@ test('no sign-in: /start opens Kauzl in this browser, with its own sealed folder
   assert.ok(state.sites.some((s) => s.host === 'browser-one.com'));
   assert.ok(!JSON.parse((await call('/api/state', { cookie: two })).body).sites.some((s) => s.host === 'browser-one.com'));
   assert.deepEqual(JSON.parse((await call('/api/me', { cookie: one })).body), { email: '', hosted: true, viewer: false, browser: true });
+  // And it can turn a number off in the phone's Trends, for itself alone.
+  const menu = async (cookie) => JSON.parse((await call('/api/phone?site=demo', { cookie })).body).numbers.map((n) => n.id);
+  assert.ok((await menu(one)).includes('search'));
+  assert.equal((await write('/api/phone/shown', { site: 'demo', id: 'search', on: false }, one)).status, 200);
+  assert.deepEqual([(await menu(one)).includes('search'), (await menu(two)).includes('search')], [false, true]);
   // A second /start with the cookie keeps the same browser.
   const again = await call('/start', { cookie: one });
   assert.equal(again.headers.location, '/');

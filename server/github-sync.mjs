@@ -60,7 +60,12 @@ CREATE TABLE IF NOT EXISTS issues (
   repo_id INTEGER NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', labels TEXT NOT NULL DEFAULT '[]', comments INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT,
+  last_by TEXT DEFAULT NULL, last_at TEXT DEFAULT NULL, last_text TEXT DEFAULT NULL,
   PRIMARY KEY (repo_id, number)
+);
+CREATE TABLE IF NOT EXISTS stargazers (
+  repo_id INTEGER NOT NULL, login TEXT NOT NULL, at TEXT NOT NULL,
+  PRIMARY KEY (repo_id, login)
 );
 CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT);
 `;
@@ -74,6 +79,9 @@ export function openWritable(path) {
   db.exec(SCHEMA);
   // Databases from before Home listed open-source repos: unknown until the next sync.
   if (!db.prepare('PRAGMA table_info(repos)').all().some((c) => c.name === 'private')) db.exec('ALTER TABLE repos ADD COLUMN private BOOLEAN DEFAULT NULL');
+  // And from before Home said who is waiting for an answer: who spoke last isn't known until it's read.
+  const issueColumns = new Set(db.prepare('PRAGMA table_info(issues)').all().map((c) => c.name));
+  for (const name of ['last_by', 'last_at', 'last_text']) if (!issueColumns.has(name)) db.exec(`ALTER TABLE issues ADD COLUMN ${name} TEXT DEFAULT NULL`);
   return db;
 }
 
@@ -88,6 +96,17 @@ export function readable(body) {
     .replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, alt, url) => `[${alt && !/^image$/i.test(alt) ? `Image: ${alt}` : 'Image'}](${url})`)
     .replace(/<\/?(?:details|summary|br|p|div|sub|sup|kbd)\b[^>]*>/gi, ' ')
     .trim();
+}
+
+// The start of a comment as plain words: what it quotes from others, code marks and addresses left out.
+const SAID = 300;
+export function saidText(body) {
+  const words = readable(String(body || '').split('\n').filter((line) => !/^\s*(>|On .+ wrote:\s*$)/.test(line)).join('\n'))
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<?https?:\/\/[^\s>]+>?/g, 'link')
+    .replace(/[`*#]+|(?<!\w)_+|_+(?!\w)/g, '')
+    .replace(/\s+/g, ' ').trim();
+  return words.length > SAID ? `${words.slice(0, SAID).replace(/\s+\S*$/, '')}…` : words;
 }
 
 const todayKey = (now = Date.now()) => `${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`;
@@ -114,13 +133,13 @@ export function recomputeDeltas(db) {
 
 export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = console }) {
   let running = null;
-  const state = { lastRun: 0, lastError: '', repos: 0, rateRemaining: null, login: '', scopes: '' };
+  const state = { lastRun: 0, lastError: '', again: false, repos: 0, rateRemaining: null, login: '', scopes: '' };
 
-  async function gh(path, token, { optional = false } = {}) {
+  async function gh(path, token, { optional = false, accept = 'application/vnd.github+json' } = {}) {
     const res = await fetchImpl(`${API}${path}`, {
       headers: {
         Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
+        Accept: accept,
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'kauzl',
       },
@@ -180,6 +199,65 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
       next = res.next;
     }
     return { rows: rows.filter((r) => !r.pull_request), at: rows.at(-1)?.updated_at || (since ? seen : 'none') };
+  }
+
+  // Who spoke last on each open issue, in one request for the whole repo, and only when one of them
+  // has changed since it was read (last_by is NULL until then). GitHub sends the newest 100 comments,
+  // pull requests' too; an issue whose last one is older stays unknown ('') and isn't asked about again.
+  async function readLastComments(db, repo, token) {
+    const open = db.prepare("SELECT number FROM issues WHERE repo_id = ? AND state = 'open' AND comments > 0 AND last_by IS NULL").all(repo.id);
+    if (!open.length) return;
+    const res = await gh(`/repos/${repo.full_name}/issues/comments?sort=created&direction=desc&per_page=100`, token, { optional: true });
+    if (!res) return;
+    const last = new Map();
+    for (const c of res.data) {
+      const number = Number(/\/(\d+)$/.exec(c.issue_url || '')?.[1]);
+      if (!last.has(number)) last.set(number, c);
+    }
+    const stmt = db.prepare('UPDATE issues SET last_by = ?, last_at = ?, last_text = ? WHERE repo_id = ? AND number = ?');
+    for (const { number } of open) {
+      const c = last.get(number);
+      stmt.run(c?.user?.login || '', c?.created_at || '', saidText(c?.body), repo.id, number);
+    }
+  }
+
+  // Who starred a repo and when, read again only when its number of stars has changed. `sync_meta`
+  // keeps the number they were read at (stars:<id>) and, when there are too many to read them all,
+  // since when nobody is missing (starsfrom:<id>; not there = everyone is known).
+  async function readStars(db, repo, token) {
+    const count = repo.stargazers_count;
+    const meta = (key) => db.prepare('SELECT value FROM sync_meta WHERE key = ?').get(`${key}:${repo.id}`)?.value;
+    if (!Number.isInteger(count) || meta('stars') === String(count)) return;
+    // GitHub lists the oldest first, so the newest are on the last pages.
+    const last = Math.ceil(count / 100);
+    const first = Math.max(1, last - 2);
+    const pages = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => gh(`/repos/${repo.full_name}/stargazers?per_page=100&page=${first + i}`, token, { optional: true, accept: 'application/vnd.github.star+json' })));
+    if (pages.some((p) => !Array.isArray(p?.data))) return;
+    const people = pages.flatMap((p) => p.data).filter((s) => s?.starred_at && s.user?.login);
+    if (count && !people.length) return;
+    const oldest = people.map((s) => s.starred_at).sort()[0];
+    let from = '';
+    if (first > 1) {
+      // Read up to where the last read ended: what was complete still is. Otherwise some in between are missing.
+      const newest = db.prepare('SELECT MAX(at) AS at FROM stargazers WHERE repo_id = ?').get(repo.id).at;
+      const before = meta('starsfrom') || '';
+      from = newest && oldest <= newest ? (before < oldest ? before : oldest) : oldest;
+    }
+    db.exec('BEGIN');
+    try {
+      // Someone who took their star back is no longer in the list.
+      db.prepare('DELETE FROM stargazers WHERE repo_id = ? AND at > ?').run(repo.id, first > 1 ? oldest : '');
+      const add = db.prepare('INSERT INTO stargazers (repo_id, login, at) VALUES (?, ?, ?) ON CONFLICT(repo_id, login) DO UPDATE SET at = excluded.at');
+      for (const s of people) add.run(repo.id, s.user.login, s.starred_at);
+      const keep = db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+      keep.run(`stars:${repo.id}`, String(count));
+      if (from) keep.run(`starsfrom:${repo.id}`, from);
+      else db.prepare('DELETE FROM sync_meta WHERE key = ?').run(`starsfrom:${repo.id}`);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
   }
 
   // One issue or pull request with its text and comments, read from GitHub when it's opened.
@@ -251,9 +329,12 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
 
     const issueStmt = db.prepare(`INSERT INTO issues (repo_id, number, title, author, state, reason, labels, comments, created_at, updated_at, closed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title, state = excluded.state, reason = excluded.reason, labels = excluded.labels,
+        last_by = CASE WHEN updated_at = excluded.updated_at AND comments = excluded.comments THEN last_by END,
         comments = excluded.comments, updated_at = excluded.updated_at, closed_at = excluded.closed_at`);
     for (const x of issues.rows) issueStmt.run(repo.id, x.number, x.title || '', x.user?.login || '', x.state, x.state_reason || '', JSON.stringify(labelNames(x.labels)), x.comments || 0, x.created_at, x.updated_at, x.closed_at || null);
     if (issues.at) db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(`issues:${repo.id}`, issues.at);
+    // Both are tried again next time.
+    await Promise.all([readLastComments(db, repo, token).catch(() => {}), readStars(db, repo, token).catch(() => {})]);
 
     const relStmt = db.prepare(`INSERT INTO releases (repo_id, id, tag_name, name, published_at, prerelease, draft) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(repo_id, id) DO UPDATE SET tag_name = excluded.tag_name, name = excluded.name,
@@ -311,6 +392,7 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
       recomputeDeltas(db);
       state.repos = repos.length;
       state.lastRun = Date.now();
+      state.again = false;
       state.lastError = failures.length ? `${failures.length} repos failed, e.g. ${failures[0]}` : '';
       const meta = db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
       meta.run('last_sync', new Date().toISOString());
@@ -345,6 +427,7 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
     status: () => ({ ...state, running: Boolean(running) }),
     // A new token: the last error was about the old one (or none at all).
     reset() {
+      state.again = false;
       state.lastError = '';
     },
     hasDb: () => existsSync(dbPath),
@@ -353,6 +436,7 @@ export function createGitHubSync({ dbPath, getToken, fetchImpl = fetch, log = co
       running ||= syncAll()
         .catch((err) => {
           state.lastError = err.message;
+          state.again = err.kind === 'auth' || err.kind === 'needs-github'; // only connecting again helps
           throw err;
         })
         .finally(() => {

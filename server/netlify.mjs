@@ -11,7 +11,7 @@
 
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
-import { idList, linksOf } from './host-links.mjs';
+import { idList, linksOf, placed } from './host-links.mjs';
 
 const API = 'https://api.netlify.com/api/v1';
 const DAY = 86_400_000;
@@ -33,12 +33,13 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     const s = await store.get();
     return {
       token: s.sources?.netlifyToken || env.NETLIFY_TOKEN || '',
-      tokenSource: s.sources?.netlifyToken ? 'settings' : env.NETLIFY_TOKEN ? 'env' : '',
+      tokenSource: s.sources?.netlifyToken ? (s.netlify?.via === 'oauth' ? 'oauth' : 'settings') : env.NETLIFY_TOKEN ? 'env' : '',
       siteMap: s.netlify?.siteMap || {},
     };
   }
 
-  function authError(message) {
+  function authError(message, signedIn) {
+    if (signedIn) return new EngineError(`Netlify needs connecting again: ${message}`, { status: 502, kind: 'netlify-auth', hint: 'Settings → Integrations → Netlify → Connect Netlify.' });
     return new EngineError(`Netlify rejected the token: ${message}`, {
       status: 502,
       kind: 'netlify-auth',
@@ -61,7 +62,10 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
     const data = await res.json().catch(() => ({}));
     if (res.ok) return data;
     const message = (data && (data.message || data.error)) || `Netlify returned ${res.status}.`;
-    if (res.status === 401 || res.status === 403) throw authError(message);
+    if (res.status === 401 || res.status === 403) {
+      const cfg = await config();
+      throw authError(message, cfg.tokenSource === 'oauth' && cfg.token === token);
+    }
     throw new EngineError(`Netlify: ${message}`, { status: res.status === 429 ? 429 : 502, kind: 'netlify' });
   }
 
@@ -97,6 +101,7 @@ export function createNetlify({ store, env = process.env, cacheDb = null, fetchI
       s.sources = { ...(s.sources || {}) };
       if (t) s.sources.netlifyToken = t;
       else delete s.sources.netlifyToken;
+      if (s.netlify) delete s.netlify.via;
     });
     cache.clear();
     lastError = '';
@@ -248,6 +253,7 @@ export function netlifyRoutes({ netlify, store }) {
       const matched = await netlify.matches(sites);
       return {
         netlifySites: list,
+        yours: placed(list, sites, Object.fromEntries(sites.map((s) => [s.id, matched[s.id]?.siteIds || []])), netlifyHosts),
         sites: sites.map((s) => ({ id: s.id, label: s.label || s.host, host: s.host || '', ...(matched[s.id] || { siteId: '', siteIds: [], manual: false }) })),
       };
     }],

@@ -1,0 +1,98 @@
+/* Home: the day on a quiet page, then white or dark cards as wide as the phone. Yellow is only
+   ever somebody new (crowd.css); the one solid button is on the card that needs you. */
+.h-home { padding: calc(env(safe-area-inset-top) + 14px) 0 calc(env(safe-area-inset-bottom) + 118px); }
+.h-home h1, .h-home h2, .h-home p, .h-home blockquote { overflow-wrap: anywhere; }
+.h-home p { text-wrap: pretty; }
+.h-home .quiet { padding: 0 20px 14px; }
+/* On the parts, so the app opening (phone.css) can move the whole. */
+.h-day > * { animation: show .22s ease-out; }
+.h-card, .h-top { font-size: 17px; line-height: 23px; font-weight: 500; }
+
+.h-one { padding: 0 20px 14px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.h-one > div { flex: 1; min-width: 0; }
+.h-one h1 { font-size: 20px; line-height: 26px; font-weight: 700; letter-spacing: -.01em; }
+.h-one p { color: var(--softer); }
+.h-all { flex: none; min-height: 44px; margin: -4px 0; display: flex; align-items: center; }
+.h-all span { padding: 7px 14px; border-radius: 17px; background: var(--chip); color: var(--ink); font-size: 15px; line-height: 20px; font-weight: 700; }
+
+.h-top { --line: clamp(92px, 36vw, 152px); position: relative; padding: 0 20px 26px; display: flow-root; }
+.h-date { font-size: 16px; line-height: 22px; font-weight: 500; }
+.h-num { margin: 4px 0 2px; font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -.02em; }
+/* The line stands beside the date and the number; the words under them have the whole width. */
+.h-line { float: right; width: var(--line); margin-left: 14px; padding-right: 5px; }
+.h-date + .h-line { margin-top: -22px; }
+.h-line small { display: block; margin: 2px -5px 7px 0; color: var(--ink); line-height: 18px; font-weight: 500; text-align: right; }
+.h-line button { position: relative; z-index: 2; font: inherit; font-weight: 700; color: inherit; }
+.h-line button::after { content: ''; position: absolute; inset: -12px -10px -10px; }
+/* Over the whole top, so there is room for a finger. It holds nothing: it only says how far you slid
+   (right to left, so the newest day is where it starts). */
+.h-slide { position: absolute; z-index: 1; inset: 0; overflow: auto hidden; direction: rtl; overscroll-behavior-x: contain; scrollbar-width: none; cursor: pointer; }
+.h-slide::-webkit-scrollbar { display: none; }
+.h-slide i { display: block; height: 1px; width: calc(100% + var(--older) * (var(--line) - 5px)); }
+.h-line svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+/* The title is the button; its press reaches the whole card. */
+.h-open { display: block; width: 100%; padding: 0; font: inherit; letter-spacing: inherit; color: inherit; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.h-num .h-open { width: auto; } /* beside the line, not under it */
+.h-open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.h-top:has(.h-open:active), .h-card:has(.h-open:active) { opacity: .6; }
+.h-open:focus-visible { outline: 0; }
+.h-open:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -4px; }
+
+.h-cards > li + li, .h-past { margin-top: 10px; }
+.h-card { position: relative; padding: 20px; border-radius: 28px; background: var(--sheet); transition: opacity .18s; }
+.h-who { min-height: 28px; display: flex; align-items: flex-start; gap: 9px; font-size: 16px; line-height: 22px; }
+.h-who > svg, .h-who .site-icon { flex: none; }
+.h-who > svg:first-child { color: var(--ink); fill: currentColor; }
+.h-who .site-icon { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; }
+.h-who .site-icon-letter { display: grid; place-items: center; background: var(--ink); color: var(--sheet); font-size: 15px; line-height: 1; font-weight: 700; }
+.h-who p { flex: 1; min-width: 0; padding-top: 3px; }
+.h-who p b { margin-right: 4px; }
+.h-who p span { display: inline-block; }
+.h-who b { font-weight: 700; }
+.h-need { flex: none; padding-top: 3px; white-space: nowrap; }
+.h-need::before, .h-dot { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 4px; background: currentColor; vertical-align: 1.5px; }
+.h-dot { margin: 0 0 0 8px; }
+.h-who > svg:last-child { margin: 5px -3px 0 0; }
+
+.h-big { margin: 12px 0 10px; font-size: clamp(30px, 9vw, 36px); line-height: 1.06; font-weight: 700; letter-spacing: -.022em; text-wrap: balance; }
+.h-small { margin: 12px 0 6px; font-size: 26px; line-height: 30px; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+/* Somebody alone stands at the right of what they said, or under it when both don't fit. */
+.h-said { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 12px; margin-top: 12px; }
+.h-post blockquote { flex: 1 1 190px; align-self: flex-start; min-width: 0; margin: 0; font-size: 20px; line-height: 27px; font-weight: 600; text-wrap: balance; }
+.h-post > .crowd { margin: 22px 0 4px; }
+/* What people did about it, one step in from the thing itself. */
+.h-under { position: relative; margin: 16px 0 0; padding: 6px 0; border-radius: 18px; background: var(--page); }
+.h-under .h-row { min-height: 0; padding: 8px 16px; font-size: 16px; line-height: 21px; }
+.h-under .h-name { font-weight: 650; }
+.h-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.h-post .h-btns { position: relative; padding: 20px 0 6px; pointer-events: none; }
+.h-post .h-btns > * { pointer-events: auto; }
+.h-btn { min-height: 44px; padding: 8px 17px; border-radius: 22px; box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); font-size: 16px; line-height: 22px; font-weight: 650; text-decoration: none; text-align: left; display: flex; align-items: center; transition: transform .18s var(--glide); }
+.h-btn:active { transform: scale(.96); }
+.h-solid { background: var(--ink); color: var(--on-ink); }
+
+.h-card > .h-small:first-child { margin: 2px 0 6px; }
+.h-rows { margin: 0 -20px -10px; }
+.h-row { width: 100%; min-height: 64px; padding: 9px 20px; display: flex; align-items: center; gap: 12px; color: inherit; font-size: 17px; line-height: 23px; text-align: left; text-decoration: none; }
+.h-row:active:not(div) { opacity: .55; }
+.h-row:focus-visible { outline-offset: -4px; border-radius: 14px; }
+.h-row b { font-weight: 700; white-space: nowrap; }
+.h-row small { display: block; font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
+.h-row svg { flex: none; margin: 0 -3px 0 -4px; }
+.h-name { display: block; font-weight: 650; overflow-wrap: anywhere; }
+
+.h-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.h-half { min-height: 164px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.h-half h2 { font-size: 16px; line-height: 21px; font-weight: 650; }
+.h-half p { font-size: 15px; line-height: 20px; color: var(--soft); }
+.h-half b { display: block; margin-bottom: 4px; font-size: 40px; line-height: 42px; font-weight: 700; letter-spacing: -.025em; color: var(--ink); }
+
+.h-end { padding: 34px 20px 8px; font-size: 17px; line-height: 23px; font-weight: 500; }
+.h-end h2 { margin-bottom: 6px; font-size: 26px; line-height: 30px; font-weight: 700; letter-spacing: -.02em; }
+.h-end .note { margin-top: 6px; }
+.h-end .h-btns { margin-top: 16px; align-items: center; gap: 16px; }
+.h-end .ask { height: 44px; padding: 0 18px 0 14px; border-radius: 22px; background: var(--chip); font-size: 16px; }
+.h-earlier > .more { padding: 0 20px; }
+.h-past .h-small { font-size: 20px; line-height: 26px; }
+.h-add { flex: none; align-self: flex-start; height: 44px; margin: 0 20px 24px; padding: 0 20px; border-radius: 22px; font-size: 15px; }

@@ -7,6 +7,7 @@ import { Campaigns } from './Campaigns.jsx';
 import { AdMoney, moneyFormat } from './AdMoney.jsx';
 import { family } from './Journeys.jsx';
 import { Drawer, hrefWith } from './Drawer.jsx';
+import { go, useKept } from './trail.js';
 import { Accounts, AddByUrl, LinkBuilder } from '../pages/Posts.jsx';
 
 // Traffic: where visits come from and whether they're worth it, as one page
@@ -61,12 +62,14 @@ function bySource(rows, host) {
 export function TrafficView({ site, range, params }) {
   const [fresh, setFresh] = useState(0);
   const data = useAsync(() => api.get(`/sites/${site.id}/campaigns${qs({ range, ...(fresh ? { fresh: 1 } : {}) })}`), [site.id, range, fresh]);
-  const [openKind, setOpenKind] = useState(null);
-  const [full, setFull] = useState(false);
-  if (data.error) return <ErrorState error={data.error} onRetry={data.reload} />;
+  const [openKind, setOpenKind] = useKept('kind', null);
+  const [full, setFull] = useKept('full', false);
+  const host = hostOf(site.host);
+  // Your posts don't need anybody to count visits.
+  const postsOnly = (say) => <div class="nx-traffic">{say}<PutOut site={site} host={host} range={range} campaigns={[]} open={params.get('post') || ''} /></div>;
+  if (data.error) return postsOnly(<ErrorState error={data.error} onRetry={data.reload} />);
   if (!data.data) return <Loading height={320} owl label="Reading where visits come from…" />;
   const d = data.data;
-  const host = String(site.host || '').replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
   const sources = bySource(d.sources || [], host);
   const total = sources.reduce((n, s) => n + s.sessions, 0);
   const events = sources.reduce((n, s) => n + s.keyEvents, 0);
@@ -91,7 +94,7 @@ export function TrafficView({ site, range, params }) {
   const growing = kinds.filter((k) => k.previous && k.sessions >= 10).sort((a, b) => b.sessions / b.previous - a.sessions / a.previous)[0];
   const bestRate = avg ? kinds.filter((k) => k.sessions >= 20).sort((a, b) => b.keyEvents / b.sessions - a.keyEvents / a.sessions)[0] : null;
 
-  if (!total) return <p class="nx-empty">No visits in this period yet.</p>;
+  if (!total) return postsOnly(<p class="nx-empty">No visits in this period yet.</p>);
   return (
     <div class="nx-traffic">
       <p class="nx-answer">
@@ -160,7 +163,7 @@ export function TrafficView({ site, range, params }) {
       <button type="button" class="todo-link" aria-expanded={full} onClick={() => setFull(!full)}>{full ? 'Hide the full report' : 'Every campaign and source / medium, and the tagged-link builder'}</button>
       {full && <Campaigns site={site} range={range} />}
 
-      {opened && <SourcePanel site={site} s={opened} avg={avg} total={total} campaigns={d.campaigns || []} onClose={() => { location.hash = hrefWith('src', '').slice(1); }} />}
+      {opened && <SourcePanel site={site} s={opened} avg={avg} total={total} campaigns={d.campaigns || []} onClose={() => go(hrefWith('src', ''))} />}
     </div>
   );
 }
@@ -208,7 +211,8 @@ function PutOut({ site, host, range, campaigns, ads, spend, money, open }) {
   ];
   const shown = all ? rows : rows.slice(0, 4);
   const opened = open && posts.find((p) => p.id === open);
-  const [adding, setAdding] = useState(false);
+  // ?add=accounts comes from Sources and opens on your accounts.
+  const [adding, setAdding] = useState(new URLSearchParams(location.hash.split('?')[1] || '').get('add') || '');
   return (
     <section class="nx-block" aria-label="What you put out">
       <h2 class="nx-h2">What you put out <span class="nx-h2-sub">posts, tagged links and ads, with what they brought in the 3 days after</span></h2>
@@ -232,22 +236,22 @@ function PutOut({ site, host, range, campaigns, ads, spend, money, open }) {
           })}
         <div class="nx-cardfoot">
           {rows.length > 4 ? <button type="button" class="todo-link" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</button> : <span />}
-          <button type="button" class="btn" onClick={() => setAdding(true)}><Icon name="plus" size={12} /> Add a post</button>
+          <button type="button" class="btn" onClick={() => setAdding('add')}><Icon name="plus" size={12} /> Add a post</button>
         </div>
       </div>
-      {adding && d && <AddPanel d={d} product={mine?.id || ''} onChanged={data.reload} onClose={() => setAdding(false)} />}
-      {opened && <PostPanel post={opened} platform={platform(opened.platform)} usual={usual} onClose={() => { location.hash = hrefWith('post', '').slice(1); }} />}
+      {adding && d && <AddPanel d={d} start={adding} product={mine?.id || ''} onChanged={data.reload} onClose={() => { setAdding(''); go(hrefWith('add', '')); }} />}
+      {opened && <PostPanel post={opened} platform={platform(opened.platform)} usual={usual} onClose={() => go(hrefWith('post', ''))} />}
     </section>
   );
 }
 
 // Adding a post, making a tagged link, or naming your accounts: in the drawer,
 // so the Traffic page stays where it was.
-function AddPanel({ d, product, onChanged, onClose }) {
-  const [tab, setTab] = useState('add');
+function AddPanel({ d, start, product, onChanged, onClose }) {
+  const [tab, setTab] = useState(start === 'accounts' ? 'accounts' : 'add');
   const tabs = [['add', 'Add a post'], ['link', 'Make a tagged link'], ['accounts', 'Your accounts']];
   return (
-    <Drawer title="Add a post" onClose={onClose} back>
+    <Drawer title={start === 'accounts' ? 'Your accounts' : 'Add a post'} onClose={onClose} back>
       <div class="tabs" role="tablist">
         {tabs.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} class={`tab${tab === k ? ' active' : ''}`} onClick={() => setTab(k)}>{label}</button>)}
       </div>

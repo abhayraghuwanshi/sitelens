@@ -7,7 +7,7 @@ import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { createStore } from '../server/store.mjs';
 import { createExtensionTracker, extensionView, parseAppStoreListing, parseExtensionInput, EXTENSION_ID_RE } from '../server/cws.mjs';
-import { appStoreToken, cleanKey, createAppStore, parseReport, tally, typeOf } from '../server/app-store.mjs';
+import { appStoreToken, cleanKey, createAppStore, parseReport, tally, tidyIds, typeOf } from '../server/app-store.mjs';
 import { createOutcomes } from '../server/outcomes.mjs';
 import { createProducts } from '../server/products.mjs';
 import { digestText } from '../server/alerts.mjs';
@@ -21,22 +21,28 @@ const PEM = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export
 const CREDS = { issuerId: '57246542-96fe-1a63-e053-0824d011072a', keyId: '2X9R4HXF34', vendor: '85012345', key: PEM };
 
 const HEAD = 'Provider\tProvider Country\tSKU\tDeveloper\tTitle\tVersion\tProduct Type Identifier\tUnits\tDeveloper Proceeds\tBegin Date\tEnd Date\tCustomer Currency\tCountry Code\tCurrency of Proceeds\tApple Identifier\tCustomer Price\tPromo Code\tParent Identifier\tSubscription\tPeriod\tCategory\tCMB';
-const row = ({ sku = 'desk', type = '1F', units = 1, proceeds = 0, country = 'US', currency = 'USD', app = '111111', parent = ' ' }) =>
-  ['APPLE', 'US', sku, 'Me', 'Desk', '1.0', type, units, proceeds, '12/01/2026', '12/01/2026', currency, country, currency, app, proceeds, ' ', parent, ' ', ' ', 'Utilities', ' '].join('\t');
+const row = ({ sku = 'desk', title = 'Desk', type = '1F', units = 1, proceeds = 0, country = 'US', currency = 'USD', app = '111111', parent = ' ' }) =>
+  ['APPLE', 'US', sku, 'Me', title, '1.0', type, units, proceeds, '12/01/2026', '12/01/2026', currency, country, currency, app, proceeds, ' ', parent, ' ', ' ', 'Utilities', ' '].join('\t');
 const report = (...rows) => [HEAD, ...rows.map(row)].join('\n');
 
 const reply = (status, body) => ({ ok: status < 400, status, arrayBuffer: async () => gzipSync(body), json: async () => ({ errors: [{ status: String(status), detail: body }] }) });
 
 // A made-up App Store Connect: `days` maps a date to its report, or to a reply of its own.
-async function setup(days = {}, { apps = ['ios-111111'], connect = true } = {}) {
+// `shop`: what the store says about an app, by its ID.
+async function setup(days = {}, { apps = ['ios-111111'], connect = true, shop = {} } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'studio-appstore-'));
   const store = createStore(dir);
   await store.update((s) => { s.extensions = apps.map((id) => ({ id, store: 'appstore', label: id, history: [], imports: {} })); });
   const asked = [];
+  const looked = [];
   let clock = NOW;
   const appStore = createAppStore({
     store, now: () => clock, log: {},
     fetchImpl: async (url, init) => {
+      if (url.host === 'itunes.apple.com') {
+        looked.push([url.searchParams.get('country'), url.searchParams.get('id')]);
+        return { ok: true, json: async () => ({ results: url.searchParams.get('id').split(',').filter((id) => shop[id]).map((id) => ({ trackId: Number(id), ...shop[id] })) }) };
+      }
       const date = url.searchParams.get('filter[reportDate]');
       asked.push({ date, url, auth: init.headers.Authorization });
       const d = days[date];
@@ -47,7 +53,7 @@ async function setup(days = {}, { apps = ['ios-111111'], connect = true } = {}) 
     await appStore.connect(CREDS);
     await appStore.sync();
   }
-  return { dir, store, appStore, asked, days, later: (ms) => { clock += ms; }, done: () => rm(dir, { recursive: true, force: true }) };
+  return { dir, store, appStore, asked, looked, shop, days, later: (ms) => { clock += ms; }, done: () => rm(dir, { recursive: true, force: true }) };
 }
 
 test('an App Store link names the app and its country; a TestFlight link says why it can’t be used', () => {
@@ -70,7 +76,7 @@ test('an app is tracked in the country of its link, then and on every later chec
   const dir = await mkdtemp(join(tmpdir(), 'studio-appstore-'));
   const urls = [];
   let results = [{ trackName: 'Desk', version: '1.0', userRatingCount: 0 }];
-  const tracker = createExtensionTracker({ store: createStore(dir), log: {}, fetchImpl: async (url) => { urls.push(String(url)); return { ok: true, status: 200, json: async () => ({ results }) }; } });
+  const tracker = createExtensionTracker({ store: createStore(dir), log: {}, fetchImpl: async (url) => { urls.push(String(url)); return { ok: true, status: 200, json: async () => ({ results }), text: async () => '' }; } });
   try {
     assert.equal((await tracker.add('https://apps.apple.com/de/app/desk/id111111', '', 'chrome')).id, 'ios-111111');
     await tracker.snapshot('ios-111111');
@@ -142,6 +148,52 @@ test('an app added later gets its past filled in too', async () => {
   } finally {
     await t.done();
   }
+});
+
+test('with no app in Kauzl yet, the ones in Apple’s reports are found and can be added', async () => {
+  const two = { app: '222222', sku: 'two', title: 'Two in the report' };
+  const t = await setup({
+    [day(2)]: report({ ...two, country: 'IN', units: 5 }, { ...two, country: 'US', units: 1 }, { app: '333333', sku: 'gone', title: 'Gone' }),
+    [day(3)]: report({ app: '9', type: 'IA1', title: 'Pro plan', parent: 'two' }),
+  }, { apps: [], shop: { 222222: { trackName: 'Two', artworkUrl100: 'https://a/2.png' } } });
+  try {
+    const { found, error } = await t.appStore.status();
+    assert.deepEqual([found, error], [[{ id: 'ios-222222', name: 'Two', icon: 'https://a/2.png', link: 'https://apps.apple.com/in/app/id222222' }], ''], 'one that’s not on sale, and a purchase, are left out');
+    assert.deepEqual(t.looked.sort(), [['in', '222222'], ['us', '333333']]);
+    const before = t.asked.length;
+    await t.appStore.sync();
+    assert.ok(t.asked.length - before < 10, 'only the newest days after the first look');
+    assert.equal((await t.appStore.status()).found[0].name, 'Two', 'the store’s name, not the report’s');
+    // Added: it leaves the list, and its past is read without waiting for the next round.
+    await t.store.update((s) => { s.extensions.push({ id: 'ios-222222', store: 'appstore', label: 'Two', history: [], imports: {} }); });
+    await t.appStore.added();
+    await t.appStore.sync();
+    assert.deepEqual(await t.appStore.installDays('ios-222222', [day(3), day(2)]), [0, 6]);
+    assert.deepEqual((await t.appStore.status()).found, []);
+  } finally {
+    await t.done();
+  }
+});
+
+test('an account connected before names were kept is looked through once', async () => {
+  const t = await setup({ [day(9)]: report({ units: 2 }, { app: '222222', sku: 'two', title: 'Two' }) }, { shop: { 222222: { trackName: 'Two' } } });
+  try {
+    assert.deepEqual((await t.appStore.status()).found.map((a) => a.name), ['Two']);
+    await t.store.update((s) => { delete s.appStore.found; });
+    await t.appStore.sync();
+    assert.deepEqual((await t.appStore.status()).found.map((a) => a.name), ['Two']);
+    const before = t.asked.length;
+    await t.appStore.sync();
+    assert.deepEqual(t.asked.slice(before).map((a) => a.date), [day(1)]);
+    assert.deepEqual(await t.appStore.installDays('ios-111111', [day(9)]), [2]);
+  } finally {
+    await t.done();
+  }
+});
+
+test('the words copied beside an ID are left out', () => {
+  assert.deepEqual(tidyIds({ issuerId: `Issuer ID\n${CREDS.issuerId} Copy`, keyId: ' 2X9R4HXF34 ', vendor: 'Vendor # 85012345' }), { issuerId: CREDS.issuerId, keyId: '2X9R4HXF34', vendor: '85012345' });
+  assert.equal(tidyIds({ vendor: '12 and 34567' }).vendor, '12 and 34567', 'two numbers: it can’t tell which');
 });
 
 test('a key Apple refuses isn’t saved, a saved one never leaves the server, and disconnecting deletes it with its numbers', async () => {

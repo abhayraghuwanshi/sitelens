@@ -124,7 +124,8 @@ function loadPulls(db) {
   return db.prepare(`SELECT p.repo_id, r.name AS repo, p.number, p.title, p.author, p.state, p.created_at, p.merged_at
     FROM pulls p JOIN repos r ON r.id = p.repo_id WHERE r.hidden = 0 ORDER BY p.created_at DESC`).all();
 }
-const latestPulls = (pulls, names) => pulls.filter((p) => !names || names.has(p.repo)).slice(0, 10)
+// The open ones first, so none that waits is left out.
+const latestPulls = (pulls, names) => pulls.filter((p) => !names || names.has(p.repo)).sort((a, b) => (b.state === 'open') - (a.state === 'open')).slice(0, 30)
   .map((p) => ({ repo: p.repo, number: p.number, title: p.title, author: p.author, state: p.state, created: p.created_at }));
 
 // Issues, open ones first, then newest. A database from before they were synced has none.
@@ -321,6 +322,14 @@ export function githubStatus(path) {
   }
 }
 
+// Every synced repo with its stars, best known first. One query, so a list of them is quick.
+export function githubRepoList(path) {
+  return withDb(path, (db) => db.prepare(`SELECT r.name, r.description AS about, r.private,
+      (SELECT s.stars FROM repo_stats s WHERE s.repo_id = r.id ORDER BY s.date DESC LIMIT 1) AS stars
+    FROM repos r WHERE r.hidden = 0 ORDER BY r.archived, r.fork, stars DESC, r.name COLLATE NOCASE`).all()
+    .map((r) => ({ name: r.name, about: r.about || '', private: Boolean(r.private), stars: r.stars || 0 })));
+}
+
 // Daily series for a set of repos over any { start, end, dates } range, e.g. a
 // doubled range for previous-period deltas. Used by the product page.
 export function githubRepoSeries(path, names, range, { includeHistory = false } = {}) {
@@ -338,5 +347,61 @@ export function githubPulls(path, from, to) {
 export function githubIssues(path, from, to) {
   return withDb(path, (db) => loadIssues(db)
     .filter((x) => day(x.created_at) >= from && day(x.created_at) <= to)
-    .map((x) => ({ repo: x.repo, number: x.number, title: x.title, author: x.author, state: x.state, date: day(x.created_at) })));
+    .map((x) => ({ repo: x.repo, number: x.number, title: x.title, author: x.author, state: x.state, comments: x.comments, date: day(x.created_at) })));
+}
+
+// Open issues with who spoke last on each: { login, issues: [{ repo, number, title, author, comments, by, at, text }] }.
+// `by` is '' when that isn't known: a comment nobody has read yet, or a database from before they were.
+// What was downloaded of each release, all time: the newest releases first.
+export function githubReleaseDownloads(path, names) {
+  const wanted = new Set(names);
+  return withDb(path, (db) => db.prepare(`SELECT r.name AS repo, l.tag_name AS tag, SUM(a.download_count) AS n FROM releases l
+    JOIN repos r ON r.id = l.repo_id JOIN release_assets a ON a.repo_id = l.repo_id AND a.release_id = l.id
+    WHERE l.draft = 0 GROUP BY l.repo_id, l.id HAVING n > 0 ORDER BY l.published_at DESC`).all().filter((x) => wanted.has(x.repo)));
+}
+export function githubLastWords(path) {
+  return withDb(path, (db) => ({
+    login: readMeta(db).login || '',
+    issues: loadIssues(db).filter((x) => x.state === 'open').map((x) => ({
+      repo: x.repo, number: x.number, title: x.title, author: x.author, comments: x.comments,
+      ...(x.comments > 0 ? (x.last_by ? { by: x.last_by, at: x.last_at || '', text: x.last_text || '' } : { by: '', at: '', text: '' }) : { by: x.author, at: x.created_at, text: '' }),
+    })),
+  }));
+}
+
+// Stars on each of `dates`, and who gave the latest: { repos: [{ name, stars, days }], people: [{ repo, login, at }] }.
+// A day is today's stars minus the people who starred after it; null when that isn't known. Where GitHub
+// hasn't said who starred a repo, the days come from the count kept at each sync. `names` null: every repo.
+export function githubStarDays(path, names, dates) {
+  return withDb(path, (db) => {
+    const wanted = names && new Set(names);
+    const repos = db.prepare('SELECT id, name FROM repos WHERE hidden = 0 ORDER BY name').all().filter((r) => !wanted || wanted.has(r.name));
+    const read = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'stargazers'").get());
+    const starred = read ? db.prepare('SELECT login, at FROM stargazers WHERE repo_id = ? ORDER BY at DESC, login') : null;
+    const counts = db.prepare('SELECT date, stars FROM repo_stats WHERE repo_id = ? ORDER BY date');
+    const meta = readMeta(db);
+    const people = [];
+    const out = repos.map((r) => {
+      const snapshots = counts.all(r.id);
+      const stars = snapshots.at(-1)?.stars || 0;
+      const who = starred ? starred.all(r.id) : [];
+      people.push(...who.map((p) => ({ repo: r.name, login: p.login, at: p.at })));
+      const readAt = meta[`stars:${r.id}`];
+      if (who.length || readAt === '0') {
+        // The people were read at `total` stars; a newer count whose people couldn't be read is only today's.
+        const total = Number(readAt ?? stars);
+        const latest = day(snapshots.at(-1)?.date || '');
+        const from = day(meta[`starsfrom:${r.id}`] || '');
+        return { name: r.name, stars, days: dates.map((d) => {
+          if (d < from) return null;
+          return latest && d >= latest ? stars : Math.max(0, total - who.filter((p) => day(p.at) > d).length);
+        }) };
+      }
+      // Days known only from GitHub's traffic history have 0 here, which isn't a count.
+      const known = snapshots.filter((s) => s.stars > 0);
+      return { name: r.name, stars, days: dates.map((d) => known.findLast((s) => day(s.date) <= d)?.stars ?? null) };
+    });
+    people.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    return { repos: out, people: people.slice(0, 60).map((p) => ({ ...p, at: day(p.at) })) };
+  });
 }

@@ -11,8 +11,9 @@
 // Google keeps a store listing's Analytics property to the people who publish the
 // extension, so a service account can't be added to it.
 
-import { randomBytes, createSign, createPrivateKey } from 'node:crypto';
+import { createSign, createPrivateKey } from 'node:crypto';
 import { cleanToken } from '../shared/sitelens/ga4.js';
+import { createStartedSignIns } from './started-sign-ins.mjs';
 
 // What signing in with Google asks for every time.
 export const BASE_SCOPES = [
@@ -78,11 +79,16 @@ export class AuthError extends Error {
   }
 }
 
+// Signing in over a service account key sets the key aside; signing out brings it back.
+export const keepKey = (s) => {
+  if (s.auth?.mode === 'service') s.savedKey = s.auth;
+};
+
 export function createAuth({ store, port, env = process.env, fetchImpl = fetch }) {
   const clientId = env.GOOGLE_CLIENT_ID || '';
   const clientSecret = env.GOOGLE_CLIENT_SECRET || '';
   const redirectUri = env.GOOGLE_REDIRECT_URI || `http://127.0.0.1:${port}/auth/callback`;
-  const pendingStates = new Map();
+  const started = createStartedSignIns(store);
   let refreshing = null;
   let refreshingInstalls = null;
 
@@ -158,7 +164,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
     oauthAvailable: Boolean(clientId && clientSecret),
 
     async status() {
-      const { auth, installsAuth } = await store.get();
+      const { auth, installsAuth, savedKey } = await store.get();
       const installs = installsAuth ? { installs: { email: installsAuth.email || '', ...(installsAuth.broken ? { broken: true } : {}) } } : {};
       if (!auth) return { connected: false, oauthAvailable: this.oauthAvailable, ...installs };
       return {
@@ -171,6 +177,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
         // Google refused the saved sign-in: it needs signing in again.
         ...(auth.broken ? { broken: auth.broken.message } : {}),
         oauthAvailable: this.oauthAvailable,
+        ...(savedKey ? { savedKey: savedKey.email } : {}),
         ...installs,
       };
     },
@@ -225,6 +232,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
       if (!accessToken) throw new AuthError('Paste an access token (it starts with ya29.).');
       const info = await tokenInfo(accessToken);
       await store.update((s) => {
+        keepKey(s);
         s.auth = { mode: 'token', accessToken, ...info };
       });
       return info;
@@ -236,6 +244,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
       const fresh = await mintService(sa);
       await store.update((s) => {
         s.auth = { mode: 'service', email: sa.clientEmail, scopes: SERVICE_SCOPES, serviceAccount: sa, ...fresh };
+        s.savedKey = null;
       });
       return { email: sa.clientEmail, scopes: SERVICE_SCOPES };
     },
@@ -243,10 +252,9 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
     // extras: names from EXTRA_SCOPES to ask for on top of the base. Ones granted
     // before stay granted (include_granted_scopes), so signing in again loses nothing.
     // installs: the second sign-in, for extension installs only.
-    startUrl(extras = [], { installs = false } = {}) {
+    async startUrl(extras = [], { installs = false } = {}) {
       if (!this.oauthAvailable) throw new AuthError('Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable Google sign-in.');
-      const state = randomBytes(18).toString('base64url');
-      pendingStates.set(state, { expires: Date.now() + 10 * 60_000, installs });
+      const state = await started.add({ provider: 'google', installs }, 10);
       const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
@@ -261,9 +269,8 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
     },
 
     async finish({ code, state }) {
-      const pending = pendingStates.get(state);
-      pendingStates.delete(state);
-      if (!pending || pending.expires < Date.now()) throw new AuthError('Sign-in link expired or was not started here. Try again.');
+      const pending = await started.take(state);
+      if (pending?.provider !== 'google') throw new AuthError('Sign-in link expired or was not started here. Try again.');
       const res = await fetchImpl(TOKEN_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -287,6 +294,7 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
       }
       const previous = (await store.get()).auth;
       await store.update((s) => {
+        keepKey(s);
         s.auth = {
           mode: 'oauth',
           accessToken: payload.access_token,
@@ -300,7 +308,8 @@ export function createAuth({ store, port, env = process.env, fetchImpl = fetch }
 
     async signOut() {
       await store.update((s) => {
-        s.auth = null;
+        s.auth = s.savedKey || null;
+        s.savedKey = null;
       });
     },
   };

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTimelineJobs } from '../server/timeline-jobs.mjs';
+import { createTimelineJobs, numbersIn } from '../server/timeline-jobs.mjs';
 import { createTimelineSources } from '../server/timeline-sources.mjs';
 import { createCalendar } from '../server/calendar.mjs';
 
@@ -158,5 +158,90 @@ test('editing a job: schedule and name keep its values; a new source starts fres
   // Bad input is refused the same way as on create, and nothing changes.
   await assert.rejects(jobs.update(site.id, job.id, { type: 'api', label: 'x', url: 'http://example.com', schedule: 'daily' }), /HTTPS/);
   assert.equal((await saved()).url, 'https://example.com/b');
-  await assert.rejects(jobs.update(site.id, 'nope', { type: 'api', label: 'x', url: 'https://example.com/b' }), /no longer exists/);
+  await assert.rejects(jobs.update(site.id, 'nope', { type: 'api', label: 'x', url: 'https://example.com/b' }), /was removed/);
+});
+
+test('a job can hold its own query: checked like a metric, run at once when asked, and started over when the query changes', async () => {
+  const store = memoryStore();
+  const ran = [];
+  const jobs = createTimelineJobs({
+    store, now: () => Date.parse('2026-10-12T10:00:00Z'), github: {},
+    metrics: {
+      list: async () => [],
+      define: async ({ siteId, source, sql, summary }) => {
+        assert.equal(siteId, site.id);
+        if (!/^select/i.test(sql || '')) throw new Error('Only SELECT queries can feed a metric.');
+        return { source, sql, summary: summary || 'sum' };
+      },
+      run: async (metric) => {
+        ran.push(metric);
+        return { rows: 1, dates: ['2026-10-11', '2026-10-12'], values: [NaN, 6] };
+      },
+    },
+  });
+  const input = { type: 'sql', label: 'Signups', schedule: 'daily', dataSource: 'db000001', sql: 'SELECT 1', summary: 'latest' };
+  await assert.rejects(jobs.create(site.id, { ...input, sql: 'DROP TABLE x' }), /Only SELECT/);
+  assert.deepEqual(await jobs.trial(site.id, input), { rows: 1, points: { '2026-10-12': 6 } });
+  assert.deepEqual((await jobs.list(site.id)).jobs, [], 'trying a job saves nothing');
+
+  const job = await jobs.create(site.id, { ...input, run: true });
+  assert.equal(job.running, true);
+  assert.equal(job.run, undefined);
+  await jobs.runNow(site.id, job.id); // shares the run already going
+  assert.equal(ran.length, 2);
+  assert.deepEqual([ran[1].source, ran[1].sql, ran[1].summary], [{ dataSource: 'db000001' }, 'SELECT 1', 'latest']);
+  assert.deepEqual(await jobs.series(site.id), [{ id: job.id, label: 'Signups', points: { '2026-10-12': 6 } }]);
+
+  await jobs.update(site.id, job.id, { ...input, label: 'New signups' });
+  assert.deepEqual((await jobs.series(site.id))[0].points, { '2026-10-12': 6 });
+  await jobs.update(site.id, job.id, { ...input, sql: 'SELECT 2' });
+  assert.deepEqual((await jobs.series(site.id))[0].points, {});
+});
+
+test('trying a web address lists the numbers in its reply, and never shows the key', async () => {
+  let reply = () => Response.json({ ok: true, totals: { visits: 12, signups: '37', note: 'v2' }, plans: [{ users: 3 }, { users: 4 }] });
+  const jobs = createTimelineJobs({ store: memoryStore(), now: () => Date.parse('2026-10-12T10:00:00Z'), github: {}, metrics: { list: async () => [] }, fetchImpl: async () => reply() });
+  const input = { type: 'api', url: 'https://example.com/a', token: 'secret-1' };
+  assert.deepEqual((await jobs.trial(site.id, input)).fields, [{ path: 'totals.visits', value: 12 }, { path: 'totals.signups', value: 37 }, { path: 'plans.0.users', value: 3 }]);
+  assert.deepEqual(await jobs.trial(site.id, { ...input, path: 'totals.signups' }), { points: { '2026-10-12': 37 } });
+  assert.match((await jobs.trial(site.id, { ...input, path: 'totals.gone' })).problem, /“totals.gone” must contain a number/);
+  reply = () => { throw new Error('refused secret-1'); };
+  await assert.rejects(jobs.trial(site.id, input), (err) => !err.message.includes('secret-1') && /\[hidden\]/.test(err.message));
+  assert.equal(numbersIn(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`k${i}`, i]))).length, 12);
+});
+
+test('with no timer, as in a browser that isn’t signed in, a due daily job catches up when Jobs opens', async () => {
+  let now = Date.parse('2026-10-12T10:00:00Z');
+  let calls = 0;
+  const jobs = createTimelineJobs({ store: memoryStore(), now: () => now, github: {}, metrics: { list: async () => [] }, fetchImpl: async () => { calls++; return Response.json(5); } });
+  const job = await jobs.create(site.id, { type: 'api', label: 'n', url: 'https://example.com/a', schedule: 'daily' });
+  await jobs.runNow(site.id, job.id);
+  await jobs.list(site.id);
+  assert.equal(calls, 1, 'not due yet');
+  now += 86_400_000;
+  await jobs.list(site.id);
+  await new Promise((done) => setImmediate(done));
+  await jobs.runNow(site.id, job.id).catch(() => {});
+  assert.ok(calls >= 2);
+  assert.deepEqual((await jobs.series(site.id))[0].points, { '2026-10-12': 5, '2026-10-13': 5 });
+});
+
+test('a number that is money keeps its currency, and adds up when it counts what came in', async () => {
+  const jobs = createTimelineJobs({
+    store: memoryStore(), now: () => Date.parse('2026-10-12T10:00:00Z'), github: {},
+    metrics: {
+      list: async () => [], define: async ({ source, sql, summary }) => ({ source, sql, summary: summary || 'sum' }),
+      run: async () => ({ rows: 1, dates: ['2026-10-11', '2026-10-12'], values: [20, 6] }),
+    },
+  });
+  const input = { type: 'sql', label: 'Payments', schedule: 'manual', dataSource: 'db000001', sql: 'SELECT 1', summary: 'sum', currency: 'EUR' };
+  await assert.rejects(jobs.create(site.id, { ...input, currency: 'gold' }), /currency from the list/);
+  const job = await jobs.create(site.id, { ...input, run: true });
+  await jobs.runNow(site.id, job.id);
+  assert.deepEqual((await jobs.series(site.id)).map((s) => [s.currency, s.summary]), [['EUR', 'sum']]);
+  assert.deepEqual((await jobs.forFeed([site.id])).map((n) => [n.currency, n.counts]), [['EUR', true]]);
+  await jobs.update(site.id, job.id, { ...input, summary: 'latest' });
+  assert.deepEqual((await jobs.series(site.id)).map((s) => s.summary), ['latest']);
+  await jobs.update(site.id, job.id, { ...input, currency: '' });
+  assert.equal((await jobs.list(site.id)).jobs[0].currency, undefined);
 });

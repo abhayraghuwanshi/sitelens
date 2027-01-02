@@ -2,7 +2,9 @@
 // in a sentence (also the web Home's widgets). It reads the Calendar's stored
 // history and Live, so it adds no new sources of its own.
 //
-//   GET /api/phone            sites, and the numbers this view can show
+//   GET /api/phone            sites, and the numbers this view can show (`choices`: also the ones turned off)
+//   GET /api/phone/shown      the ids of the numbers turned off (the web's Trends)
+//   POST /api/phone/shown     { site, id, on }: a number is in Trends, or not
 //   GET /api/phone/sites      just the sites, at once (the iPhone's share screen)
 //   GET /api/phone/number     one number: value, a sentence and a line
 //   GET /api/phone/trend      Trends: a number day by day, and /why (phone-trend.mjs)
@@ -10,9 +12,12 @@
 //   POST /api/phone/ask       a question for Claude; GET ?id= brings the answer
 //   GET /api/phone/live       who is here now
 
+import { goalName } from '../shared/goal-name.js';
 import { addDays, weekdayBaseline, weekdayName } from './calendar.mjs';
+import { isRunning, RUNNING } from './phone-public.mjs';
 import { ValidationError } from './store.mjs';
 import { causeFor } from './story.mjs';
+import { clockIn, localDay, localHour } from './day.mjs';
 
 export const PHONE_RANGES = { today: 1, '7d': 7, '28d': 28, '90d': 90, '1y': 365 };
 const BEFORE = { '7d': 'the 7 days before', '28d': 'the 28 days before', '90d': 'the 90 days before', '1y': 'the year before' };
@@ -20,6 +25,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 // How a usual day fills up by the hour, for numbers that only come per day.
 const DAY_SHAPE = [2, 1, 1, 1, 1, 2, 3, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 4, 2];
 const LOOKBACK = 28;
+const OWN_SHAPE = 24; // visits over two days before they say how a site's own day goes
 
 const sum = (list) => list.reduce((a, b) => a + (b || 0), 0);
 export const dayLabel = (iso) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
@@ -76,18 +82,20 @@ export function sentence({ gap, usual, range, day = '', money = false, currency 
   return { text: `${on}${n} ${gap > 0 ? 'more' : money ? 'less' : 'fewer'} than ${than}`, tone };
 }
 
-// Daily values into weeks (counted back from the last day) or calendar months.
-export function bucket(days, by) {
+// Daily values into weeks (counted back from the last day) or calendar months. `latest`: a running
+// total, which ends a week where it stands instead of adding up.
+export function bucket(days, by, latest = false) {
   if (by === 'week') {
     const out = [];
-    for (let end = days.length; end - 7 >= 0; end -= 7) out.unshift({ from: days[end - 7].date, to: days[end - 1].date, v: sum(days.slice(end - 7, end).map((d) => d.v)) });
+    for (let end = days.length; end - 7 >= 0; end -= 7) out.unshift({ from: days[end - 7].date, to: days[end - 1].date, v: latest ? days[end - 1].v || 0 : sum(days.slice(end - 7, end).map((d) => d.v)) });
     return out;
   }
   const out = [];
   for (const d of days) {
     const key = d.date.slice(0, 7);
     if (out.at(-1)?.key !== key) out.push({ key, from: d.date, to: d.date, v: 0 });
-    out.at(-1).v += d.v || 0;
+    if (!latest) out.at(-1).v += d.v || 0;
+    else if (d.v !== null) out.at(-1).v = d.v;
     out.at(-1).to = d.date;
   }
   return out;
@@ -106,11 +114,7 @@ export function tidyEvents(events) {
   return out.map((e) => (e.more ? { ...e, label: `${e.more + 1} updates went live` } : e));
 }
 
-// In "All sites", a goal's key starts with its site's name. The phone adds the same goal up across sites.
-export function goalName(key, sites) {
-  const site = sites.length > 1 && sites.find((s) => key.startsWith(`${s.label} `));
-  return site ? key.slice(site.label.length + 1) : key;
-}
+export { goalName };
 
 // A source that moved next to a post of yours there says so. It's a hint, not proof.
 export function withHint(name, events) {
@@ -118,30 +122,53 @@ export function withHint(name, events) {
   return { name, place: placeOf(name), ...(cause ? { hint: cleanTitle(cause.label) } : {}) };
 }
 
-export const UNIT = { visits: ['visit', 'visits'], search: ['click from search', 'clicks from search'], spent: ['spent on ads', 'spent on ads'], earned: ['from ads', 'from ads'] };
+export const isMoney = (metric) => metric === 'spent' || metric === 'earned';
+export const UNIT = { visits: ['visit', 'visits'], search: ['click from search', 'clicks from search'], spent: ['spent on ads', 'spent on ads'], earned: ['from ads', 'from ads'], ...RUNNING };
+
+// Which numbers Trends shows: all but the ones you turned off (`off`, by id), so a new one is there by itself.
+// When the rest are gone (a service was disconnected), the first one left shows anyway.
+export function choicesOf(numbers, off = []) {
+  const choices = numbers.map((n) => ({ ...n, on: !off.includes(n.id) }));
+  const first = choices.find((n) => n.id !== 'live') || choices[0];
+  if (first && !choices.some((n) => n.on)) first.on = true;
+  return choices;
+}
+const MOST_OFF = 200; // ids kept for one site
 
 /* ---------- The phone's views ---------- */
 
-export function createPhone({ calendar, history = null, engines, store, customMetrics = null, now = () => new Date() }) {
-  const today = () => now().toLocaleDateString('en-CA');
-  const clock = () => now().getHours() + now().getMinutes() / 60;
+export function createPhone({ calendar, history = null, engines, store, customMetrics = null, numbers: added = null, open = null, now = () => new Date() }) {
+  const today = () => localDay(now());
+  const clock = () => localHour(now());
+
+  // Products without a website, which have only what anybody can see (phone-public.mjs).
+  async function alone() {
+    if (!open) return [];
+    const [all, { products = [], extensions = [] }] = await Promise.all([store.sites(), store.get()]);
+    const [has, tracked] = [new Set(all.map((s) => s.id)), new Set(extensions.map((x) => x.id))];
+    return products.filter((p) => !has.has(p.siteId) && (p.repos?.length || p.extensionIds?.some((id) => tracked.has(id)))).map((p) => ({ id: `product:${p.id}`, name: p.label, alone: true }));
+  }
 
   async function sitesFor(site) {
     const all = await store.sites();
-    if (site === 'all') return all.some((s) => !s.demo) ? all.filter((s) => !s.demo) : all;
+    if (/^product:/.test(site)) {
+      if ((await alone()).some((p) => p.id === site)) return [];
+      throw new ValidationError('Unknown site.');
+    }
+    if (site === 'all') return all.some((s) => !s.demo) || (await alone()).length ? all.filter((s) => !s.demo) : all;
     const one = all.find((s) => s.id === site);
     if (!one) throw new ValidationError('Unknown site.');
     return [one];
   }
 
-  const named = (list) => list.map((s) => ({ id: s.id, name: s.label || s.host }));
+  const named = async () => [...(await sitesFor('all')).map((s) => ({ id: s.id, name: s.label || s.host })), ...await alone()];
 
   // The last whole day Google has sent for every site in view, and when it last answered.
   // Days after that are unknown, not zero.
   async function heard(site) {
     const ids = new Set((await sitesFor(site)).filter((s) => !s.demo).map((s) => s.id));
     const rows = (history?.status?.().sites || []).filter((r) => ids.has(r.site));
-    const day = (at) => new Date(at).toLocaleDateString('en-CA');
+    const day = (at) => localDay(at);
     const oldest = (key) => { const list = rows.map((r) => r[key]).filter(Boolean); return list.length ? day(Math.min(...list)) : ''; };
     const [visits, search] = [oldest('ga_at'), oldest('sc_at')];
     return {
@@ -156,20 +183,22 @@ export function createPhone({ calendar, history = null, engines, store, customMe
   // Which numbers this view has. A goal is anything the site's own goals count.
   async function menu({ site = 'all' } = {}) {
     const to = today();
-    const [all, metrics, goals] = await Promise.all([
-      sitesFor('all'),
+    const [all, metrics, goals, anybody] = await Promise.all([
+      named(),
       calendar.metrics({ site, from: addDays(to, -(LOOKBACK - 1)), to }),
       calendar.breakdown({ site, by: 'goal', from: addDays(to, -(LOOKBACK - 1)), to, limit: 30 }).catch(() => ({ rows: [] })),
+      open ? open.numbers(site).catch(() => []) : [],
     ]);
-    await sitesFor(site);
     const list = await sitesFor(site);
     const numbers = [];
     if (list.some((s) => s.demo || s.propertyId)) numbers.push({ id: 'live', name: 'Live' });
-    if (metrics.totals.sessions !== null) numbers.push({ id: 'visits', name: 'Visits' });
+    // Nobody counted yet, but there is something to show: Trends opens on that instead.
+    if (metrics.totals.sessions !== null) numbers.push({ id: 'visits', name: 'Visits', ...(!metrics.totals.sessions && anybody.length ? { quiet: true } : {}) });
     if (metrics.totals.clicks !== null) numbers.push({ id: 'search', name: 'Search' });
     // Goals are the results, not the steps on the way. One site shows all of them, even at zero, so
     // a goal you just set is there; across all sites, only those something has counted lately.
-    const seen = new Set();
+    // All the stars there are say more than the new ones of a day.
+    const seen = new Set(anybody.some((n) => n.id === 'stars') ? ['New stars'] : []);
     for (const g of goals.rows) {
       const key = goalName(g.key, list);
       const counted = Boolean(g.value || g.previous);
@@ -179,24 +208,60 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     }
     // A goal you set that can't be read still has its place, and says what to do about it.
     if (list.length === 1) for (const b of goals.blocked || []) if (!seen.has(b.key)) numbers.push({ id: `goal:${b.key}`, name: b.key, quiet: true });
-    numbers.push(...await owned(list));
+    numbers.push(...anybody, ...await owned(list));
     if (metrics.days.some((d) => d.earned !== null)) numbers.push({ id: 'earned', name: 'Ad income' });
     if (metrics.days.some((d) => d.spent !== null)) numbers.push({ id: 'spent', name: 'Ad spend' });
-    return { sites: named(all), site, numbers };
+    const choices = choicesOf(numbers, (await store.get?.())?.trendsOff?.[ownerOf(site, all)]);
+    return { sites: all, site, numbers: choices.filter((n) => n.on).map(({ on, ...n }) => n), choices };
+  }
+
+  // Each site has its own, and all of them together too. With only one, "all" is that one.
+  const ownerOf = (site, all) => (site === 'all' && all.length === 1 ? all[0].id : site);
+
+  // Only what's turned off, so nothing here waits for the numbers themselves.
+  async function hidden({ site = 'all' } = {}) {
+    await sitesFor(site);
+    return { off: (await store.get?.())?.trendsOff?.[ownerOf(site, await named())] || [] };
+  }
+
+  // Turns a number on or off in Trends. Nothing else changes: it's still counted, and still on Home.
+  async function setShown({ site, id, on } = {}) {
+    if (typeof site !== 'string' || typeof id !== 'string' || !id || id.length > 300 || typeof on !== 'boolean') throw new ValidationError('Pick a number to turn on or off.');
+    const { sites: all, choices } = await menu({ site });
+    if (!on && !choices.some((n) => n.id === id)) throw new ValidationError('That number isn’t here any more.');
+    const place = ownerOf(site, all);
+    await store.update((s) => {
+      const was = s.trendsOff?.[place] || [];
+      if (!on && !choicesOf(choices, was).some((n) => n.on && n.id !== id)) throw new ValidationError('One number has to stay on.');
+      const off = [...was.filter((x) => x !== id), ...(on ? [] : [id])].slice(-MOST_OFF);
+      // What was kept for a product that's gone goes too.
+      const here = new Set(['all', ...all.map((x) => x.id), place]);
+      const kept = Object.entries(s.trendsOff || {}).filter(([k]) => here.has(k) && k !== place);
+      s.trendsOff = Object.fromEntries([...kept, ...(off.length ? [[place, off]] : [])]);
+    });
+    return { ok: true };
   }
 
   // No numbers looked up, so nothing here waits for Google.
-  const sites = async () => ({ sites: named(await sitesFor('all')) });
+  const sites = async () => ({ sites: (await named()).filter((s) => !s.alone) });
 
   // Numbers read from the user's own databases, by name. Only listed here: nothing is asked of them yet.
   async function owned(list) {
     const ids = new Set(list.filter((s) => !s.demo).map((s) => s.id));
     const all = (await customMetrics?.list().catch(() => [])) || [];
-    return all.filter((m) => ids.has(m.siteId)).map((m) => ({ id: `metric:${m.id}`, name: m.label }));
+    const own = await added?.([...ids]).catch(() => []) || [];
+    return [...all.filter((m) => ids.has(m.siteId)).map((m) => ({ id: `metric:${m.id}`, name: m.label })), ...own.map((n) => ({ id: `job:${n.id}`, name: (list.length > 1 && n.name) || n.label }))];
   }
 
   // One number per day: [{ date, v }], oldest first. v is null where nothing has been reported yet.
   async function daily(site, metric, from, to) {
+    if (open && isRunning(metric)) return open.daily(site, metric, from, to);
+    if (metric.startsWith('job:')) {
+      const own = (await added?.((await sitesFor(site)).map((s) => s.id)) || []).find((n) => `job:${n.id}` === metric);
+      if (!own) throw new ValidationError('That number isn’t set up for this site.');
+      const days = Array.from({ length: Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 }, (_, i) => addDays(from, i));
+      return { summary: own.counts ? 'sum' : 'latest', money: Boolean(own.currency), currency: own.currency || '', days: days.map((date) => ({ date, v: own.points[date] ?? null })), errors: [] };
+    }
     if (/^(goal|metric):/.test(metric)) {
       const list = await sitesFor(site);
       const res = await calendar.breakdown({ site, by: 'goal', from, to, daily: true, limit: 100 });
@@ -223,12 +288,15 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     if (!history?.hours) return null;
     const list = (await sitesFor(site)).filter((s) => !s.demo && s.propertyId);
     if (!list.length) return null;
-    const read = async (d) => {
-      const rows = await Promise.all(list.map((s) => history.hours(s, d).catch(() => null)));
-      return Array.from({ length: 24 }, (_, h) => sum(rows.map((r) => r?.[h])));
-    };
+    const read = (d) => Promise.all(list.map((s) => history.hours(s, d).catch(() => null)));
     const [day, one, two] = await Promise.all([read(date), read(addDays(date, -7)), read(addDays(date, -14))]);
-    return { day, usual: one.map((v, h) => v + two[h]) };
+    const usual = list.map((_, i) => Array.from({ length: 24 }, (_h, h) => (one[i]?.[h] || 0) + (two[i]?.[h] || 0)));
+    const all = sum(usual.map(sum));
+    return {
+      day: Array.from({ length: 24 }, (_, h) => sum(day.map((r) => r?.[h]))),
+      // How much of a usual day is over: each site by the clock its visits are counted on, the busier the more it weighs.
+      share: sum(list.map((s, i) => dayShare(sum(usual[i]) < OWN_SHAPE ? null : usual[i], clockIn(history.timeZone?.(s), date, now())) * (all ? sum(usual[i]) / all : 1 / list.length))),
+    };
   }
 
   async function number({ site = 'all', metric = 'visits', range = 'today' } = {}) {
@@ -236,14 +304,15 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     if (!span) throw new ValidationError('Unknown range.');
     const t = today();
     const isToday = range === 'today';
-    const to = isToday ? t : addDays(t, -1);
+    const to = isToday || isRunning(metric) ? t : addDays(t, -1);
     // Today needs the weeks before it for "usual"; a range needs the same span before it.
     // A few spare days: search reports late, and its range then ends on its last day.
     const planned = addDays(to, -(isToday ? 6 : span - 1));
     const first = addDays(planned, -Math.min(isToday ? LOOKBACK : Math.max(LOOKBACK, span) + 7, 499 - span));
-    const { days, currency = '', errors, since = '', signIn = false, blocked = null } = await daily(site, metric, first, to);
+    const { days, currency = '', errors, since = '', signIn = false, blocked = null, summary = 'sum', money = isMoney(metric) } = await daily(site, metric, first, to);
+    const latest = summary === 'latest';
     const map = new Map(days.map((d) => [d.date, d.v || 0]));
-    const base = { site, metric, range, currency, money: metric === 'spent' || metric === 'earned', unit: UNIT[metric] || ['', ''], errors: errors.map((e) => e.site), since: since ? dayLabel(since) : '', signIn };
+    const base = { site, metric, range, currency, money, unit: UNIT[metric] || ['', ''], errors: errors.map((e) => e.site), since: since ? dayLabel(since) : '', signIn };
     const next = (d) => weekdayBaseline(map, d, { start: first });
     const last = days.findLast((d) => d.v !== null)?.date;
     const from = isToday || !last ? planned : addDays(last, -(span - 1));
@@ -251,7 +320,7 @@ export function createPhone({ calendar, history = null, engines, store, customMe
 
     if (isToday && last === t && metric === 'visits') {
       const hours = await hoursFor(site, t).catch(() => null);
-      const share = dayShare(hours?.usual, clock());
+      const share = hours?.share ?? dayShare(null, clock());
       const value = map.get(t);
       const whole = next(t);
       const usual = whole === null ? null : whole * share;
@@ -273,6 +342,17 @@ export function createPhone({ calendar, history = null, engines, store, customMe
           ticks: [...[0, 6, 12, 18].filter((at) => at < now * 0.82).map((at) => ({ at, text: hourLabel(at) })), { at: now, text: 'Now' }],
         },
       };
+    }
+
+    // A running total is where it stands, against where it stood.
+    if (latest) {
+      const seen = days.filter((d) => d.v !== null);
+      const start = isToday ? addDays(last, -6) : from;
+      const then = seen.findLast((d) => d.date <= addDays(last, isToday ? -1 : -span))?.v ?? null;
+      const value = seen.at(-1).v;
+      const gap = then === null ? 0 : Math.round((value - then) * 100) / 100;
+      const text = then === null ? '' : `${gap ? `${Math.abs(gap).toLocaleString('en-US')} ${gap > 0 ? 'more' : 'fewer'} than` : 'The same as'} ${isToday ? 'the day before' : `${span} days before`}`;
+      return { ...base, value, sentence: { text, tone: gap > 0 ? 'good' : gap ? 'bad' : 'plain' }, line: lineOf({ shown: seen.filter((d) => d.date >= start), range, today: t, latest }) };
     }
 
     // Seven days ending on the last day that has reported, for numbers that come per day.
@@ -299,10 +379,10 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     };
   }
 
-  function lineOf({ shown, range, today: t }) {
+  function lineOf({ shown, range, today: t, latest = false }) {
     if (range === '90d' || range === '1y') {
       const by = range === '90d' ? 'week' : 'month';
-      const groups = bucket(shown, by);
+      const groups = bucket(shown, by, latest);
       // A month cut short at either end would look like a drop.
       const whole = by === 'month' ? groups.filter((g, i) => (i > 0 || g.from.endsWith('-01')) && (i < groups.length - 1 || addDays(g.to, 1).endsWith('-01'))) : groups;
       const list = whole.length > 2 ? whole : groups;
@@ -348,13 +428,15 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     };
   }
 
-  return { menu, sites, daily, number, live };
+  return { menu, hidden, setShown, sites, daily, number, live };
 }
 
 export function phoneRoutes({ phone, lens, analyst }) {
   const ask = (query, ...keys) => Object.fromEntries(keys.map((k) => [k, query.get(k)]).filter(([, v]) => v));
   return [
     ['GET', /^\/api\/phone$/, async ({ query }) => phone.menu(ask(query, 'site'))],
+    ['GET', /^\/api\/phone\/shown$/, async ({ query }) => phone.hidden(ask(query, 'site'))],
+    ['POST', /^\/api\/phone\/shown$/, async ({ body }) => phone.setShown(body || {})],
     ['GET', /^\/api\/phone\/sites$/, async () => phone.sites()],
     ['GET', /^\/api\/phone\/number$/, async ({ query }) => phone.number(ask(query, 'site', 'metric', 'range'))],
     ['GET', /^\/api\/phone\/lens$/, async ({ query }) => lens.lens(ask(query, 'site', 'metric', 'by', 'from', 'to', 'back'))],

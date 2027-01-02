@@ -9,8 +9,11 @@
 import { randomUUID } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { TOOLS, createMcp } from './mcp.mjs';
+import { postParts } from './claude-post.mjs';
+import { LABELS } from '../shared/sitelens/claude-post.js';
 import { aiKeyError } from './ai-search.mjs';
 import { EngineError } from './engines.mjs';
+import { localDay } from './day.mjs';
 
 export const ANALYST_MODEL = 'claude-opus-5-5';
 const MAX_TURNS = 12;
@@ -31,11 +34,28 @@ const SAVE_TOOL = {
     properties: {
       date: { type: 'string', description: 'The day the main finding is about (YYYY-MM-DD), inside the range you were given.' },
       title: { type: 'string', description: 'One line under 140 characters that states the finding, with its key number.' },
-      body: { type: 'string', description: 'The analysis in plain text, under 1,500 characters. Short paragraphs; lines starting with "- " show as bullets.' },
+      body: { type: 'string', description: 'What the numbers mean and what to do, in light Markdown under 1,500 characters: short paragraphs, "## " headings, "- " lists, **bold**.' },
+      labels: { type: 'array', items: { type: 'string' }, description: `1 to 3 labels, the most telling first. Known ones: ${LABELS.map(([l]) => l).join(', ')}.` },
+      figures: {
+        type: 'array', description: 'Up to 4 numbers the finding stands on, the main one first. They are drawn large, so don\'t repeat them all in the body.',
+        items: {
+          type: 'object', additionalProperties: false, required: ['label', 'value'],
+          properties: {
+            label: { type: 'string', description: 'What it counts, e.g. "Visits".' }, value: { type: 'number' }, was: { type: 'number', description: 'The same number for the period before.' },
+            unit: { type: 'string', description: '"%" or a currency code. Leave out for a count.' },
+            days: { type: 'array', items: { type: 'number' }, description: 'Its real value day by day, oldest first, ending on the date you give. Leave out if you haven\'t read them.' },
+          },
+        },
+      },
     },
-    required: ['date', 'title', 'body'],
+    required: ['date', 'title', 'body', 'labels', 'figures'],
   },
 };
+
+// A part that isn't right is left out: the analysis is paid for, and its words stand without it.
+function partsOf(input) {
+  return Object.assign({}, ...['labels', 'figures'].map((k) => { try { return postParts({ [k]: input[k] }); } catch { return {}; } }));
+}
 
 const SYSTEM = `You are the analyst inside Kauzl, a local analytics dashboard. The owner asked you to look at one of their sites and leave a comment in the app.
 
@@ -177,6 +197,7 @@ export function createAnalyst({ store, annotations, baseUrl, env = process.env, 
       author: 'claude',
       via: 'app',
       model: meta.model,
+      ...partsOf(input),
       scope: `site:${site.id}`,
     });
     return { comment: { ...comment, kind: 'claude', source: 'notes' }, usage: meta.usage, turns: meta.turns };
@@ -201,7 +222,7 @@ export function createAnalyst({ store, annotations, baseUrl, env = process.env, 
     const where = one ? `Site: ${one.label} (id "${one.id}"). Pass site "${one.id}" to the tools.` : 'They are looking at all their sites together.';
     const messages = (Array.isArray(said) ? said : []).slice(-4).filter((x) => x?.q && x?.a)
       .flatMap((x) => [{ role: 'user', content: String(x.q).slice(0, 500) }, { role: 'assistant', content: String(x.a).slice(0, 2000) }]);
-    messages.push({ role: 'user', content: [where, about ? `On their screen: ${String(about).slice(0, 300)}` : '', `Today is ${new Date(now()).toLocaleDateString('en-CA')}.`, `Question: ${text}`].filter(Boolean).join('\n') });
+    messages.push({ role: 'user', content: [where, about ? `On their screen: ${String(about).slice(0, 300)}` : '', `Today is ${localDay(now())}.`, `Question: ${text}`].filter(Boolean).join('\n') });
     reply(createClient(key), messages)
       .then((answer) => asked.set(id, { state: 'done', answer }), (err) => { const e = aiKeyError(err); asked.set(id, { state: 'failed', error: e.message || 'Claude didn’t answer.', kind: e.kind || '' }); });
     return { id };

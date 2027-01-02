@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { api, onRefreshed } from '../src/api.js';
 import { clear, drop, keeps, restore, save } from './saved.js';
+import { useComeBack } from './shown.js';
 
 // Answers so far, so going back to a number is instant. The numbers and the feed are also saved on
 // the phone (saved.js): the last ones show at once, however old, with a note of when they're from
@@ -27,14 +28,32 @@ export function signOut() {
 // One already on its way is shared, not asked for twice.
 const coming = new Map();
 function ask(path) {
-  if (!coming.has(path)) coming.set(path, api.get(path).finally(() => coming.delete(path)));
+  if (!coming.has(path)) coming.set(path, get(path).finally(() => coming.delete(path)));
   return coming.get(path);
+}
+// An answer that was on its way while you changed something is from before it.
+const touched = new Map();
+const changes = new Set();
+async function get(path) {
+  const from = Date.now();
+  const data = await api.get(path);
+  return touched.get(path) >= from && recent.has(path) ? recent.get(path).data : data;
+}
+// You changed something the app can show right away: every screen with this answer has it at once.
+export function change(path, fn) {
+  const was = recent.get(path)?.data;
+  if (!was) return;
+  touched.set(path, Date.now());
+  learn(path, fn(was));
+  changes.forEach((tellIt) => tellIt(path));
 }
 // Asks early for a screen you may open next.
 export const warm = (path) => { if (!known(path) || (keeps(path) && age(path) >= RECENT)) ask(path).then((data) => learn(path, data)).catch(() => {}); };
 
 // For something about to be edited: the next screen waits for the answer of now.
 export const forget = (path) => { recent.delete(path); drop(path); };
+// After an app is added or removed, every number and list may be another one.
+export const forgetNumbers = () => { for (const path of [...recent.keys()]) if (path.startsWith('/phone')) forget(path); };
 
 // The server didn't answer, or can't just now: what's saved still stands. Anything else it says
 // (a site that's gone, say) is about the numbers themselves.
@@ -66,7 +85,7 @@ export function useData(path, { every = 0 } = {}) {
     setMissed(null);
     if (have) setState({ path, data: have, error: null });
     if (have && !again && !every && age(path) < NEW) return undefined;
-    (again ? api.get(path) : ask(path)).then((data) => { learn(path, data); if (live) setState({ path, data, error: null }); })
+    (again ? get(path) : ask(path)).then((data) => { learn(path, data); if (live) setState({ path, data, error: null }); })
       .catch((error) => {
         // Signed out, or the session ran out: the page is on its way to the sign-in.
         if (error.status === 401 && error.kind === 'login') signOut();
@@ -79,28 +98,35 @@ export function useData(path, { every = 0 } = {}) {
     return () => { live = false; };
   }, [path, every]);
   useEffect(() => load(false), [load]);
+  // Back on this page: what was changed or forgotten meanwhile, without going blank.
+  const on = useComeBack(() => load(age(path) >= NEW));
   useEffect(() => onRefreshed(() => load(true)), [load]);
   useEffect(() => {
-    if (!path || (!every && !keeps(path))) return undefined;
+    const fn = (at) => { if (at === path) setState({ path, data: recent.get(path).data, error: null }); };
+    changes.add(fn);
+    return () => changes.delete(fn);
+  }, [path]);
+  useEffect(() => {
+    if (!path || !on || (!every && !keeps(path))) return undefined;
     // Coming back to the app, or back online: newer ones, if these are from a while ago.
     const back = () => { if (document.visibilityState === 'visible' && (every || age(path) >= RECENT)) load(true); };
     const id = every && setInterval(back, every);
     document.addEventListener('visibilitychange', back);
     window.addEventListener('online', back);
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back); };
-  }, [load, every]);
+  }, [load, every, on]);
   const here = state.path === path;
   // Already known: shown at once, not after one more draw of the last one.
   const ready = here ? null : known(path);
   const retry = () => load(false, true);
   const data = ready || state.data;
   useEffect(() => {
-    if (!path || !keeps(path) || !data || !(here || ready)) return undefined;
+    if (!on || !path || !keeps(path) || !data || !(here || ready)) return undefined;
     const me = {};
     showing.set(me, { at: recent.get(path)?.at ?? Date.now(), error: missed, retry });
     tell();
     return () => { showing.delete(me); tell(); };
-  }, [path, data, missed]);
+  }, [path, data, missed, on]);
   if (ready) return { data: ready, of: path, waiting: false, error: null, retry };
   return { data: state.data, of: state.path, waiting: !here, error: here ? state.error : null, retry };
 }

@@ -180,6 +180,50 @@ export function signedInPage({ event, ga, v = '' }) {
   });
 }
 
+// An assistant asks to connect (server/mcp-oauth.mjs): who it is, what it could do, and
+// where Allow sends the person. The name is the app's own word; the place is checked.
+const CONNECT_CSS = `
+  .can { list-style: none; display: grid; gap: 10px; margin: 0 0 20px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; font-size: 14px; color: var(--soft); }
+  .can li { display: flex; gap: 10px; align-items: flex-start; }
+  .can svg { flex: none; margin-top: 3px; color: var(--accent-hi); }
+  .can .no svg { color: var(--muted); }
+  .can b { color: var(--text); font-weight: 600; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .answers .btn { min-height: 48px; font-size: 15px; }
+  .answers .btn.quiet { min-height: 48px; padding: 10px 16px; font-size: 15px; }
+  .who { margin: 16px 0 0; text-align: center; font-size: 13px; color: var(--muted); }
+`;
+const CROSS = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+
+export function connectAppPage({ app = '', place = '', action = '', email = '', switchTo = '', signIn = '', error = '' }) {
+  const name = escapeHtml(app);
+  const inner = error ? `<h1>That didn’t work</h1>
+  <p class="lead">${escapeHtml(error)}</p>
+  ${email ? `<p class="who">Signed in as ${escapeHtml(email)}</p>` : ''}
+  <div class="links"><a class="opt" href="/"><span><b>Open Kauzl</b><small>Nothing was connected</small></span>${ARROW}</a></div>`
+    : signIn ? `<h1>Sign in to connect</h1>
+  <p class="lead">An assistant wants to read your Kauzl. Sign in first, then you choose.</p>
+  <a class="google" href="${escapeHtml(signIn)}">${G}Sign in with Google</a>
+  <p class="note" style="text-align:center">Use your invited account. Kauzl opened without signing in can’t be connected.</p>`
+      : `<h1>Connect ${name}?</h1>
+  <p class="lead">${place ? `Allow takes you back to <b>${escapeHtml(place)}</b>.` : 'Allow takes you back to the app on this computer.'}</p>
+  <ul class="can">
+    <li>${CHECK}<span><b>Read</b> your products’ numbers, posts and notes</span></li>
+    <li>${CHECK}<span><b>Post</b> in your feed, and update a site’s goals</span></li>
+    <li class="no">${CROSS}<span>It can’t see your keys, or change your Google, GitHub or other accounts</span></li>
+  </ul>
+  <form class="answers" method="post" action="${escapeHtml(action)}">
+    <button class="btn quiet" name="answer" value="cancel">Cancel</button>
+    <button class="btn" name="answer" value="allow">Allow</button>
+  </form>
+  <p class="who">As ${escapeHtml(email)}. <a href="${escapeHtml(switchTo)}">Use another account</a><br>Disconnect any time in Account → Claude &amp; agents.</p>`;
+  return shell({
+    title: `${error || signIn ? 'Connect an app' : `Connect ${app}`} · Kauzl`,
+    extraCss: CONNECT_CSS,
+    body: `<div class="stage"><main class="card">${owl(80, { variant: 'paper' })}${inner}</main></div>`,
+  });
+}
+
 /* ---------- Admin ---------- */
 
 const ADMIN_CSS = `

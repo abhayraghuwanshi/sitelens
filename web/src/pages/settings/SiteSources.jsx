@@ -5,9 +5,9 @@ import { useAsync } from '../../hooks.js';
 // Integrations, then matched to this site here. Matches are keyed by the site's
 // id, so a new site's picks are saved right after the site itself (saveSourcePicks).
 export const SOURCES = [
-  { key: 'plausible', name: 'Plausible', what: 'Visitors, pageviews, bounce rate and goals.', list: (d) => (d.sites || []).map((x) => x.domain), current: (m) => m.siteId, body: (v) => ({ plausibleSite: v }), ready: (i) => Boolean(i?.source) },
-  { key: 'posthog', name: 'PostHog', what: 'Visitors, sessions, top pages and conversions.', list: (d) => (d.sites || []).map((x) => x.host), current: (m) => m.siteId, body: (v) => ({ posthogSite: v }), ready: (i) => Boolean(i?.source && i?.projectId) },
-  { key: 'cloudflare', name: 'Cloudflare Web Analytics', what: 'Privacy-first visits, top pages and referrers.', list: () => null, current: (m) => m.siteTag, body: (v) => ({ siteTag: v }), ready: (i) => Boolean(i?.source && i?.accountId) },
+  { key: 'plausible', name: 'Plausible', what: 'Visitors, pageviews, bounce rate and goals.', list: (d) => (d.sites || []).map((x) => ({ id: x.domain, name: x.domain })), current: (m) => m.siteId, body: (v) => ({ plausibleSite: v }), ready: (i) => Boolean(i?.source) },
+  { key: 'posthog', name: 'PostHog', what: 'Visitors, sessions, top pages and conversions.', list: (d) => (d.sites || []).map((x) => ({ id: x.host, name: x.host })), current: (m) => m.siteId, body: (v) => ({ posthogSite: v }), ready: (i) => Boolean(i?.source && i?.projectId) },
+  { key: 'cloudflare', name: 'Cloudflare Web Analytics', what: 'Visits, top pages and referrers.', list: (d) => d.sites || [], current: (m) => m.siteId, body: (v) => ({ site: v }), ready: (i) => Boolean(i?.source) },
 ];
 
 const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
@@ -31,30 +31,24 @@ export function useOtherSources(siteId, host, picks) {
     const data = lists.data?.[s.key];
     const options = data ? s.list(data) : null;
     const matched = data?.matches?.find((m) => m.id === siteId);
-    const guess = options?.find((o) => bare(o) === bare(host)) || '';
+    const guess = options?.find((o) => bare(o.name) === bare(host))?.id || '';
     const value = picks[s.key] ?? (matched ? s.current(matched) || '' : guess);
-    return { ...s, ready, options, value };
+    return { ...s, ready, loading: !lists.data, options, value };
   });
 }
 
 // One source's fields: connect it first if needed, then pick this site's data.
 export function OtherSourceFields({ source: s, onPick }) {
   if (!s.ready) return <p class="small muted m-0">Connect {s.name} once, then pick this site’s data here. <a href={`#/account?i=${s.key}`}>Connect {s.name}</a></p>;
-  if (s.options) {
-    return (
-      <label class="field">Site in {s.name}
-        <select value={s.value} onChange={(e) => onPick(s.key, e.currentTarget.value)}>
-          <option value="">Choose a site…</option>
-          {s.value && !s.options.includes(s.value) && <option value={s.value}>{s.value}</option>}
-          {s.options.map((o) => <option key={o} value={o}>{o}</option>)}
-        </select>
-      </label>
-    );
-  }
+  if (s.loading) return <p class="small muted m-0">Asking {s.name} for its sites…</p>;
+  if (!s.options) return <p class="small muted m-0">{s.name} didn’t say which sites it has. <a href={`#/account?i=${s.key}`}>Check the connection</a></p>;
   return (
-    <label class="field">Site tag
-      <input class="mono" value={s.value} placeholder="From Web Analytics → Manage site" onInput={(e) => onPick(s.key, e.currentTarget.value.trim())} />
-      <small>Kauzl reads this site’s visits from Cloudflare by its tag.</small>
+    <label class="field">Site in {s.name}
+      <select value={s.value} onChange={(e) => onPick(s.key, e.currentTarget.value)}>
+        <option value="">Choose a site…</option>
+        {s.value && !s.options.some((o) => o.id === s.value) && <option value={s.value}>{s.value}</option>}
+        {s.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+      </select>
     </label>
   );
 }

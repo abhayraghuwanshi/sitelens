@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
+import { useBackCloses } from './trail.js';
 
 // Bottom sheets on phones (the More, site and account sheets, view options, and the
 // detail drawers): what a phone's own sheets do, which the browser doesn't give us.
@@ -21,20 +22,7 @@ export function useBottomSheet(ref, onClose, { open = true, back = false } = {})
     return () => { if (--locks === 0) document.documentElement.classList.remove('nx-sheet-open'); };
   }, [open]);
 
-  useEffect(() => {
-    if (!open || !back || !phone()) return undefined;
-    const mark = Math.random();
-    history.pushState({ nxSheet: mark }, '');
-    let popped = false;
-    // Also fires when a link in the sheet changes the hash: the sheet closes then too.
-    const onPop = () => { popped = true; closeRef.current(); };
-    addEventListener('popstate', onPop);
-    return () => {
-      removeEventListener('popstate', onPop);
-      // Closed by a tap: take back the history entry it added, unless we've moved on.
-      if (!popped && history.state?.nxSheet === mark) history.back();
-    };
-  }, [open, back]);
+  useBackCloses(onClose, open && back && phone());
 
   useEffect(() => {
     const el = ref.current;

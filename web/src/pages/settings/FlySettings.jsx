@@ -3,7 +3,7 @@ import { formatNumber, formatRelative } from '@shared/format.js';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
-import { Section, Gets, Facts, SecretField, SeveralPicked } from './ConnectionKit.jsx';
+import { Access, SecretField, Section, SeveralPicked, SiteMatches } from './ConnectionKit.jsx';
 
 // Fly.io: a token, then each app with the site it serves, its machines, edge
 // traffic and recent releases. Releases show on the matched site's Timeline.
@@ -20,31 +20,11 @@ export function FlySettings() {
 
   return (
     <>
-      <Section title="What you get">
-        <Gets items={[
-          'Every release as a moment in the site’s Trends, so a deploy sits next to the traffic change after it',
-          'Edge requests, 5xx errors and response time per app, from Fly’s own metrics',
-          'Machines per region and their state, at a glance',
-          'Memory and disk use each day, and what the app costs a month at Fly’s list prices',
-        ]} />
-      </Section>
-
-
-      <Section title="Access token">
+      <Access keyed={connected} keySub="Fly has no sign-in for other apps, so it takes a read-only token." error={s.lastError}>
         <SecretField label="Fly.io token" placeholder="FlyV1 fm2_…" source={s.tokenSource || ''} envName="FLY_API_TOKEN" onSave={saveToken} onRemove={() => saveToken('')} />
-        {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
-      </Section>
+      </Access>
 
       {connected && <FlyApps />}
-
-      <Section title="Good to know">
-        <Facts items={[
-          { label: 'Signed in as', value: s.login },
-          { label: 'Organizations', value: s.orgs?.length ? s.orgs.map((o) => o.name || o.slug).join(', ') : '' },
-          { label: 'Reads', value: 'Apps, releases, machines, disks and metrics. Not your bill, which Fly doesn’t share. Kauzl never deploys, scales or changes anything on Fly.' },
-          { label: 'Metrics', value: 'Fly keeps about two weeks. Kauzl saves one reading a day for sites linked to an app, so the history grows.' },
-        ]} />
-      </Section>
     </>
   );
 }
@@ -63,19 +43,9 @@ function FlyApps() {
 
   return (
     <>
-      <Section title="Your sites on Fly" sub="Matched by domain. Pick the app if it guessed wrong; its releases then show in that site’s Trends.">
-        <div class="cx-list">
-          {sites.map((x) => (
-            <div key={x.id} class="cx-list-row">
-              <span class="cx-list-name"><b>{x.label}</b><span class="small muted">{x.host || 'no address'}{x.manual ? ' · picked by hand' : x.app ? ' · matched by domain' : ''}</span></span>
-              {x.apps.length > 1 ? <SeveralPicked names={x.apps} site={x.id} /> : <select value={x.app} aria-label={`Fly app for ${x.label}`} onChange={(e) => match(x.id, e.currentTarget.value)}>
-                <option value="">Not on Fly</option>
-                {apps.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-              </select>}
-            </div>
-          ))}
-        </div>
-      </Section>
+      <SiteMatches service="Fly" title="Your sites on Fly" none="Not on Fly" onPick={match}
+        rows={sites.map((x) => ({ ...x, value: x.app, end: x.apps.length > 1 && <SeveralPicked names={x.apps} site={x.id} /> }))}
+        options={apps.map((a) => ({ value: a.name, label: a.name }))} />
 
       <Section title={`Apps (${apps.length})`} actions={<button class="btn ghost" type="button" onClick={() => list.reload({ fresh: true })}>Refresh</button>}>
         {apps.length ? (

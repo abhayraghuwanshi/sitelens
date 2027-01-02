@@ -11,7 +11,7 @@ import { historyRange, githubOverview, githubRepoSeries, knownFrom, SourceError 
 import { listingAnalytics } from './cws-ga.mjs';
 import { isApp } from '../shared/stores.js';
 import { createCache } from './cache.mjs';
-import { HOST_LINKS, idList } from './host-links.mjs';
+import { HOST_LINKS, PAGES_PROJECT, idList } from './host-links.mjs';
 
 const DAY = 86_400_000;
 const TTL = 10 * 60_000;
@@ -38,7 +38,7 @@ export const HOSTING = {
   vercel: { label: 'Vercel', feed: true },
   hostinger: { label: 'Hostinger', feed: false },
   netlify: { label: 'Netlify', feed: true },
-  'cloudflare-pages': { label: 'Cloudflare Pages', feed: false },
+  'cloudflare-pages': { label: 'Cloudflare Pages', feed: true },
   'github-pages': { label: 'GitHub Pages', feed: false },
   fly: { label: 'Fly.io', feed: true },
   other: { label: 'Other / self-hosted', feed: false },
@@ -48,6 +48,7 @@ const LINK_IDS = {
   vercel: [VERCEL_RE, 'Vercel project ID'],
   netlify: [/^[\w-]{1,80}$/, 'Netlify site ID'],
   fly: [/^[a-z0-9-]{1,63}$/, 'Fly.io app name'],
+  'cloudflare-pages': [PAGES_PROJECT, 'Cloudflare Pages project'],
 };
 // The projects picked on a host, as a list. An older host holds a single one.
 export function linkIds(host) {
@@ -158,7 +159,7 @@ export function normalizeProduct(input = {}) {
   }
   const hosts = normalizeHosts(input);
   if (!siteId && hosts.some((h) => h.firebase)) throw new ValidationError('Pick the analytics site too: Firebase request logs are stored per site.');
-  if (!siteId && hosts.some((h) => h.vercel || h.netlify || h.fly)) throw new ValidationError('Pick the analytics site too: deploys are matched per site.');
+  if (!siteId && hosts.some((h) => h.vercel || h.netlify || h.fly || h['cloudflare-pages'])) throw new ValidationError('Pick the analytics site too: deploys are matched per site.');
   const keywords = [...new Set((input.keywords || []).map((k) => String(k).trim().toLowerCase()).filter(Boolean))].slice(0, 20);
   const bad2 = keywords.find((k) => k.length < 4 || k.length > 60);
   if (bad2) throw new ValidationError(`Keyword “${bad2}” must be 4–60 characters.`);

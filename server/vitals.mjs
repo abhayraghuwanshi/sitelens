@@ -5,7 +5,6 @@
 // billed to a site's BigQuery project. An optional key (Settings or
 // GOOGLE_API_KEY) switches both to the keyed APIs and weekly CrUX history.
 
-import { readPicture } from './site-pictures.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -18,7 +17,6 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const CHECK_EVERY = 5 * MINUTE;
 const KEEP_CHECKS = 31 * DAY;
-const KEEP_PICTURES = 60 * DAY; // the feed goes back 56
 const AFTER_DEPLOY = 3 * HOUR; // a new deploy is looked at sooner than the daily check, but not each one
 const STRATEGIES = ['mobile', 'desktop'];
 // The CrUX dataset updates monthly; re-query BigQuery at most this often.
@@ -41,7 +39,6 @@ CREATE TABLE IF NOT EXISTS psi (
   field TEXT DEFAULT NULL, error TEXT DEFAULT NULL,
   PRIMARY KEY (host, at, strategy)
 );
-CREATE TABLE IF NOT EXISTS pictures (host TEXT NOT NULL, at INTEGER NOT NULL, type TEXT NOT NULL, look TEXT NOT NULL, body BLOB NOT NULL, PRIMARY KEY (host, at));
 CREATE TABLE IF NOT EXISTS crux (host TEXT PRIMARY KEY, at INTEGER NOT NULL, data TEXT DEFAULT NULL, error TEXT DEFAULT NULL);
 `;
 
@@ -251,28 +248,18 @@ export function createVitals({ dbPath, store, env = process.env, getToken = asyn
     }
     const at = now();
     let row;
-    let picture = null;
     try {
       const res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(120_000) });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(googleError(res.status, json, key ? 'key' : headers.Authorization ? 'oauth' : 'none'));
       row = { ...parsePsi(json), error: null };
-      if (strategy === 'desktop') picture = readPicture(json);
     } catch (err) {
       row = { score: null, lcp: null, cls: null, tbt: null, fcp: null, inp: null, field: null, error: err.message };
     }
     open().prepare('INSERT OR REPLACE INTO psi (host, at, strategy, score, lcp, cls, tbt, fcp, inp, field, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(host, at, strategy, row.score, row.lcp, row.cls, row.tbt, row.fcp, row.inp, row.field ? JSON.stringify(row.field) : null, row.error);
-    if (picture) {
-      open().prepare('INSERT OR REPLACE INTO pictures (host, at, type, look, body) VALUES (?, ?, ?, ?, ?)').run(host, at, picture.type, picture.look, picture.body);
-      open().prepare('DELETE FROM pictures WHERE at < ?').run(at - KEEP_PICTURES);
-    }
     return { strategy, at, ...row };
   }
-
-  // What a site's home page looked like at each check: when, and which look (site-pictures.mjs).
-  const pictures = (host) => open().prepare('SELECT at, look FROM pictures WHERE host = ? ORDER BY at').all(String(host).toLowerCase());
-  const picture = (host, at) => open().prepare('SELECT type, body FROM pictures WHERE host = ? AND at = ?').get(String(host).toLowerCase(), at) || null;
 
   // PageSpeed for any one page (Pages → Health measures the busiest pages, not
   // just the home page). Not stored: the caller caches it.
@@ -493,8 +480,6 @@ export function createVitals({ dbPath, store, env = process.env, getToken = asyn
     checkAll,
     audit,
     auditStale,
-    pictures,
-    picture,
     psiUrl,
     summary,
     detail,

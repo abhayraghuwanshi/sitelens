@@ -74,6 +74,14 @@ test('deploys can be a goal: a day without one is zero, a host that fails is an 
   assert.equal((await run(make()).suggest({ siteId: 's1' })).hosted, true);
 });
 
+test('signed in to Vercel: deploys show, and visits and charges are never asked for', async () => {
+  const never = async () => { throw new Error('Web Analytics not found.'); };
+  const o = await make({ vercel: { ...vercel, status: async () => ({ tokenSource: 'oauth' }), projects: async () => [{ id: 'prj_1', name: 'a-web', webAnalytics: { enabled: true } }], analytics: never, charges: never } }).overview(site, '28d');
+  const [h] = o.hosts;
+  assert.deepEqual([h.deploys.count, h.problems, h.traffic.numbers, h.traffic.note, h.cost.amount], [2, [], [], '', null]);
+  assert.match(h.cost.note, /shows deploys.*access token/);
+});
+
 test('cost: Fly is worked out from list prices, Vercel is what was charged, the rest say they don’t share it', async () => {
   const fly = {
     status: async () => ({ tokenSource: 'env' }), matches: async () => ({ s1: { apps: ['a'] } }), apps: async () => [{ name: 'a', org: 'o' }], releases: async () => [],
@@ -154,7 +162,7 @@ test('Fly nearly full: one alert at 80% and one when full, and it stays on top o
   for (const got of [home, one]) assert.deepEqual(got.warnings.map((w) => [w.product.label, w.app, w.title, w.full, w.via, w.source]), [['A', 'a-web', 'Disk is full', true, ['fly'], 'hosting']]);
   assert.deepEqual(home.items.flatMap((x) => x.entries.map((e) => e.text)), ['disk 86% used'], 'what’s on top isn’t a post as well');
   const phone = await createPhoneNews({ feed, calendar: { metrics: async () => null }, store: mem }).news();
-  assert.deepEqual(phone.warnings.map((w) => [w.key, w.from, w.logo, w.title]), [['site:s1', '@fly', 'fly', 'Disk is full']]);
+  assert.deepEqual(phone.warnings.map((w) => [w.key, w.from, w.logo, w.title]), [['site:s1', 'Fly.io', 'fly', 'Disk is full']]);
 
   assert.deepEqual((await hour(disk(3)))[1], [], 'gone once it’s fixed');
   await hour(disk(8.6));

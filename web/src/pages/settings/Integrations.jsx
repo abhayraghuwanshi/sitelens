@@ -4,18 +4,28 @@ import { useAsync, navigate } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
-import { TROUBLE } from '../../next/Databases.jsx';
+
+const TROUBLE = { paused: 'Paused', spent: 'Commands used up', down: 'Not answering', locked: 'Can’t sign in', error: 'Couldn’t check' };
 
 const has = (scopes, s) => (scopes || []).some((x) => x.endsWith(s) || x.endsWith('cloud-platform'));
 const via = (source, what) => (source === 'oauth' ? 'Connected' : source === 'env' ? `${what} from .env` : `${what} saved`);
 
-// What the one Google sign-in unlocks, scope by scope.
+// What the one Google sign-in unlocks, scope by scope. The optional ones are asked for later, by what needs them.
 export const GOOGLE_CAPS = [
   { label: 'Analytics', scope: 'analytics.readonly' },
   { label: 'Search Console', scope: 'webmasters.readonly' },
-  { label: 'BigQuery', scope: '/bigquery' },
-  { label: 'Cloud logs', scope: 'logging.read' },
+  { label: 'BigQuery', scope: '/bigquery', optional: true },
+  { label: 'Cloud logs', scope: 'logging.read', optional: true },
 ];
+
+// A service people pay you through.
+const payment = (key, name, desc) => ({
+  key, brand: key, name, icon: 'coin', panel: key, desc,
+  status: ({ payments }) => {
+    const p = payments?.[key];
+    return p?.source ? { on: !p.error, text: p.error || (p.syncedAt ? via(p.source, 'Key') : 'Reading your payments'), warn: Boolean(p.error) } : { on: false, text: 'Needs a key' };
+  },
+});
 
 // Tiles: status(i) → { on, text, warn? }. `panel` opens a settings panel,
 // `href` goes to the page where that integration is managed.
@@ -32,7 +42,8 @@ const GROUPS = [
           if (!g.connected) return { on: false, text: 'Not signed in' };
           if (g.expired) return { on: false, text: `${g.email || 'Signed in'} · token expired`, warn: true, action: 'Sign in again' };
           if (g.broken) return { on: false, text: `${g.email || 'Signed in'} · needs signing in again`, warn: true, action: 'Sign in again' };
-          if (missing.length) return { on: true, text: `${g.email || 'Signed in'} · not allowed: ${missing.map((c) => c.label).join(', ')}`, warn: true, action: 'Reconnect' };
+          const needed = missing.filter((c) => !c.optional);
+          if (needed.length) return { on: true, text: `${g.email || 'Signed in'} · not allowed: ${needed.map((c) => c.label).join(', ')}`, warn: true, action: 'Reconnect' };
           return { on: true, text: g.email || 'Signed in' };
         },
         desc: ({ google: g }) => (g.connected && !g.broken && !g.expired
@@ -42,28 +53,28 @@ const GROUPS = [
       {
         key: 'bing', brand: 'bing', name: 'Bing Webmaster Tools', icon: 'search', panel: 'bing',
         desc: 'Bing search clicks, queries and crawl health. Also feeds DuckDuckGo, Copilot and ChatGPT search.',
-        status: ({ bing: b }) => (b?.source ? { on: true, text: via(b.source, 'API key') } : { on: false, text: 'Needs an API key' }),
+        status: ({ bing: b }) => (b?.source ? { on: true, text: via(b.source, 'API key') } : { on: false, text: 'Not connected' }),
       },
       {
         key: 'plausible', brand: 'plausible', name: 'Plausible', icon: 'trend', panel: 'plausible',
         desc: 'Visitors, pageviews, bounce rate and goals from Plausible, hosted or self-hosted.',
         status: ({ plausible: p }) => (p?.source
           ? { on: !p.error, text: p.error || via(p.source, 'API key'), warn: Boolean(p.error) }
-          : { on: false, text: 'Needs an API key' }),
+          : { on: false, text: 'Not connected' }),
       },
       {
         key: 'posthog', brand: 'posthog', name: 'PostHog', icon: 'trend', panel: 'posthog',
         desc: 'Product & traffic analytics: visitors, pageviews, sessions, bounce rate, top pages, referrers and conversions, hosted or self-hosted.',
         status: ({ posthog: p }) => (p?.source && p?.projectId
           ? { on: !p.error, text: p.error || via(p.source, 'API key'), warn: Boolean(p.error) }
-          : { on: false, text: 'Needs an API key and project ID' }),
+          : { on: false, text: 'Not connected' }),
       },
       {
         key: 'cloudflare', brand: 'cloudflare', name: 'Cloudflare Web Analytics', icon: 'trend', panel: 'cloudflare',
-        desc: 'Privacy-first visits, pageviews, top pages, referrers and countries from Cloudflare Web Analytics.',
-        status: ({ cloudflare: c }) => (c?.source && c?.accountId
+        desc: 'Visits, page views, top pages, referrers and countries from Cloudflare Web Analytics.',
+        status: ({ cloudflare: c }) => (c?.source
           ? { on: !c.error, text: c.error || via(c.source, 'API token'), warn: Boolean(c.error) }
-          : { on: false, text: 'Needs an API token and account ID' }),
+          : { on: false, text: 'Not connected' }),
       },
     ],
   },
@@ -72,17 +83,24 @@ const GROUPS = [
     items: [
       {
         key: 'vercel', brand: 'vercel', name: 'Vercel', icon: 'triangle', panel: 'vercel',
-        desc: 'Deployments and Web Analytics for projects hosted on Vercel.',
+        desc: 'Deploys for projects hosted on Vercel. With a token, visits and charges too.',
         status: ({ vercel: v }) => (v.source
           ? { on: !v.error, text: v.error || (v.login ? `Signed in as ${v.login}` : via(v.source, 'token')), warn: Boolean(v.error) }
-          : { on: false, text: 'Needs an access token' }),
+          : { on: false, text: 'Not connected' }),
       },
       {
         key: 'netlify', brand: 'netlify', name: 'Netlify', icon: 'rocket', panel: 'netlify',
         desc: 'Production deploys in each site’s Trends, including the ones that failed.',
         status: ({ netlify: n }) => (n?.source
           ? { on: !n.error, text: n.error || (n.login ? `Signed in as ${n.login}` : via(n.source, 'token')), warn: Boolean(n.error) }
-          : { on: false, text: 'Needs a personal access token' }),
+          : { on: false, text: 'Not connected' }),
+      },
+      {
+        key: 'cloudflarepages', brand: 'cloudflarepages', name: 'Cloudflare Pages', icon: 'rocket', panel: 'cloudflarepages',
+        desc: 'Production deploys in each site’s Trends, including the ones that failed.',
+        status: ({ cloudflarePages: c }) => (c?.source
+          ? { on: !c.error, text: c.error || via(c.source, 'API token'), warn: Boolean(c.error) }
+          : { on: false, text: 'Needs an API token' }),
       },
       {
         key: 'fly', brand: 'fly', name: 'Fly.io', icon: 'rocket', panel: 'fly',
@@ -102,13 +120,22 @@ const GROUPS = [
     ],
   },
   {
+    title: 'Payments',
+    items: [
+      payment('stripe', 'Stripe', 'What people pay you each day, less refunds, beside your visits.'),
+      payment('dodo', 'Dodo Payments', 'What people pay you each day through Dodo Payments, less refunds.'),
+      payment('polar', 'Polar', 'Orders on Polar each day, less refunds.'),
+      payment('paddle', 'Paddle', 'What people pay you each day through Paddle, less refunds and chargebacks.'),
+    ],
+  },
+  {
     title: 'GitHub',
     items: [
       {
         key: 'github', brand: 'github', name: 'GitHub', icon: 'github', panel: 'github',
         desc: 'Repo traffic, stars, clones and release downloads, synced hourly.',
         status: ({ github: g }) => (g.source
-          ? { on: !g.lastError, text: g.lastError || `${g.repos} repos · ${via(g.source, 'token')}`, warn: Boolean(g.lastError) }
+          ? { on: !g.lastError, text: g.lastError || `${g.repos} ${g.repos === 1 ? 'repo' : 'repos'}${g.source === 'oauth' ? '' : ` · ${via(g.source, 'token')}`}`, warn: Boolean(g.lastError) }
           : { on: false, text: 'Not connected' }),
       },
     ],
@@ -135,10 +162,10 @@ const GROUPS = [
       },
       {
         key: 'openrouter', brand: 'openrouter', name: 'OpenRouter (ChatGPT, Gemini, Perplexity, Grok)', icon: 'sparkles', panel: 'openrouter',
-        desc: 'One key to ask the same questions in ChatGPT, Gemini, Perplexity and Grok, each with its own web search.',
+        desc: 'One sign-in to ask the same questions in ChatGPT, Gemini, Perplexity and Grok, each with its own web search.',
         status: ({ openrouter: o }) => (o?.source
           ? { on: true, text: `${via(o.source, 'API key')} · ${o.on.join(', ') || 'no assistants on'}` }
-          : { on: false, text: 'Needs an API key' }),
+          : { on: false, text: 'Sign in to start' }),
       },
     ],
   },
@@ -190,14 +217,19 @@ const HERO = {
   firebase: { tagline: 'Server-side page loads, AI crawlers, errors and deploys from your Cloud Run request log.', link: { label: 'Firebase console', href: 'https://console.firebase.google.com' } },
   fly: { tagline: 'Releases in each site’s Trends, plus edge requests, errors, response time and machines per app.', link: { label: 'Fly dashboard', href: 'https://fly.io/dashboard' } },
   netlify: { tagline: 'Production deploys in each site’s Trends, including the ones that failed.', link: { label: 'Netlify tokens', href: 'https://app.netlify.com/user/applications#personal-access-tokens' } },
-  vercel: { tagline: 'Deployments and Web Analytics for projects hosted on Vercel.', link: { label: 'Vercel dashboard', href: 'https://vercel.com/dashboard' } },
+  cloudflarepages: { tagline: 'Production deploys in each site’s Trends, including the ones that failed.', link: { label: 'Cloudflare API tokens', href: 'https://dash.cloudflare.com/profile/api-tokens' } },
+  stripe: { tagline: 'What people pay you each day, less refunds, beside your visits.', link: { label: 'Stripe API keys', href: 'https://dashboard.stripe.com/apikeys' } },
+  dodo: { tagline: 'What people pay you each day, less refunds, beside your visits.', link: { label: 'Dodo Payments API keys', href: 'https://app.dodopayments.com/developer/api-keys' } },
+  polar: { tagline: 'What people pay you each day, less refunds, beside your visits.', link: { label: 'Polar access tokens', href: 'https://polar.sh/to/dashboard/settings/access-tokens' } },
+  paddle: { tagline: 'What people pay you each day, less refunds and chargebacks, beside your visits.', link: { label: 'Paddle API keys', href: 'https://vendors.paddle.com' } },
+  vercel: { tagline: 'Deploys for projects hosted on Vercel. With a token, visits and charges too.', link: { label: 'Vercel dashboard', href: 'https://vercel.com/dashboard' } },
   plausible: { tagline: 'Visitors, pageviews, bounce rate and goals from Plausible, hosted or self-hosted.', link: { label: 'Plausible API keys', href: 'https://plausible.io/settings/api-keys' } },
   posthog: { tagline: 'Product & traffic analytics: visitors, pageviews, sessions, bounce rate, top pages, referrers and conversions.', link: { label: 'PostHog API keys', href: 'https://us.posthog.com/settings/user-api-keys' } },
-  cloudflare: { tagline: 'Visits, pageviews, top pages, referrers and countries from Cloudflare Web Analytics, no cookies needed.', link: { label: 'Cloudflare API tokens', href: 'https://dash.cloudflare.com/profile/api-tokens' } },
+  cloudflare: { tagline: 'Visits, page views, top pages, referrers and countries from Cloudflare Web Analytics, no cookies needed.', link: { label: 'Cloudflare API tokens', href: 'https://dash.cloudflare.com/profile/api-tokens' } },
   appstore: { tagline: 'Daily downloads by country, updates and sales from Apple’s own reports.', link: { label: 'App Store Connect', href: 'https://appstoreconnect.apple.com' } },
   bing: { tagline: 'Bing search clicks, queries and crawl health. Bing also feeds DuckDuckGo, Copilot and ChatGPT search.', link: { label: 'Bing Webmaster Tools', href: 'https://www.bing.com/webmasters' } },
   anthropic: { tagline: 'Asks Claude, with live web search, the questions your customers ask, and tracks whether the answers name and cite you.', link: { label: 'Claude Console', href: 'https://console.anthropic.com/settings/keys' } },
-  openrouter: { tagline: 'One key to ask the same questions in ChatGPT, Gemini, Perplexity and Grok.', link: { label: 'OpenRouter', href: 'https://openrouter.ai/keys' } },
+  openrouter: { name: 'OpenRouter', tagline: 'One sign-in to ask the same questions in ChatGPT, Gemini, Perplexity and Grok.', link: { label: 'OpenRouter', href: 'https://openrouter.ai/keys' } },
   mentions: { name: 'Mentions', brand: 'hn', tagline: 'Hacker News, Reddit and Product Hunt posts that mention your sites, repos and extensions.' },
   pagespeed: { tagline: 'Lighthouse runs and Core Web Vitals history for each site’s health.', link: { label: 'PageSpeed Insights', href: 'https://pagespeed.web.dev' } },
 };

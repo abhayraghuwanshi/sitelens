@@ -1,0 +1,14 @@
+{
+  "name": "kauzl",
+  "owner": { "name": "Kauzl", "url": "https://kauzl.com" },
+  "description": "Kauzl for Claude: your products' numbers, and why they moved.",
+  "plugins": [
+    {
+      "name": "kauzl",
+      "source": "./plugins/kauzl",
+      "description": "Ask why your traffic, downloads or searches moved, and have the answer posted in your Kauzl feed.",
+      "category": "productivity",
+      "homepage": "https://kauzl.com/docs/ask-claude"
+    }
+  ]
+}

@@ -88,6 +88,7 @@ export function createStore(dir = process.env.STUDIO_DATA_DIR || resolve('.data'
       await this.update((s) => {
         if (id === DEMO_SITE.id) s.showDemo = false;
         else s.sites = s.sites.filter((x) => x.id !== id);
+        if (s.trendsOff) delete s.trendsOff[id]; // its numbers turned off in Trends
       });
     },
   };

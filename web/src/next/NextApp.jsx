@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { Redirect, trail } from './trail.js';
 import { useBottomSheet } from './sheet.js';
 import { usePersistent, useAsync } from '../hooks.js';
 import { api } from '../api.js';
@@ -29,43 +30,31 @@ import { LivePage, LiveAll, useLiveCounts } from './Live.jsx';
 import { Inbox } from './Inbox.jsx';
 import { Section, PickSite } from './Section.jsx';
 import { Jump } from './Jump.jsx';
-import { NO_ITEM, SECTIONS, walk, resolve, hrefFor, viewsFor, hasWarehouse, hasSection, PHONE_TABS, MORE_VIEWS, VIEWS } from './nav.js';
+import { SECTIONS, resolve, hrefFor, viewsFor, hasWarehouse, hasSection, PHONE_TABS, MORE_VIEWS, VIEWS, switchable } from './nav.js';
 import { SidePanel } from './Panel.jsx';
 import { localDays } from './Activity.jsx';
 import { DocsPage } from '../docs/DocsPage.jsx';
+import { SiteIcon } from '../components/SiteIcon.jsx';
 import { ConfigFile } from './ConfigFile.jsx';
 import './next.css';
 
-// The app's one layout (docs/redesign/README.md). One scope switcher (a site, or
-// All sites), then Timeline (a site's home) · Inbox and the reports: Pages · Search ·
-// Traffic · Journeys · Goals. Account sits at the bottom. On phones the sidebar
-// becomes a top bar (scope, jump, account) and a tab bar (Timeline, Inbox, Pages,
-// Search, More); the scope list, More and the account menu open as sheets.
+// The app's one layout (docs/redesign/README.md). Home lists your products; pages that can be switched
+// have them in a row above (a site, or all). The left bar: the owl (every product's Home), Live, Home,
+// Trends, Sources and what the site has (GitHub, Stores…), with Search and Account at the bottom.
+// On phones it becomes a top bar (the site, search, account) and a tab bar (Home, Trends,
+// Notifications, More); the list of sites, More and the account menu open as sheets.
 // Routes are in nav.js; older links still land in the right place.
 const WIDE = { outcomes: Outcomes, extensions: Extensions, github: GitHub, hosting: Hosting, databases: Databases, posts: Posts, mentions: Mentions };
-const MORE_KEYS = new Set([...MORE_VIEWS.map((v) => v.key), 'live', 'raw', 'account']);
 
 export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const { sites, auth } = state;
   const [lastSite, setLastSite] = usePersistent('site', 'demo');
-  const [inspectorCollapsed, setInspectorCollapsed] = usePersistent('tl-inspector-collapsed', false);
   const [siteRange, setSiteRange] = usePersistent('sectionRange', '28d');
-  const [timelineToolbar, setTimelineToolbar] = useState(null);
   const { scope, view, tab } = resolve(route.parts, route.params);
   const site = scope === 'all' ? null : sites.find((s) => s.id === scope) || null;
   useEffect(() => {
     if (site && site.id !== lastSite) setLastSite(site.id);
   }, [site?.id]);
-
-  // The way you came to this page (nav.js), for its back link.
-  const trail = useRef([]);
-  trail.current = walk(trail.current, { place: `${scope}/${view}`, view, label: view === 'account' ? 'Account' : view === 'live' ? 'Live' : VIEWS.find((v) => v.key === view)?.label || SECTIONS[view]?.label || 'Back', href: `#${location.hash.replace(/^#/, '') || '/'}` });
-  const came = trail.current.at(-2);
-  // A site's own section never goes back to the all-sites page it opened, or the two would point at each other.
-  const backFrom = (fallback) => (came && !(site && WIDE[came.view]) ? { href: came.href, label: came.label } : fallback);
-
-  // Pages the sidebar has no item for (Notifications and the reports) go back to where they were opened, or Home.
-  const pageBack = NO_ITEM.has(view) ? backFrom({ href: site && !site.shared ? hrefFor(site.id, 'story') : '#/', label: 'Home' }) : null;
 
   // One open overlay at a time: 'scopes' | 'user' | 'more' | 'jump'. Going anywhere closes it.
   const [pop, setPop] = useState(null);
@@ -94,9 +83,6 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
 
   // Setup moved onto the site's Edit page, as its "Config file" part; the sample site can't be edited, so it keeps a read-only page.
   const setupMoved = view === 'setup' && site && !site.demo && !site.shared;
-  useEffect(() => {
-    if (setupMoved) location.replace(`#/account?tab=sites&edit=${encodeURIComponent(site.id)}&part=measures`);
-  }, [setupMoved, site?.id]);
 
   // Goals saved on pages, every site: the ones behind wait on Home.
   const goals = useAsync(() => Promise.all(sites.map((s) => api.get(`/sites/${s.id}/goals`).then((r) => r.goals, () => []))).then((all) => all.flat()), [sites.map((s) => s.id).join()]);
@@ -119,43 +105,42 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     return s ? hrefFor(s.id, v) : hrefFor('all', v);
   };
   const autoSite = scope === 'all' && SECTIONS[view] ? reportSite(view) : null;
-  useEffect(() => {
-    if (!autoSite) return;
-    const q = route.params.toString();
-    location.replace(hrefFor(autoSite.id, view) + (q ? `?${q}` : ''));
-  }, [autoSite?.id, view, where]);
   const editHref = (s) => `#/account?tab=sites&edit=${encodeURIComponent(s.id)}`;
 
+  // A page with nothing to show still has its way back.
+  const none = (message) => <Page title="Not here"><ErrorState error={{ message }} /></Page>;
+
   let body;
-  if (scope !== 'all' && !site) body = <ErrorState error={{ message: 'That site was removed or never existed.' }} />;
+  if (scope !== 'all' && !site) body = none('That site was removed or never existed.');
   else if (view === 'account') body = <Page title="Account" sub="Sites, sign-ins and keys, once for all your sites"><Settings state={state} params={route.params} onChange={onReload} siteExtras={siteExtras} siteMeasures={siteMeasures} /></Page>;
   else if (view === 'docs') body = <DocsPage params={route.params} />;
-  else if (view === 'alert-settings') body = <Page title="Notification settings" sub="What to watch on every site, and where notifications go" back={{ href: '#/inbox', label: 'Notifications' }}><AlertSettings /></Page>;
+  else if (view === 'alert-settings') body = <Page title="Notification settings" sub="What to watch on every site, and where notifications go"><AlertSettings /></Page>;
   else if (view === 'inbox') body = <Inbox site={site} sites={sites} params={route.params} />;
   else if (view === 'live') body = site
     ? <Page title="Live" sub={`Who is on ${site.label} right now`}><LivePage key={site.id} site={site} /></Page>
     : <Page title="Live now" sub="Every site, right now"><LiveAll sites={sites} live={live} /></Page>;
   else if (view === 'jobs') body = <TimelineJobs site={site} sites={sites} />;
-  else if (view === 'timeline') body = <Timeline key={site?.id || 'all'} site={site} sites={sites} params={route.params}
-    inspectorCollapsed={inspectorCollapsed} setInspectorCollapsed={setInspectorCollapsed} toolbarTarget={timelineToolbar} />;
-  else if (view === 'story' && site?.shared) body = <ErrorState error={{ message: `Only ${site.shared.by}, who shared ${site.label}, can see this.` }} />;
+  else if (view === 'timeline') body = <Timeline key={site?.id || 'all'} site={site} sites={sites} params={route.params} />;
+  else if (view === 'story' && site?.shared) body = none(`Only ${site.shared.by}, who shared ${site.label}, can see this.`);
   else if ((view === 'story' && site) || (view === 'feed' && route.params.get('of'))) body = <ProductFeed key={site?.id || route.params.get('of')} site={site} of={site ? `site:${site.id}` : route.params.get('of')} auth={auth} browser={state.browser} goals={goals} />;
   else if (view === 'story' || view === 'feed') body = <Sites sites={sites} auth={auth} viewer={state.viewer} browser={state.browser} goals={goals} name={state.name} onReload={onReload} />;
-  else if (view === 'setup' && site?.shared) body = <ErrorState error={{ message: `Settings are for ${site.shared.by}, who shared ${site.label} with you to view.` }} />;
-  else if (setupMoved) body = null;
+  else if (view === 'setup' && site?.shared) body = none(`Settings are for ${site.shared.by}, who shared ${site.label} with you to view.`);
+  else if (setupMoved) body = <Redirect to={`${editHref(site)}&part=config`} />;
+  // An older link to a product, or to the form for one.
+  else if (view === 'product') body = <Redirect to={route.parts[1] ? `#/feed?of=product:${route.parts[1]}` : `#/account?tab=${route.params.get('site') ? `sites&edit=${route.params.get('site')}` : 'sites&product=new'}`} />;
   else if (view === 'setup' && site) body = <Page title="Config file" sub={`${site.label} is sample data, so this is read-only`}><Setup site={site} /></Page>;
-  else if (SECTIONS[view] && !site) body = autoSite ? null : <PickSite view={view} sites={sites} />;
+  else if (SECTIONS[view] && !site) body = autoSite ? <Redirect to={`${hrefFor(autoSite.id, view)}?${route.params}`} /> : <PickSite view={view} sites={sites} />;
   else if (SECTIONS[view] && (view === 'journeys' || view === 'raw') && !hasWarehouse(site)) body = <Page title={SECTIONS[view].label}><p class="muted">{view === 'raw' ? 'Raw data' : 'Journeys'} need the site’s GA4 BigQuery export. Connect it in the <a href={editHref(site)}>site’s settings</a>.</p></Page>;
   else if (SECTIONS[view]) body = <Section key={`${site.id}:${view}`} view={view} tab={tab} site={site} params={route.params} auth={auth} ranges={state.ranges} />;
   else if (view === 'health') body = <Page title="Site health"><Health sites={sites} params={route.params} /></Page>;
   else if (WIDE[view]) {
     const View = WIDE[view];
     const wideRange = ['github', 'extensions', 'hosting', 'databases'].includes(view) && state.ranges.history.some((r) => r.key === siteRange) ? siteRange : '28d';
-    // One item's page goes back to the list it's in.
-    const itemOpen = Boolean(route.params.get('repo') || route.params.get('item'));
-    const toList = itemOpen && { href: `#/${site ? `site/${site.id}/` : ''}${view}`, label: { github: 'All repos', hosting: 'All hosting', databases: 'All databases' }[view] || 'All stores' };
+    const asking = view === 'databases' && Boolean(route.params.get('query')); // the query runner
+    const itemOpen = asking || Boolean(route.params.get('repo') || route.params.get('item'));
+    const wideTitle = asking ? 'Run a query' : VIEWS.find((v) => v.key === view)?.label || view[0].toUpperCase() + view.slice(1);
     const props = { id: route.parts[1], params: route.params, onChange: () => {}, sync: state.sources?.github, onSynced: () => {} };
-    if (site?.shared) body = <ErrorState error={{ message: `Only ${site.shared.by}, who shared ${site.label}, can see this.` }} />;
+    if (site?.shared) body = none(`Only ${site.shared.by}, who shared ${site.label}, can see this.`);
     else if (site) {
       // A section of one site: the same page, for that site only, with a period to pick.
       const params = new URLSearchParams(route.params);
@@ -163,16 +148,15 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
       const ranges = state.ranges.history;
       const range = ranges.some((r) => r.key === siteRange) ? siteRange : '28d';
       body = (
-        <Page title={VIEWS.find((v) => v.key === view)?.label || view} sub={site.label}
-          back={toList || backFrom({ href: hrefFor(site.id, 'timeline'), label: 'Trends' })}
-          time={<Segmented label="Date range" value={range} options={ranges} onChange={setSiteRange} />}>
+        <Page title={wideTitle}
+          time={asking ? null : <Segmented label="Date range" value={range} options={ranges} onChange={setSiteRange} />}>
           {!site.demo && !itemOpen && <SectionGoals key={`${site.id}:${view}`} site={site} view={view} />}
           <View {...props} range={range} params={params} />
         </Page>
       );
-    } else body = <Page title={VIEWS.find((v) => v.key === view)?.label || view[0].toUpperCase() + view.slice(1)} back={toList || backFrom({ href: '#/', label: 'Home' })}
-      time={['github', 'hosting', 'databases'].includes(view) || (view === 'extensions' && !route.params.has('add')) ? <Segmented label="Date range" value={wideRange} options={state.ranges.history} onChange={setSiteRange} /> : null}><View {...props} range={route.params.get('range') || wideRange} /></Page>;
-  } else body = <ErrorState error={{ message: 'There’s nothing at this address.' }} />;
+    } else body = <Page title={wideTitle}
+      time={(!asking && ['github', 'hosting', 'databases'].includes(view)) || (view === 'extensions' && !route.params.has('add')) ? <Segmented label="Date range" value={wideRange} options={state.ranges.history} onChange={setSiteRange} /> : null}><View {...props} range={route.params.get('range') || wideRange} /></Page>;
+  } else body = none('There’s nothing at this address.');
 
   // Inside an existing site's settings: its config file (goals, funnels, search, alerts).
   function siteMeasures(s) {
@@ -189,14 +173,19 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
   const keep = view === 'account' || view === 'docs' || view === 'alert-settings' || view === 'health' || view === 'setup' || WIDE[view] ? 'story' : view;
   const scopeHref = (id) => {
     const s = sites.find((x) => x.id === id);
+    // GitHub, Stores, Hosting and Databases stay open for a product that has one.
+    if (VIEWS.some((v) => v.key === view && v.section) && (id === 'all' || hasSection(s, view))) return hrefFor(id, view);
     // All sites has no reports; it goes to the Sites list.
     const kept = (id === 'all' && SECTIONS[keep]) || ((keep === 'journeys' || keep === 'raw') && s && !hasWarehouse(s)) ? 'story' : keep;
     // Someone else's site has no feed here.
     const v = s?.shared && kept === 'story' ? 'timeline' : kept;
-    return hrefFor(id, v, v === view ? tab : '');
+    const same = hrefFor(id, v, v === view ? tab : '');
+    // Trends keeps its period and the day that's open.
+    const when = view === 'timeline' && v === view ? ['z', 'end', 'month', 'day', 'v'].filter((k) => route.params.get(k)).map((k) => [k, route.params.get(k)]) : [];
+    return when.length ? `${same}?${new URLSearchParams(when)}` : same;
   };
   const views = viewsFor(site);
-  // Home is that of whatever is picked; "All sites" in the menu on top goes back to every product's.
+  // Home is that of whatever is picked; the owl goes back to every product's.
   const homeHref = site && !site.shared ? hrefFor(site.id, 'story') : '#/';
   const conn = state.demo
     ? (sites.some((s) => s.showcase) ? 'Live demo · view only' : 'Demo · sample data')
@@ -204,11 +193,12 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     : state.browser && !auth.connected ? 'This browser · no sign-in'
     : auth.connected ? (auth.expired ? 'Google sign-in expired' : auth.broken ? 'Google needs you' : 'Google connected') : 'Google not connected';
 
-  const scopeBtn = (phone) => (
+  const row = switchable(view, site, sites);
+  const scopeBtn = (
     <button type="button" class="nx-scope" onClick={() => toggle('scopes')} aria-expanded={pop === 'scopes'} aria-haspopup="true">
-      {phone && <Logo size={24} title="" />}
-      <span class="nx-who"><b>{site ? site.label : 'All sites'}</b>{phone && (site || view !== 'story') && <small>{site ? (site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host || site.id) : `${sites.length} site${sites.length === 1 ? '' : 's'}`}</small>}</span>
-      <Icon name={phone ? 'updown' : 'chevron'} size={phone ? 15 : 13} />
+      <Logo size={24} title="" />
+      <span class="nx-who"><b>{site ? site.label : 'All sites'}</b>{(site || view !== 'story') && <small>{site ? (site.demo ? 'Sample data' : site.shared ? `Shared by ${site.shared.by}` : site.host || site.id) : `${sites.length} site${sites.length === 1 ? '' : 's'}`}</small>}</span>
+      <Icon name="updown" size={15} />
     </button>
   );
 
@@ -279,36 +269,15 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
     </div>
   );
 
-  const inMore = MORE_KEYS.has(view) || Boolean(SECTIONS[view]);
+  const inMore = view !== 'feed' && !PHONE_TABS.includes(view);
   const inboxN = unread(site?.id);
   const homeN = homeHref === '#/' ? waiting() : waiting(site.id);
-  const showTimelineToolbar = view === 'timeline' && (scope === 'all' || site);
-  const showInspector = showTimelineToolbar && route.params.get('z') !== 'day';
-  const inspectorLabel = inspectorCollapsed ? 'Expand details' : 'Collapse details';
 
   return (
     <div class="nx">
       {/* Desktop */}
-      <header class="nx-dtop">
-        <div class="nx-dcontext">
-          <a class="nx-dbrand" href="#/" aria-label="Kauzl home"><Logo size={30} title="" /><span>Kauzl</span></a>
-          <div class="nx-anchor nx-dscope">
-            {scopeBtn(false)}
-            {pop === 'scopes' && <div class="nx-pop nx-pop-scopes">{scopeRows}</div>}
-          </div>
-        </div>
-        {showTimelineToolbar && <div class="nx-dtimeline" ref={setTimelineToolbar} onPointerDown={() => setPop(null)} />}
-        <div class="nx-dactions">
-          {showInspector && (
-            <button type="button" class="nx-icon-btn tl-insp-toggle" aria-expanded={!inspectorCollapsed} aria-controls="tl-inspector"
-              aria-label={inspectorLabel} title={inspectorLabel}
-              onClick={() => { setInspectorCollapsed(!inspectorCollapsed); setPop(null); }}>
-              <Icon name="panelRight" size={17} />
-            </button>
-          )}
-        </div>
-      </header>
       <aside class="nx-side">
+        <a class="nx-owl" href="#/" aria-label="Kauzl, every product’s Home" title="Every product’s Home"><Logo size={34} title="" /></a>
         {site?.shared && <p class="nx-shared" title={`Shared by ${site.shared.by}`}><Icon name="eye" size={13} /><span>View only</span></p>}
         <a class={`nx-livelink${view === 'live' ? ' on' : ''}`} href={hrefFor(scopeId, 'live')}
           aria-label={liveLabel}>
@@ -342,19 +311,21 @@ export function NextApp({ state, route, onTheme, themeIcon, onReload }) {
 
       {/* Phone */}
       <header class="nx-ptop">
-        {scopeBtn(true)}
+        {scopeBtn}
         {state.browser && <button type="button" class="nx-ptop-btn nx-noacct-chip" onClick={() => toggle('user')} aria-label="Saved on this browser: sign in to use Kauzl on any device"><Icon name="cloud" size={14} />Sign in</button>}
         <button type="button" class="nx-icon-btn nx-ptop-btn" onClick={() => toggle('jump')} aria-label="Jump to"><Icon name="search" size={16} /></button>
         <button type="button" class="nx-avatar nx-ptop-btn" onClick={() => toggle('user')} aria-label="Account and theme" aria-expanded={pop === 'user'}>{initial(auth, state)}</button>
       </header>
 
-      <main class="nx-main">{state.demo && <DemoBanner site={sites.find((s) => s.showcase)} />}<PageBack.Provider value={pageBack}>{body}</PageBack.Provider></main>
+      <main class="nx-main">{state.demo && <DemoBanner site={sites.find((s) => s.showcase)} />}
+        {row && <Products row={row} site={site} hrefOf={scopeHref} />}
+        <PageBack.Provider value={trail.back(sites)}>{body}</PageBack.Provider></main>
       <SidePanel site={site} sites={sites} params={route.params} />
 
       <nav class="nx-tabbar" aria-label="Views">
         {PHONE_TABS.map((k) => {
           const v = VIEWS.find((x) => x.key === k);
-          const on = view === k;
+          const on = view === k || (k === 'story' && view === 'feed');
           return (
             <a key={k} href={k === 'story' ? homeHref : linkFor(k)} class={on ? 'on' : undefined} aria-current={on ? 'page' : undefined}
               aria-label={k === 'inbox' && inboxN ? `${v.label}, ${inboxN} new` : undefined} onClick={() => on && scrollTo({ top: 0, behavior: 'smooth' })}>
@@ -406,6 +377,22 @@ function NoAccount() {
       <span class="nx-noacct-t">Sign in to use Kauzl on any device. What you set up here stays in this browser.</span>
       <a class="btn primary small" href="/login">Sign in</a>
     </div>
+  );
+}
+
+// Whose numbers the page shows, and every other product one click away.
+function Products({ row, site, hrefOf }) {
+  const box = useRef(null);
+  useEffect(() => {
+    const on = box.current?.querySelector('[aria-current]');
+    if (on) box.current.scrollLeft = on.offsetLeft - box.current.offsetLeft - 40;
+  }, [site?.id]);
+  const now = (on) => (on ? 'true' : undefined);
+  return (
+    <nav class="nx-whose" aria-label="Show" ref={box}>
+      {row.all && <a href={hrefOf('all')} aria-current={now(!site)}>All</a>}
+      {row.sites.map((s) => <a key={s.id} href={hrefOf(s.id)} aria-current={now(site?.id === s.id)}><SiteIcon site={s} />{s.label}</a>)}
+    </nav>
   );
 }
 

@@ -6,6 +6,9 @@
 //    bounce rate, top pages and sources, and goal conversions.
 //  - Sites API: GET {base}/api/v1/sites, to know which site_id values the key can
 //    read. A Stats API key can list sites too; no Sites API key is needed.
+//  - Signed in instead (connect.mjs): the token only works on plausible.io/mcp,
+//    whose two tools, list_sites and query_stats, answer the same two questions.
+//    That also works on plans without the Stats API.
 //
 // Plausible site_id is the domain as added in Plausible. A Kauzl site is matched
 // by domain (www ignored); a hand-picked map in Settings always wins.
@@ -21,8 +24,10 @@ import { historyRange } from './github.mjs';
 import { runReport } from './ga-limit.mjs';
 import { hostFilter } from '../shared/sitelens/reports.js';
 import { isPrivateAddress } from './net-guard.mjs';
+import { PLAUSIBLE_MCP, plausibleAccessToken } from './connect.mjs';
 
 export const DEFAULT_BASE = 'https://plausible.io';
+const MCP_VERSION = '2026-07-28';
 const DAY = 86_400_000;
 const SITE_ID = /^[a-z0-9][a-z0-9.:_-]{0,254}$/i;
 
@@ -96,13 +101,17 @@ export function createPlausible({
   const cache = createCache({ db: cacheDb, name: 'plausible', staleFor: cacheDb ? DAY : 0, now });
   let lastError = '';
 
-  async function config() {
+  // `saved`: only what's stored is wanted, so a sign-in isn't refreshed for it.
+  async function config({ saved = false } = {}) {
     const s = await store.get();
+    const signedIn = Boolean(s.sources?.plausibleOAuth) && !s.sources.plausibleKey;
+    const signedInToken = () => plausibleAccessToken({ store, fetchImpl, now }).catch((err) => { lastError = err.message; throw err; });
     return {
-      token: s.sources?.plausibleKey || env.PLAUSIBLE_API_KEY || '',
-      keySource: s.sources?.plausibleKey ? 'settings' : env.PLAUSIBLE_API_KEY ? 'env' : '',
-      baseUrl: normalizeBase(s.plausible?.baseUrl || env.PLAUSIBLE_BASE_URL || DEFAULT_BASE),
-      baseSource: s.plausible?.baseUrl ? 'settings' : env.PLAUSIBLE_BASE_URL ? 'env' : 'default',
+      signedIn,
+      token: signedIn ? (saved ? '' : await signedInToken()) : s.sources?.plausibleKey || env.PLAUSIBLE_API_KEY || '',
+      keySource: signedIn ? 'oauth' : s.sources?.plausibleKey ? 'settings' : env.PLAUSIBLE_API_KEY ? 'env' : '',
+      baseUrl: signedIn ? DEFAULT_BASE : normalizeBase(s.plausible?.baseUrl || env.PLAUSIBLE_BASE_URL || DEFAULT_BASE),
+      baseSource: signedIn ? 'default' : s.plausible?.baseUrl ? 'settings' : env.PLAUSIBLE_BASE_URL ? 'env' : 'default',
       siteMap: s.plausible?.siteMap || {},
       hosted,
     };
@@ -135,38 +144,65 @@ export function createPlausible({
     throw new EngineError(message, { status: res.status === 429 ? 429 : 502, kind: 'plausible' });
   }
 
+  // The same two questions, asked with a sign-in: a tool's answer is JSON in a text block, and
+  // what went wrong with a question comes back as text too, marked as an error.
+  async function ask(token, name, args = {}) {
+    let res;
+    try {
+      res = await fetchImpl(PLAUSIBLE_MCP, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json', 'MCP-Protocol-Version': MCP_VERSION, 'Mcp-Method': 'tools/call', 'Mcp-Name': name },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: { 'io.modelcontextprotocol/protocolVersion': MCP_VERSION, 'io.modelcontextprotocol/clientCapabilities': {} } } }),
+        signal: AbortSignal.timeout(25_000),
+      });
+    } catch (err) {
+      throw new EngineError(`Couldn’t reach Plausible: ${err.message}`, { status: 502, kind: 'plausible' });
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403) {
+      throw new EngineError('Plausible needs connecting again.', { status: 502, kind: 'plausible-auth', hint: 'Settings → Integrations → Plausible → Connect Plausible.' });
+    }
+    const said = data.result?.content?.find((c) => c.type === 'text')?.text;
+    if (!res.ok || !said || data.result.isError) {
+      const message = said || data.error?.message || `Plausible returned ${res.status}.`;
+      throw new EngineError(message, { status: res.status === 429 || /request limit|too many requests/i.test(message) ? 429 : 502, kind: 'plausible' });
+    }
+    return JSON.parse(said);
+  }
+
+  const notConnected = () => new EngineError('Plausible isn’t connected yet.', {
+    status: 409,
+    kind: 'needs-plausible',
+    hint: 'Connect it in Settings → Integrations → Plausible, or set PLAUSIBLE_API_KEY in .env and restart Kauzl.',
+  });
+
   async function context() {
     const cfg = await config();
-    if (!cfg.token) {
-      throw new EngineError('No Plausible API key yet.', {
-        status: 409,
-        kind: 'needs-plausible',
-        hint: 'Create a Stats API key in Plausible → Settings → API keys, then add it in Settings → Plausible, or set PLAUSIBLE_API_KEY in .env and restart Kauzl.',
-      });
-    }
+    if (!cfg.token) throw notConnected();
     if (cfg.hosted) await assertPublicBase(cfg.baseUrl, { hosted: true });
     return cfg;
   }
 
   async function status() {
-    const cfg = await config();
+    const cfg = await config({ saved: true });
     return { baseUrl: cfg.baseUrl, baseSource: cfg.baseSource, keySource: cfg.keySource, siteMap: cfg.siteMap, lastError };
   }
 
   async function listSites({ token, baseUrl, fresh = false } = {}) {
-    const cfg = await config();
+    const cfg = await config({ saved: token !== undefined }); // a key being checked doesn't need the old sign-in to work
     const key = token ?? cfg.token;
     const base = baseUrl ?? cfg.baseUrl;
-    if (!key) {
-      throw new EngineError('No Plausible API key yet.', {
-        status: 409,
-        kind: 'needs-plausible',
-        hint: 'Create a Stats API key in Plausible → Settings → API keys, then add it in Settings → Plausible.',
-      });
-    }
+    if (!key) throw notConnected();
+    const signedIn = token === undefined && cfg.signedIn;
     if (hosted) await assertPublicBase(base, { hosted: true });
-    return cache.wrap(`sites:${base}:${key.slice(-6)}`, 10 * 60_000, fresh, async () => {
+    // A sign-in's token changes every hour, and the sites don't change with it.
+    return cache.wrap(`sites:${base}:${signedIn ? 'signed-in' : key.slice(-6)}`, 10 * 60_000, fresh, async () => {
       const out = [];
+      if (signedIn) {
+        out.push(...((await ask(key, 'list_sites')).sites || []).map((s) => ({ domain: s.domain, timezone: s.timezone || '' })));
+        lastError = '';
+        return out;
+      }
       let after;
       for (let page = 0; page < 10; page++) {
         const data = await call('/api/v1/sites', { token: key, baseUrl: base, query: { limit: 100, after } });
@@ -187,19 +223,20 @@ export function createPlausible({
   }
 
   async function matches(sitesList, { fresh = false } = {}) {
-    const [available, cfg] = await Promise.all([sites({ fresh }), config()]);
+    const [available, cfg] = await Promise.all([sites({ fresh }), config({ saved: true })]);
     return matchSites(sitesList, available, cfg.siteMap);
   }
 
   async function save({ key, baseUrl } = {}) {
-    const cfg = await config();
+    const cfg = await config({ saved: true });
     const base = baseUrl === undefined ? cfg.baseUrl : await assertPublicBase(baseUrl, { hosted });
-    const value = key === undefined ? cfg.token : String(key ?? '').trim();
+    const value = String(key ?? '').trim();
     let verified = null;
-    if (key !== undefined && value) verified = await listSites({ token: value, baseUrl: base, fresh: true });
+    if (value) verified = await listSites({ token: value, baseUrl: base, fresh: true });
     await store.update((s) => {
       s.sources = { ...(s.sources || {}) };
       if (key !== undefined) {
+        delete s.sources.plausibleOAuth;
         if (value) s.sources.plausibleKey = value;
         else delete s.sources.plausibleKey;
       }
@@ -227,8 +264,18 @@ export function createPlausible({
   }
 
   async function query(ctx, body) {
-    return call('/api/v2/query', { ...ctx, method: 'POST', body });
+    return ctx.signedIn ? ask(ctx.token, 'query_stats', body) : call('/api/v2/query', { ...ctx, method: 'POST', body });
   }
+
+  // Visits by day, and by day and one more thing, for the calendar (visits.mjs).
+  const DIMS = { source: 'visit:source', page: 'visit:entry_page', country: 'visit:country_name', device: 'visit:device', browser: 'visit:browser' };
+  const rowsOf = async (siteId, from, to, metrics, more = []) => (await query(await context(), {
+    site_id: siteId, date_range: [from, to], metrics, dimensions: ['time:day', ...more], pagination: { limit: 10_000 },
+  })).results || [];
+  const days = async (siteId, from, to) => (await rowsOf(siteId, from, to, ['visits', 'visitors', 'pageviews']))
+    .map((r) => ({ date: String(r.dimensions?.[0] || '').slice(0, 10), sessions: metric(r, 0), users: metric(r, 1), views: metric(r, 2) }));
+  const by = async (siteId, dim, from, to) => (await rowsOf(siteId, from, to, ['visits'], [DIMS[dim]]))
+    .map((r) => ({ date: String(r.dimensions?.[0] || '').slice(0, 10), key: r.dimensions?.[1] === 'Direct / None' ? '(direct)' : r.dimensions?.[1] || '(not set)', value: metric(r, 0) }));
 
   // Plausible traffic for one site over a history range (UTC days).
   async function analytics(siteId, rangeKey = '28d', { fresh = false } = {}) {
@@ -282,14 +329,6 @@ export function createPlausible({
 
   // Plausible traffic for one Kauzl site, using its hand-picked or domain match.
   async function analyticsForSite(site, rangeKey = '28d', opts = {}) {
-    const cfg = await config();
-    if (!cfg.token) {
-      throw new EngineError('No Plausible API key yet.', {
-        status: 409,
-        kind: 'needs-plausible',
-        hint: 'Create a Stats API key in Plausible → Settings → API keys, then add it in Settings → Plausible.',
-      });
-    }
     const match = (await matches([site], opts))[site.id];
     if (!match?.siteId) {
       throw new EngineError('This site isn’t matched to a Plausible site.', {
@@ -335,7 +374,7 @@ export function createPlausible({
     lastError = '';
   };
 
-  return { status, save, reset, sites, matches, setMatch, analytics, analyticsForSite, compare };
+  return { status, save, reset, sites, matches, setMatch, days, by, analytics, analyticsForSite, compare };
 }
 
 export function plausibleRoutes({ plausible, store, siteOr404, auth }) {

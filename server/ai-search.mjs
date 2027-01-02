@@ -234,7 +234,7 @@ export function pickModel(catalog, engine) {
 
 export function openRouterError(status, json, model) {
   const message = json?.error?.message || `HTTP ${status}`;
-  if (status === 401) return new EngineError('OpenRouter rejected the API key.', { status: 401, kind: 'ai-key', hint: 'Create a key at openrouter.ai/keys and paste it in Settings → Integrations → OpenRouter.' });
+  if (status === 401) return new EngineError('OpenRouter rejected the API key.', { status: 401, kind: 'ai-key', hint: 'Connect it again in Settings → Integrations → OpenRouter, or paste a new key there.' });
   if (status === 402) return new EngineError('The OpenRouter account is out of credits.', { status: 402, kind: 'ai-credits', hint: 'Add credits at openrouter.ai/credits.' });
   if (status === 429) return new EngineError(`OpenRouter rate limit for ${model}: try again in a minute.`, { status: 429, kind: 'ai-quota' });
   return new EngineError(`OpenRouter (${model}): ${message}`, { status: 502, kind: 'ai' });
@@ -319,7 +319,7 @@ export function createAiSearch({ dbPath, store, auth, firebase, siteConfig = nul
       weekly: Boolean(s.aiSearch?.weekly),
       products: s.products || [],
       orKey: s.sources?.openrouterKey || env.OPENROUTER_API_KEY || '',
-      orSource: s.sources?.openrouterKey ? 'settings' : env.OPENROUTER_API_KEY ? 'env' : '',
+      orSource: s.sources?.openrouterKey ? (s.aiSearch?.openrouterVia === 'oauth' ? 'oauth' : 'settings') : env.OPENROUTER_API_KEY ? 'env' : '',
       on: { ...ENGINE_ON, ...(s.aiSearch?.engines || {}) },
       models: s.aiSearch?.models || {},
     };
@@ -481,7 +481,7 @@ export function createAiSearch({ dbPath, store, auth, firebase, siteConfig = nul
     const asking = (await engines(cfg)).filter((e) => e.on && e.ready);
     if (!asking.length) {
       throw new EngineError('Answer checks need an Anthropic or OpenRouter API key, and at least one assistant turned on.', {
-        status: 409, kind: 'needs-anthropic', hint: 'Paste a key in Settings → Integrations → Claude (Anthropic) or OpenRouter (ChatGPT, Gemini, Perplexity, Grok).',
+        status: 409, kind: 'needs-anthropic', hint: 'In Settings → Integrations, add an Anthropic key for Claude, or connect OpenRouter for ChatGPT, Gemini, Perplexity and Grok.',
       });
     }
     const { prompts } = await promptsFor(site);
@@ -613,6 +613,7 @@ export function createAiSearch({ dbPath, store, auth, firebase, siteConfig = nul
         else delete s.sources.openrouterKey;
       }
       const ai = { ...(s.aiSearch || {}) };
+      if (openrouterKey !== undefined) delete ai.openrouterVia;
       if (weekly !== undefined) ai.weekly = Boolean(weekly);
       if (on) ai.engines = { ...(ai.engines || {}), ...Object.fromEntries(Object.entries(on).filter(([k]) => ENGINES.some((e) => e.key === k)).map(([k, v]) => [k, Boolean(v)])) };
       if (models) {

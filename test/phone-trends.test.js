@@ -16,6 +16,7 @@ function world({ start = '2026-01-01', reported = T } = {}) {
   const base = (d) => (d < start ? 0 : 100);
   const calendar = {
     metrics: async ({ from, to }) => ({ totals: {}, errors: [], days: range(from, to).map((date) => ({ date, sessions: date === T ? 40 : base(date) + reddit(date), clicks: date <= reported ? 20 : null })) }),
+    counts: async () => true,
     breakdown: async ({ by, from, to, key, site }) => {
       const dates = range(from, to);
       const rows = [{ key: 'Google', f: (d) => base(d) / 2 }, { key: 'Direct', f: (d) => base(d) / 2 }, { key: 'Reddit', f: reddit }]

@@ -3,6 +3,7 @@ import { useAsync } from '../hooks.js';
 import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
 import { Drawer, hrefWith } from './Drawer.jsx';
+import { go } from './trail.js';
 
 // Pages → Health (docs/redesign → Pages → Health): one sentence on what's
 // wrong, then Can search show it? (Google and Bing bars over the busiest pages,
@@ -103,7 +104,7 @@ export function HealthView({ site, params }) {
         </p>
       )}
 
-      {opened && <IndexPanel site={site} p={opened} onClose={() => { location.hash = hrefWith('ix', '').slice(1); }} onAgain={() => ix.reload({ fresh: true })} />}
+      {opened && <IndexPanel site={site} p={opened} onClose={() => go(hrefWith('ix', ''))} onAgain={() => ix.reload({ fresh: true })} />}
     </div>
   );
 }

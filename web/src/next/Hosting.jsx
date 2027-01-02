@@ -1,6 +1,7 @@
 import { formatNumber, formatDate } from '@shared/format.js';
 import { api, qs } from '../api.js';
 import { useAsync } from '../hooks.js';
+import { useName } from './trail.js';
 import { Card, Empty, Loading, ErrorState } from '../components/ui.jsx';
 import { BrandIcon } from '../components/BrandIcon.jsx';
 import { Bento } from '../components/Bento.jsx';
@@ -31,10 +32,10 @@ export function Hosting({ range, params }) {
     return site ? (
       <div class="state">
         <h3>No host linked to this site</h3>
-        <p>Link its Vercel, Netlify, Fly.io or Firebase project to see its deploys and cost here.</p>
+        <p>Link its Vercel, Netlify, Cloudflare Pages, Fly.io or Firebase project to see its deploys and cost here.</p>
         <a class="btn" href={settings(site)}>Link a host</a> <a class="btn ghost" href="#/hosting">All hosting</a>
       </div>
-    ) : <Empty title="No hosting yet">Link a site’s Vercel, Netlify, Fly.io or Firebase project in the site’s settings, and it shows here.</Empty>;
+    ) : <Empty title="No hosting yet">Link a site’s Vercel, Netlify, Cloudflare Pages, Fly.io or Firebase project in the site’s settings, and it shows here.</Empty>;
   }
 
   const item = params.get('item') || '';
@@ -91,6 +92,7 @@ function Projects({ hosts, range, sites, href }) {
 }
 
 function HostPage({ host, range, settings }) {
+  useName(host.project);
   const { deploys, traffic, cost } = host;
   const money = cash(cost.currency);
   const numbers = [

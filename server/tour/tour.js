@@ -65,8 +65,8 @@ const REPORTS = [
   { g: 'Data', items: [['sql', 'SQL', 'Ask the warehouse directly']] },
 ];
 const ALL_REPORTS = REPORTS.flatMap((g) => g.items.map(([k, l, d]) => ({ k, l, d, g: g.g })));
-// Like the app's sidebar: Timeline, Jobs, Inbox. Reports (pages, search, traffic…) open from the Timeline.
-const VIEWS = [['timeline', 'Trends', 'calendar'], ['jobs', 'Jobs', 'database'], ['inbox', 'Inbox', 'inbox']];
+// Like the app's sidebar: Timeline, Sources ('jobs'), Inbox. Reports (pages, search, traffic…) open from the Timeline.
+const VIEWS = [['timeline', 'Trends', 'calendar'], ['jobs', 'Sources', 'plug'], ['inbox', 'Inbox', 'inbox']];
 const RANGES = [['today', 'Today'], ['7d', '7d'], ['28d', '28d'], ['90d', '90d']];
 const OLD_TABS = ['Pages', 'Campaigns', 'AI answers', 'Sessions', 'Funnels', 'Retention', 'Events', 'SQL', 'Overview'];
 
@@ -863,7 +863,7 @@ function calendarBody(scope, phone, lim) {
   const ml = CAL_METRICS.find(([k]) => k === ctx.metric)?.[1] || 'Visits';
   const metricMenu = `<div class="pop menu">${CAL_METRICS.map(([k, l]) => item(`cal-m:${k}`, l, ctx.metric === k)).join('')}</div>`;
   const metric = LEADS[ctx.lens] ? '' : `<span class="mk-wrap"><button type="button" class="chip${S.pop === 'metric' ? ' on' : ''}" data-act="pop:metric" aria-expanded="${S.pop === 'metric'}" aria-haspopup="menu" title="Which number">${ml} ${ic('chev', 12)}</button>${S.pop === 'metric' ? metricMenu : ''}</span>`;
-  const add = S.solo ? '' : `<button type="button" class="icon-btn" data-act="noop" aria-label="Add a post, note or job" title="Add a post, note or job">${ic('plus', 15)}</button>`;
+  const add = S.solo ? '' : `<button type="button" class="icon-btn" data-act="noop" aria-label="Add a post, note or number" title="Add a post, note or number">${ic('plus', 15)}</button>`;
   // One bar in the page header, as in the app: period · what colors the days · marks · calendar or line · add.
   const ctl = `<div class="hdctl">${period}<span class="bargrp">${by}${metric}${marks}${viewSeg}${add}</span></div>`;
   const grid = asLine ? tlLine(scope, days, ctx, phone) : zoom === 'year' ? yearGrid(scope, ctx) : zoom === 'month' ? monthGrid(scope, ctx, phone, false) : zoom === '28d' ? rollGrid(scope, days, ctx, phone, false) : zoom === '7d' ? weekView(scope, days, ctx, phone) : dayView(scope, days[0], ctx);
@@ -2581,20 +2581,19 @@ function afterBody(phone) {
   if (v === 'pages' && sc !== 'all' && S.page && PAGE_Q[S.page]) return pageStory(sc, phone);
   return sectionBody(v, sc, phone);
 }
-// Jobs: what Kauzl collects for a site, and when. Each job puts one number a day on the Timeline.
+// Sources: what comes into a site's feed, and when it last did.
 const JOBS = [
-  ['GA4 visits & sources', 'Google Analytics', 'Hourly', '12 min ago', 'in 48 min', 'ok'],
-  ['Search Console clicks', 'Google Search Console', 'Daily', '6 h ago', 'in 18 h', 'ok'],
-  ['Releases', 'GitHub', 'Hourly', '12 min ago', 'in 48 min', 'ok'],
-  ['Deploys', 'Vercel', 'Hourly', '12 min ago', 'in 48 min', 'ok'],
-  ['Sign-ups', 'SQL · Cloudflare D1', 'Daily', '6 h ago', 'in 18 h', 'ok'],
-  ['AI answer checks', 'Claude · 9 questions', 'Weekly', 'Never run', 'Needs a key', 'bad'],
+  ['Google Analytics', 'Visits, and the days that were busier or quieter than usual', '12 min ago', 'ok'],
+  ['Google Search Console', 'Clicks from Google, and the searches behind them', '12 min ago', 'ok'],
+  ['GitHub', 'Stars, releases, issues and pull requests', '12 min ago', 'ok'],
+  ['Vercel', 'Each deploy, failed ones too', 'On', 'ok'],
+  ['Sign-ups', 'From your database · 6 on 14 Nov', '6 h ago', 'ok'],
+  ['AI answer checks', 'What Claude says to 9 questions about you', 'Needs a key', 'bad'],
 ];
 function jobsBody(scope, phone) {
-  const name = scope === 'all' ? 'your sites' : site(scope).label;
-  const rows = JOBS.map(([t, src, every, last, next, st]) => `<tr><td><b>${t}</b><div class="muted small2">${src}</div></td><td>${every}</td><td><span class="dot${st === 'ok' ? ' on' : ''}"></span> ${last}</td><td class="${st === 'bad' ? 'down' : 'muted'}">${next}</td></tr>`).join('');
-  return head('Jobs', `What Kauzl collects for ${name}, and when.`, { phone, right: phone ? '' : `<button type="button" class="chip" data-act="noop">${ic('plus', 12)} New job</button>` }) +
-    `<div class="card"><div style="overflow-x:auto"><table class="ctable" style="width:100%"><thead><tr><th>Job</th><th>Schedule</th><th>Last run</th><th>Next run</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  const rows = JOBS.map(([t, brings, last, st]) => `<tr><td><b>${t}</b><div class="muted small2">${brings}</div></td><td class="${st === 'bad' ? 'down' : 'muted'}" style="text-align:right;white-space:nowrap"><span class="dot${st === 'ok' ? ' on' : ''}"></span> ${last}</td></tr>`).join('');
+  return head('Sources', 'What shows up in your feed, and where it comes from.', { phone, right: phone ? '' : `<button type="button" class="chip" data-act="noop">${ic('plus', 12)} Add to your feed</button>` }) +
+    `<div class="card"><table class="ctable" style="width:100%"><tbody>${rows}</tbody></table></div>`;
 }
 function scopeBtn(phone) {
   const small = S.scope === 'all' ? `${SITES.length} sites` : site(S.scope).host;
@@ -2672,7 +2671,7 @@ function afterDesktop() {
     ${S.pop === 'cmd' ? cmdBox() : ''}
   </div>`;
 }
-const PHONE_TABS = [['timeline', 'Trends', 'calendar'], ['jobs', 'Jobs', 'database'], ['inbox', 'Inbox', 'inbox'], ['more', 'More', 'more']];
+const PHONE_TABS = [['timeline', 'Trends', 'calendar'], ['jobs', 'Sources', 'plug'], ['inbox', 'Inbox', 'inbox'], ['more', 'More', 'more']];
 function afterPhone() {
   const n = inboxCount(S.scope);
   const inMore = !['timeline', 'jobs', 'inbox'].includes(S.view) || S.pop === 'more';
@@ -2802,7 +2801,7 @@ function render() {
   document.querySelectorAll('[data-act^="device:"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.act === `device:${S.device}`));
   stage.className = `stage${S.device === 'phone' ? ' phone' : ''}`;
   stage.innerHTML = S.mode === 'after' ? (S.device === 'phone' ? afterPhone() : afterDesktop()) : (S.device === 'phone' ? beforePhone() : beforeDesktop());
-  hint.textContent = S.device === 'phone' ? 'Tap anything: the tabs, a day, the site chip.' : 'Click a day on the calendar, then Jobs and the Inbox in the sidebar. Sample data.';
+  hint.textContent = S.device === 'phone' ? 'Tap anything: the tabs, a day, the site chip.' : 'Click a day on the calendar, then Sources and the Inbox in the sidebar. Sample data.';
   const gal = document.getElementById('gallery');
   if (gal) gal.innerHTML = galleryHTML();
   const q = document.getElementById('cmd-q');

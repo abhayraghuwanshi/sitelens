@@ -9,10 +9,11 @@
 // Calendar's stored history and the (cached) Search Console report.
 
 import { sourceFamily } from './journey.mjs';
+import { localDay } from './day.mjs';
 
 const DAY = 86_400_000;
 const PERIOD = 28;
-const isoDay = (ms) => new Date(ms).toLocaleDateString('en-CA');
+const isoDay = localDay;
 const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const SEARCH_ENGINES = new Set(['google', 'bing', 'duckduckgo', 'yahoo', 'ecosia']);
 const round = (v, d = 1) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : v);

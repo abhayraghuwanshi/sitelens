@@ -8,6 +8,9 @@ export class ApiError extends Error {
   }
 }
 
+// Where you are, so the server's "today" is yours and not its own (server/day.mjs). Asked each time: a laptop travels.
+const zone = () => { try { return { 'X-Studio-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone || '' }; } catch { return {}; } };
+
 // GETs in flight, so the shell can show that new numbers are on their way.
 let pending = 0;
 const pendingListeners = new Set();
@@ -53,7 +56,7 @@ function showFresh() {
 function followUp(path) {
   if (following.has(path) || Date.now() - (followed.get(path) || 0) < AGAIN) return;
   followed.set(path, Date.now());
-  following.set(path, fetch(`/api${path}`, { headers: { 'X-Studio-Wait': '1' } })
+  following.set(path, fetch(`/api${path}`, { headers: { ...zone(), 'X-Studio-Wait': '1' } })
     .then(async (res) => {
       // Still stale: the refresh failed (offline?); keep what's shown.
       if (!res.ok || res.headers.get('X-Studio-Stale') === '1') return;
@@ -67,7 +70,7 @@ function followUp(path) {
     }));
 }
 
-async function request(method, path, body) {
+async function request(method, path, body, { signal } = {}) {
   const counted = method === 'GET';
   if (counted && Date.now() < quietUntil) {
     const hit = answers.get(path);
@@ -79,8 +82,9 @@ async function request(method, path, body) {
   try {
     const res = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Studio': '1' },
+      headers: body === undefined ? zone() : { ...zone(), 'Content-Type': 'application/json', 'X-Studio': '1' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
     const text = await res.text().catch(() => '');
     let data = {};
@@ -103,7 +107,7 @@ export const api = {
     const hit = answers.get(path);
     return hit && Date.now() - hit.at < AGAIN ? Promise.resolve(JSON.parse(hit.text)) : request('GET', path);
   },
-  post: (path, body = {}) => request('POST', path, body),
+  post: (path, body = {}, options) => request('POST', path, body, options),
   del: (path) => request('DELETE', path, {}),
 };
 

@@ -1,24 +1,25 @@
-// Where a site is hosted (Vercel, Netlify, Fly.io, Firebase App Hosting), as one shape:
+// Where a site is hosted (Vercel, Netlify, Cloudflare Pages, Fly.io, Firebase App Hosting), as one shape:
 // which hosts serve it, every production deploy, and the traffic the host itself counted.
 // Each host's own module does the talking; this only lines them up for one site.
 
 import { historyRange } from './github.mjs';
 import { EngineError } from './engines.mjs';
+import { KEPT, deployUrl } from './cloudflare-pages.mjs';
 
 const DAY = 86_400_000;
 const TTL = 10 * 60_000;
-const NAMES = { vercel: 'Vercel', netlify: 'Netlify', fly: 'Fly.io', firebase: 'Firebase App Hosting' };
+const NAMES = { vercel: 'Vercel', netlify: 'Netlify', 'cloudflare-pages': 'Cloudflare Pages', fly: 'Fly.io', firebase: 'Firebase App Hosting' };
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 const startOf = (day) => Date.parse(`${day}T00:00:00Z`);
 const FLY_OK = /^(complete|succeeded|successful)$/;
 const FLY_FAILED = /^(failed|interrupted|errored)$/;
 
-export function createHosting({ store, vercel, netlify, fly, firebase, env = process.env, now = Date.now }) {
+export function createHosting({ store, vercel, netlify, pages = null, fly, firebase, env = process.env, now = Date.now }) {
   const connected = async (host) => Boolean((await host.status()).tokenSource);
   const found = new Map(); // site id → { at, sig, hosts }
 
   // What decides the answer: the saved keys and links. A change looks again at once.
-  const sigOf = (site, s) => JSON.stringify([site.host, s.sources?.vercelToken, s.sources?.netlifyToken, s.sources?.flyToken, s.sources?.vercelOAuth, s.vercel, s.netlify, s.fly, s.firebase?.links?.[site.id], env.VERCEL_TOKEN, env.NETLIFY_TOKEN, env.FLY_API_TOKEN]);
+  const sigOf = (site, s) => JSON.stringify([site.host, s.sources?.vercelToken, s.sources?.netlifyToken, s.sources?.flyToken, s.sources?.cloudflarePagesToken, s.sources?.vercelOAuth?.installationId, s.vercel, s.netlify, s.cloudflarePages, s.fly, s.firebase?.links?.[site.id], env.VERCEL_TOKEN, env.NETLIFY_TOKEN, env.FLY_API_TOKEN]);
 
   // The hosts that serve a site. One that couldn't be asked is in `errors`, so it isn't mistaken for "not there".
   async function look(site) {
@@ -41,14 +42,21 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
         if (!(await connected(vercel))) return null;
         const ids = (await vercel.matches([site]))[site.id]?.projectIds || [];
         const all = ids.length ? await vercel.projects() : [];
+        const deploysOnly = (await vercel.status()).tokenSource === 'oauth';
         return ids.map((id) => all.find((x) => x.id === id)).filter(Boolean)
-          .map((p) => ({ key: 'vercel', id: p.id, project: p.name, analytics: Boolean(p.webAnalytics?.enabled) }));
+          .map((p) => ({ key: 'vercel', id: p.id, project: p.name, analytics: Boolean(p.webAnalytics?.enabled), deploysOnly }));
       }),
       ask('netlify', async () => {
         if (!(await connected(netlify))) return null;
         const ids = (await netlify.matches([site]))[site.id]?.siteIds || [];
         const all = ids.length ? await netlify.sites() : [];
         return ids.map((id) => all.find((x) => x.id === id)).filter(Boolean).map((p) => ({ key: 'netlify', id: p.id, project: p.name, account: p.account }));
+      }),
+      ask('cloudflare-pages', async () => {
+        if (!pages || !(await connected(pages))) return null;
+        const ids = (await pages.matches([site]))[site.id]?.projects || [];
+        const all = ids.length ? await pages.projects() : [];
+        return ids.map((id) => all.find((x) => x.id === id)).filter(Boolean).map((p) => ({ key: 'cloudflare-pages', id: p.id, project: p.name }));
       }),
       ask('fly', async () => {
         if (!(await connected(fly))) return null;
@@ -94,6 +102,12 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
       return { from: first > from ? first : from, list: all.filter((d) => d.context === 'production' && ['ready', 'error', 'failed'].includes(d.state))
         .map((d) => ({ id: d.id, at: d.created, label: d.commit || d.id.slice(-6), url: `https://app.netlify.com/sites/${encodeURIComponent(host.project)}/deploys/${encodeURIComponent(d.id)}`, ok: d.state === 'ready' })).filter(inside) };
     }
+    if (host.key === 'cloudflare-pages') {
+      const all = await pages.deploys(host.id);
+      const first = kept(all, KEPT);
+      return { from: first > from ? first : from, list: all.filter((d) => d.state === 'ready' || d.state === 'failed')
+        .map((d) => ({ id: d.id, at: d.created, label: d.commit || d.sha || d.id.slice(0, 8), url: deployUrl(host.id, d.id), ok: d.state === 'ready' })).filter(inside) };
+    }
     if (host.key === 'fly') {
       const all = await fly.releases(host.id);
       const first = kept(all, 50);
@@ -110,6 +124,7 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
   // null for a day the host can't tell) can be charted.
   async function trafficOf(host, site, range) {
     if (host.key === 'vercel') {
+      if (host.deploysOnly) return { numbers: [], lists: [], note: '' }; // costOf says why
       if (!host.analytics) return { numbers: [], lists: [], note: 'Turn on Web Analytics for this project in Vercel to see its visitors here.' };
       const a = await vercel.analytics(host.id, range.key);
       return {
@@ -189,6 +204,8 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
     }
     if (host.key === 'vercel') {
       const url = 'https://vercel.com/dashboard/usage';
+      // Vercel has no permission for visits that a sign-in could ask for, and charges need a paid plan's.
+      if (host.deploysOnly) return none('Signing in to Vercel shows deploys. To see visits and charges too, use an access token instead: Account → Connections → Vercel.', url);
       const c = await attempt(() => vercel.charges(host.id, range.key));
       if (c instanceof Error) return none(`Vercel didn’t share this project’s charges: ${c.message}`, url);
       if (!c.any) return none('Vercel has no charges on record for this period. That’s usual on its free plan.', url);
@@ -196,6 +213,7 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
       return { amount: c.amount, currency: c.currency, kind: 'charged', parts: c.parts, days: range.dates.map((d) => c.days.get(d) || 0), note: 'The cost is what Vercel charged for this project. A plan’s own fee may not be in it.', url };
     }
     if (host.key === 'netlify') return none('Netlify doesn’t share what a site costs. Your bill is in Netlify.', 'https://app.netlify.com');
+    if (host.key === 'cloudflare-pages') return none('Cloudflare doesn’t share what a site costs. Your bill is in Cloudflare.', 'https://dash.cloudflare.com/?to=/:account/billing');
     return none('Google doesn’t share what one app costs. Your bill is in Google Cloud.', 'https://console.cloud.google.com/billing');
   }
 
@@ -239,6 +257,13 @@ export function createHosting({ store, vercel, netlify, fly, firebase, env = pro
       return Boolean(hit?.value.hosts.length);
     },
     look,
+    // What each host of these sites costs, when it says; one that serves two sites is once.
+    async costs(sites) {
+      const range = historyRange('28d', now());
+      const hosts = new Map();
+      for (const site of sites) for (const h of (await look(site)).hosts) if (!hosts.has(`${h.key}:${h.id}`)) hosts.set(`${h.key}:${h.id}`, { ...h, siteId: site.id });
+      return (await Promise.all([...hosts.values()].map(async (h) => ({ ...h, cost: await costOf(h, range) })))).filter((h) => h.cost.amount > 0);
+    },
     async overview(site, rangeKey) {
       const range = historyRange(rangeKey, now());
       const { hosts, errors } = await look(site);

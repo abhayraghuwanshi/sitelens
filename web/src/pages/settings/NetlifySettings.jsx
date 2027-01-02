@@ -2,14 +2,17 @@ import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
 import { Loading, ErrorState } from '../../components/ui.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
-import { ConnectionHero, Section, Gets, Facts, SecretField, SeveralPicked } from './ConnectionKit.jsx';
+import { Access, CHANGED, SecretField, Section, SeveralPicked, SiteMatches } from './ConnectionKit.jsx';
+import { useSignIns } from '../../docs/docs.jsx';
+import { HostProjects } from './HostProjects.jsx';
 
 // Netlify: a personal access token, then each site it hosts. Production deploys
 // — including the failed ones — show on the matched site's Timeline.
-const TOKENS_URL = 'https://app.netlify.com/user/applications#personal-access-tokens';
 
 export function NetlifySettings() {
   const status = useAsync(() => api.get('/netlify/status'), []);
+  const can = useSignIns();
+  const signedIn = status.data?.tokenSource === 'oauth';
   const s = status.data || {};
   const connected = Boolean(s.tokenSource);
 
@@ -21,42 +24,16 @@ export function NetlifySettings() {
 
   return (
     <>
-      <ConnectionHero
-        brand="netlify"
-        name="Netlify"
-        tagline="Production deploys in each site’s Trends, including the ones that failed."
-        status={status.data ? {
-          on: connected,
-          warn: Boolean(s.lastError),
-          text: s.lastError || (connected ? `Token from ${s.tokenSource === 'env' ? '.env' : 'Settings'}${s.login ? ` · ${s.login}` : ''}` : 'No token yet'),
-        } : null}
-        link={{ label: 'Netlify tokens', href: TOKENS_URL }}
-      />
-
-      <Section title="What you get">
-        <Gets items={[
-          'Every production deploy as a moment in the site’s Trends',
-          'Failed deploys too, so a broken build sits next to the traffic that followed it',
-          'Sites matched by domain, or picked by hand when the guess is wrong',
-        ]} />
-      </Section>
-
-
-      <Section title="Personal access token">
-        <SecretField label="Netlify token" placeholder="Paste your personal access token" source={s.tokenSource || ''} envName="NETLIFY_TOKEN" onSave={saveToken} onRemove={() => saveToken('')} />
-        {s.lastError && <p class="small text-bad m-0">{s.lastError}</p>}
-      </Section>
+      <Access keyed={connected && !signedIn} keyName="an access token" keySub="A personal access token, if you’d rather not sign in." error={s.lastError}
+        signIn={can && (can.netlify || signedIn ? {
+          to: 'netlify', name: 'Netlify', on: signedIn, onDisconnect: () => saveToken('').then(() => dispatchEvent(new Event(CHANGED))),
+          title: signedIn ? `You’re signed in${s.login ? ` as ${s.login}` : ''}` : 'Sign in with Netlify',
+          sub: signedIn ? 'Shows your production deploys.' : 'No token to copy.',
+        } : null)}>
+        <SecretField label="Netlify token" placeholder="Paste your personal access token" source={signedIn ? '' : s.tokenSource || ''} envName="NETLIFY_TOKEN" onSave={saveToken} onRemove={() => saveToken('')} />
+      </Access>
 
       {connected && <NetlifySites />}
-
-      <Section title="Good to know">
-        <Facts items={[
-          { label: 'Signed in as', value: s.login },
-          { label: 'Reads', value: 'Your user, sites, deploys and the name of your plan. Netlify doesn’t share what a site costs. Kauzl never builds, publishes or changes anything on Netlify.' },
-          { label: 'Deploys', value: 'Only production deploys show in Trends. Previews and branch deploys stay out.' },
-          { label: 'Token', value: 'Saved in Kauzl, or read from NETLIFY_TOKEN in .env when no token is saved.' },
-        ]} />
-      </Section>
     </>
   );
 }
@@ -65,7 +42,8 @@ function NetlifySites() {
   const list = useAsync((o) => api.get(`/netlify/sites${o?.fresh ? '?fresh=1' : ''}`), []);
   if (list.error) return <Section title="Your sites on Netlify"><ErrorState error={list.error} onRetry={list.reload} /></Section>;
   if (!list.data) return <Section title="Your sites on Netlify"><Loading height={160} /></Section>;
-  const { netlifySites, sites } = list.data;
+  const { netlifySites, sites, yours } = list.data;
+  const others = yours.filter((p) => p.host && !p.sites.length);
   const matched = sites.flatMap((x) => x.siteIds.map((siteId) => ({ ...x, siteId })));
 
   async function match(siteId, netlifySiteId) {
@@ -75,21 +53,15 @@ function NetlifySites() {
 
   return (
     <>
-      <Section title="Your sites on Netlify" sub="Matched by domain. Pick one by hand if it guessed wrong; its production deploys then show in that site’s Trends."
-        actions={<button class="btn ghost" type="button" onClick={() => list.reload({ fresh: true })}>Refresh</button>}>
-        <div class="cx-list">
-          {sites.map((x) => (
-            <div key={x.id} class="cx-list-row">
-              <span class="cx-list-name"><b>{x.label}</b><span class="small muted">{x.host || 'no address'}{x.manual ? ' · picked by hand' : x.siteId ? ' · matched by domain' : ''}</span></span>
-              {x.siteIds.length > 1 ? <SeveralPicked names={x.siteIds.map((id) => netlifySites.find((n) => n.id === id)?.name || id)} site={x.id} /> : <select value={x.siteId} aria-label={`Netlify site for ${x.label}`} onChange={(e) => match(x.id, e.currentTarget.value)}>
-                <option value="">Not on Netlify</option>
-                {netlifySites.map((n) => <option key={n.id} value={n.id}>{n.name}{n.customDomain || n.netlifyDomain ? ` · ${n.customDomain || n.netlifyDomain}` : ''}</option>)}
-              </select>}
-            </div>
-          ))}
-        </div>
-        {!sites.length && <p class="muted m-0">No sites yet. Add one under Sites &amp; products first.</p>}
-      </Section>
+      <SiteMatches service="Netlify" title="Your sites on Netlify" none="Not on Netlify" onPick={match}
+        actions={<button class="btn ghost" type="button" onClick={() => list.reload({ fresh: true })}>Refresh</button>}
+        rows={sites.map((x) => ({
+          ...x, value: x.siteId,
+          end: x.siteIds.length > 1 && <SeveralPicked names={x.siteIds.map((id) => netlifySites.find((n) => n.id === id)?.name || id)} site={x.id} />,
+        }))}
+        options={netlifySites.map((n) => ({ value: n.id, label: `${n.name}${n.customDomain || n.netlifyDomain ? ` · ${n.customDomain || n.netlifyDomain}` : ''}` }))} />
+
+      {others.length > 0 && <HostProjects title="Not in Kauzl yet" projects={others} />}
 
       <Section title={`Matched sites (${matched.length})`}>
         {matched.length ? (

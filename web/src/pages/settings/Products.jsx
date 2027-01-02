@@ -5,11 +5,12 @@ import { Card, ErrorState, Loading } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 
-export const HOST_BRAND = { firebase: 'firebase', vercel: 'vercel', netlify: 'netlify', fly: 'fly', 'github-pages': 'github' };
+export const HOST_BRAND = { firebase: 'firebase', vercel: 'vercel', netlify: 'netlify', fly: 'fly', 'cloudflare-pages': 'cloudflarepages', 'github-pages': 'github' };
 // Hosts whose deploys Kauzl reads through a connection. A site can use several projects on each.
 const DEPLOY_HOSTS = {
   vercel: { name: 'Vercel', what: 'project', field: 'projectIds', connect: '#/account?i=vercel' },
   netlify: { name: 'Netlify', what: 'site', field: 'siteIds', connect: '#/account?i=netlify' },
+  'cloudflare-pages': { name: 'Cloudflare Pages', what: 'project', field: 'projects', connect: '#/account?i=cloudflarepages' },
   fly: { name: 'Fly.io', what: 'app', field: 'apps', connect: '#/account?i=fly' },
 };
 // What there is to pick from on one of them: { connected, items: [{ id, name, domains }], matches, error }.
@@ -327,7 +328,7 @@ function HostPanel({ hosting, setup, siteId, hint, onChange }) {
   );
 }
 
-// Vercel projects, Netlify sites or Fly.io apps: pick the ones this site uses, or connect the host first.
+// Vercel and Cloudflare Pages projects, Netlify sites or Fly.io apps: pick the ones this site uses, or connect the host first.
 function DeployHost({ hosting, state, siteId, host, onChange }) {
   const { provider } = hosting;
   const d = DEPLOY_HOSTS[provider];
@@ -344,7 +345,7 @@ function DeployHost({ hosting, state, siteId, host, onChange }) {
   const label = d.what[0].toUpperCase() + d.what.slice(1);
   return (
     <div class="host-panel">
-      <p class="host-panel-h"><BrandIcon name={provider} small /><b>{state.connected ? `${d.name} ${d.what}s this site uses` : `Connect ${d.name} to read deploys`}</b></p>
+      <p class="host-panel-h"><BrandIcon name={HOST_BRAND[provider]} small /><b>{state.connected ? `${d.name} ${d.what}s this site uses` : `Connect ${d.name} to read deploys`}</b></p>
       {state.connected ? (
         <>
           {suggest && (

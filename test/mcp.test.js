@@ -38,9 +38,10 @@ test('initialize, tools/list and unknown methods', async () => {
   const list = await mcp.handle({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
   assert.deepEqual(list.result.tools.map((t) => t.name), TOOLS.map((t) => t.name));
   assert.ok(list.result.tools.every((t) => t.inputSchema.type === 'object'));
-  // Only the comment tools and the site's config write; delete is the one destructive tool.
-  assert.deepEqual(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['add_comment', 'delete_comment', 'save_site_config']);
-  assert.equal(list.result.tools.find((t) => t.name === 'delete_comment').annotations.destructiveHint, true);
+  // Only the comment tools and the site's config write; all but a new post replace or delete something.
+  assert.deepEqual(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['add_comment', 'edit_comment', 'delete_comment', 'save_site_config']);
+  assert.deepEqual(list.result.tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ['edit_comment', 'delete_comment', 'save_site_config']);
+  assert.ok(list.result.tools.every((t) => t.title && t.title === t.annotations.title && typeof t.annotations.openWorldHint === 'boolean'));
   assert.equal((await mcp.handle({ jsonrpc: '2.0', id: 4, method: 'nope' })).error.code, -32601);
   assert.equal((await mcp.handle({ id: 5 })).error.code, -32600);
 });
@@ -153,6 +154,12 @@ test('comment tools post Claude notes and delete only Claude ones', async () => 
   assert.deepEqual(listed[0], { id: 'note-1', date: '2026-10-14', title: 'Spike', body: 'HN', scope: 'site:a', via: 'mcp' });
   await mcp.callTool('delete_comment', { id: 'note-1' });
   assert.deepEqual(calls[3], { url: 'http://s/api/annotations/note-1?author=claude', method: 'DELETE', body: null });
+  // What a post is made of goes along as it is, and an edit sends only what changes.
+  const figures = [{ label: 'Visits', value: 167, was: 84 }];
+  await mcp.callTool('add_comment', { date: '2026-10-14', title: 'Up', body: 'x', labels: ['Good news'], figures });
+  assert.deepEqual([calls[4].body.labels, calls[4].body.figures, 'people' in calls[4].body], [['Good news'], figures, false]);
+  await mcp.callTool('edit_comment', { id: 'note-1', title: 'Better', people: null });
+  assert.deepEqual(calls[5], { url: 'http://s/api/annotations/note-1', method: 'POST', body: { label: 'Better', people: null } });
 });
 
 test('detectMcpClients: connected, stale and missing registrations', async () => {

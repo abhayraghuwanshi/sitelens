@@ -1,26 +1,5 @@
-/* Trends: a quiet page, one ink line, a sheet of plain rows. No colour says good or bad.
-   These tokens also dress the sheets that open over it (Ask, Goals, a link). */
-.on-trends {
-  --page: #e4e7ea; --sheet: #fff; --ink: #14161f; --soft: #5a6070; --softer: #3d4356; --fill: #eef0f2; --hair: rgba(20, 22, 31, .14); --edge: rgba(20, 22, 31, .2);
-  --chip: #fff; --pick: #fff; --back: #14161f; --glass: rgba(255, 255, 255, .86); --glass-soft: #5f636e; --glass-on: rgba(22, 24, 29, .07); --glass-line: rgba(22, 24, 29, .12);
-}
-@media (prefers-color-scheme: dark) {
-  .on-trends {
-    color-scheme: dark;
-    --page: #0e1016; --sheet: #1b1e28; --ink: #fff; --soft: #b1b6c4; --softer: rgba(255, 255, 255, .82); --fill: #2a2e3b; --hair: rgba(255, 255, 255, .18); --edge: rgba(255, 255, 255, .28);
-    --chip: #2a2e3b; --pick: #535a6e; --back: #2a2e3b; --glass: rgba(46, 50, 63, .88); --glass-soft: #b4b9c7; --glass-on: rgba(255, 255, 255, .14); --glass-line: rgba(255, 255, 255, .18);
-    --on-ink: #14161f; --good: #7fd6a0; --bad: #ff9d94; --owl: #fff; --owl-eye: #2a2e3a; --owl-look: #fff;
-  }
-  .on-trends .link-now { --pc: #b7a4ff; }
-  .on-trends .pc-line, .on-trends .page-goal input { border-color: var(--hair); }
-  .on-trends .behind { background: #3a3222; }
-  .on-trends .send:disabled, .on-trends .main:disabled { background: #6b7183; }
-  .on-trends .panel, .on-trends .card { --sheet: #2a2e3a; --fill: #3a3f4f; }
-}
-html.on-trends, html.on-trends body, .phone.on-trends { background: var(--page); color: var(--ink); }
-.on-trends .sky { display: none; }
-.on-trends .middle { padding-top: 0; }
-
+/* Trends: one ink line, a sheet of plain rows. No colour says good or bad. Its tokens are the
+   app's (phone.css). */
 .trends { --head: calc(env(safe-area-inset-top) + 48px); min-height: 100dvh; display: flex; flex-direction: column; }
 .trends .quiet, .trends .sheet.blocked { margin: calc(var(--head) + 24px) 20px 0; }
 .trends .sheet.blocked { flex: none; border-radius: 30px; padding: 22px 20px; }
@@ -92,36 +71,24 @@ html.on-trends, html.on-trends body, .phone.on-trends { background: var(--page);
 /* The same ring as on the line. */
 .t-o { display: inline-block; width: 13px; height: 13px; margin: 0 10px 3px 2px; border-radius: 9px; box-shadow: inset 0 0 0 3px currentColor; vertical-align: middle; }
 
-/* The bar: glass that suits both. Inside Trends it holds the numbers. */
-.on-trends .bar { bottom: max(12px, calc(env(safe-area-inset-bottom) + 6px)); }
-.on-trends .bar > * { background: var(--glass); }
-.on-trends .tabs-pill button { color: var(--glass-soft); }
-.on-trends .tabs-pill [aria-current], .on-trends .tabs-pill [aria-pressed='true'] { color: var(--ink); }
-.on-trends .tabs-pill .slide { background: var(--glass-on); }
-.on-trends .owl { flex: none; width: 62px; padding: 0; justify-content: center; }
+/* The bar inside Trends holds the numbers. All are as wide as each other, so the picked one keeps its
+   shape; three fit whole on a 390px phone, and the ends fade only where there is no button. */
 .t-pill { flex: 0 1 auto; min-width: 0; align-items: stretch; padding-right: 0; overflow: hidden; }
 .t-pill > button { flex: none; width: 60px; }
 .t-divide { flex: none; width: 1px; margin: 12px 4px; background: var(--glass-line); }
-.t-nums { position: relative; display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; padding: 0 8px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent, #000 12px, #000 calc(100% - 14px), transparent); }
+.t-nums { position: relative; display: flex; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; padding: 0 8px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 8px), transparent); mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 8px), transparent); }
 .t-nums::-webkit-scrollbar { display: none; }
-.t-nums button { flex: none; width: auto; min-width: 60px; max-width: 84px; padding: 0 5px; }
-.t-nums button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-nums button { flex: none; width: 66px; padding: 0; }
+.t-nums button span { white-space: nowrap; }
 .t-nums .slide { top: 0; bottom: 0; }
-.on-trends .panel { bottom: max(82px, calc(env(safe-area-inset-bottom) + 76px)); }
-.on-trends .ranges .slide { background: var(--pick); }
-.on-trends .old { bottom: max(82px, calc(env(safe-area-inset-bottom) + 76px)); }
-@media (prefers-color-scheme: dark) { .on-trends .old { background: #fff; color: #14161f; } .on-trends .old button { color: #14161f; } .on-trends .old small { color: #5a6070; } }
 
 /* One step in. */
-.t-deep { position: fixed; z-index: 4; inset: 0; width: min(100%, 480px); margin: 0 auto; overflow-y: auto; overscroll-behavior: contain; background: var(--sheet); --head: calc(env(safe-area-inset-top) + 56px); }
-.t-deep-in { animation: t-push .38s var(--glide); }
-.t-deep-out { animation: t-pop .26s ease-in forwards; pointer-events: none; }
-@keyframes t-push { from { transform: translateX(100%); } }
-@keyframes t-pop { to { transform: translateX(100%); } }
+.t-deep { min-height: 100dvh; background: var(--sheet); --head: calc(env(safe-area-inset-top) + 56px); }
 .t-deep header { position: sticky; z-index: 1; top: 0; height: var(--head); padding: env(safe-area-inset-top) 20px 0 16px; background: var(--page); display: flex; align-items: center; gap: 14px; }
 .t-deep header b { font-size: 17px; line-height: 22px; font-weight: 700; }
 .t-back { flex: none; width: 44px; height: 44px; border-radius: 22px; background: var(--back); color: #fff; display: grid; place-items: center; padding-right: 2px; transition: transform .18s var(--glide); }
 .t-back:active { transform: scale(.94); }
+.t-head .t-back { margin-left: -4px; }
 .t-deep .t-top { padding-top: 10px; background: var(--page); overflow: hidden; }
 .t-deep .t-sheet { min-height: 40vh; padding: 24px 20px calc(env(safe-area-inset-bottom) + 32px); }
 .t-title { font-size: 30px; line-height: 34px; font-weight: 700; letter-spacing: -.022em; }
@@ -136,7 +103,8 @@ html.on-trends, html.on-trends body, .phone.on-trends { background: var(--page);
 .t-owl + .t-note { margin-top: 14px; }
 
 /* Everything here. */
-.t-every { max-height: 84dvh; overflow-y: auto; }
+.t-every { max-height: 84dvh; overflow-y: auto; scrollbar-width: none; }
+.t-every::-webkit-scrollbar { display: none; }
 .t-every header { display: flex; align-items: center; justify-content: space-between; }
 .t-every h2 { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -.02em; }
 .t-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
@@ -148,4 +116,4 @@ html.on-trends, html.on-trends body, .phone.on-trends { background: var(--page);
   .trends { --head: calc(env(safe-area-inset-top) + 44px); }
   .t-graph { margin-bottom: 8px; }
 }
-@media (prefers-reduced-motion: reduce) { .t-deep, .t-mini { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .t-mini { animation: none; transition: none; } }

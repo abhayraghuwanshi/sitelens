@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStore } from '../server/store.mjs';
 import { parseSiteConfig } from '../server/site-config.mjs';
-import { createCustomMetrics, metricRange, bindWindow, checkSelect, normalizeRows, buildSeries } from '../server/custom-metrics.mjs';
+import { createCustomMetrics, metricRange, bindWindow, checkSelect, normalizeRows, buildSeries, showCell } from '../server/custom-metrics.mjs';
 
 const NOW = Date.parse('2026-11-04T15:00:00Z'); // a Wednesday
 const ACCOUNT = 'a'.repeat(32);
@@ -141,7 +141,7 @@ test('a failing source reports its error without hiding the others', async () =>
 });
 
 test('validation, preview and removal', async () => {
-  const { dir, metrics } = await setup([{ date: '2026-11-04', value: 5 }]);
+  const { dir, store, metrics } = await setup([{ date: '2026-11-04', value: 5 }]);
   try {
     const ds = await metrics.saveDataSource({ platform: 'd1', name: 'Pings', config: { accountId: ACCOUNT, databaseId: DB } });
     assert.equal(ds.secret, 'env', 'falls back to CLOUDFLARE_API_TOKEN');
@@ -164,6 +164,9 @@ test('validation, preview and removal', async () => {
     await assert.rejects(metrics.removeDataSource(ds.id), /uses this database/);
     await metrics.remove(saved.id);
     assert.equal((await metrics.list()).length, 0);
+    await store.update((st) => { st.timelineJobs = [{ id: 'j', label: 'Signups', dataSource: ds.id }]; });
+    await assert.rejects(metrics.removeDataSource(ds.id), /“Signups” in Sources uses this database/);
+    await store.update((st) => { st.timelineJobs = []; });
     await metrics.removeDataSource(ds.id);
     assert.equal((await metrics.status()).dataSources.length, 0);
   } finally {
@@ -335,4 +338,51 @@ test('a D1 data source saved without a token takes the Cloudflare token saved be
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('runQuery: any read-only query as a table of its first rows, and nothing is changed', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { dir, metrics } = await setup([]);
+  try {
+    const path = join(dir, 'app.db');
+    const db = new DatabaseSync(path);
+    db.exec('CREATE TABLE people (id INTEGER, plan TEXT, note TEXT, created_at TEXT)');
+    const add = db.prepare('INSERT INTO people VALUES (?, ?, ?, ?)');
+    for (let i = 0; i < 250; i++) add.run(i, i % 5 ? 'free' : 'paid', i ? null : 'x'.repeat(900), i < 240 ? '2026-01-01' : '2026-11-03');
+    const { id } = await metrics.saveDataSource({ platform: 'sqlite', name: 'App', config: { path } });
+
+    const all = await metrics.runQuery(id, 'SELECT * FROM people ORDER BY id -- all of them');
+    assert.deepEqual(all.columns, ['id', 'plan', 'note', 'created_at']);
+    assert.equal(all.rows.length, 200);
+    assert.equal(all.more, true);
+    assert.equal(all.rows[0][2].length, 501); // long text is cut
+    assert.equal(all.rows[1][2], null);
+
+    const by = await metrics.runQuery(id, 'SELECT plan, count(*) AS total FROM people GROUP BY 1 ORDER BY 2 DESC;');
+    assert.deepEqual(by.rows, [['free', 200], ['paid', 50]]);
+    assert.equal(by.more, false);
+    // The same dates a saved metric's query gets: the last 28 days.
+    assert.deepEqual((await metrics.runQuery(id, 'SELECT count(*) AS n FROM people WHERE created_at >= {{start}} AND created_at < {{end}}')).rows, [[10]]);
+    assert.deepEqual(await metrics.runQuery(id, 'SELECT * FROM people WHERE id < 0').then((r) => [r.columns, r.rows]), [[], []]);
+
+    await assert.rejects(metrics.runQuery(id, 'DELETE FROM people'), /only reads/);
+    await assert.rejects(metrics.runQuery(id, 'SELECT 1; DELETE FROM people'), /single statement/);
+    await assert.rejects(metrics.runQuery(id, 'SELECT 1) AS a; DELETE FROM people; --'), /single statement/);
+    await assert.rejects(metrics.runQuery(id, ''), /Write a query first/);
+    await assert.rejects(metrics.runQuery(id, 'SELECT nope FROM people'), /no such column/);
+    await assert.rejects(metrics.runQuery('zzzzzzzz', 'SELECT 1'), /gone/);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM people').get().n, 250);
+    db.close();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('showCell: dates, JSON and bytes become something to read', () => {
+  assert.equal(showCell(new Date('2026-11-04T00:00:00Z')), '2026-11-04');
+  assert.equal(showCell(new Date('2026-11-04T09:30:00Z')), '2026-11-04T09:30:00Z');
+  assert.equal(showCell({ a: 1 }), '{"a":1}');
+  assert.equal(showCell(Buffer.from('abc')), '3 bytes');
+  assert.equal(showCell(12n), '12');
+  assert.equal(showCell(undefined), null);
 });

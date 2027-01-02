@@ -5,6 +5,7 @@
 
 import { REGISTRARS, HOSTING, linkIds } from './products.mjs';
 import { ValidationError } from './store.mjs';
+import { pagesHosts } from './cloudflare-pages.mjs';
 
 // RDAP registrar names → REGISTRARS keys.
 export function registrarKey(name = '') {
@@ -32,7 +33,7 @@ export function guessHosting(dns) {
   return '';
 }
 
-export function createProductSetup({ products, store, firebase, vercel, netlify = null, fly = null, journey, mentions, outcomes = null }) {
+export function createProductSetup({ products, store, firebase, vercel, netlify = null, fly = null, pages = null, journey, mentions, outcomes = null }) {
   // A deploy source's picker: connected or not, its list, and which item each site uses.
   async function hostList(source, list, many) {
     if (!source) return { connected: false, items: [], matches: {} };
@@ -54,10 +55,11 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
       vercel.status().catch(() => ({ tokenSource: '' })),
       mentions.overview({ rangeKey: '7d' }).then((o) => o.sources).catch(() => ({})),
     ]);
-    // Netlify sites and Fly.io apps, when connected, to pick from like Vercel projects.
-    const [netlifyState, flyState] = await Promise.all([
+    // Netlify sites, Fly.io apps and Cloudflare Pages projects, when connected, to pick from like Vercel projects.
+    const [netlifyState, flyState, pagesState] = await Promise.all([
       hostList(netlify, async () => (await netlify.sites()).map((x) => ({ id: x.id, name: x.name, domain: x.customDomain || x.url.replace(/^https?:\/\//, '') })), 'siteIds'),
       hostList(fly, async () => (await fly.apps()).map((a) => ({ id: a.name, name: a.name, domain: a.domains[0] || a.hostname })), 'apps'),
+      hostList(pages, async () => (await pages.projects()).map((p) => ({ id: p.id, name: p.name, domain: pagesHosts(p)[0] || '' })), 'projects'),
     ]);
     let vercelProjects = [];
     let vercelError = '';
@@ -83,6 +85,7 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
       },
       netlify: netlifyState,
       fly: flyState,
+      'cloudflare-pages': pagesState,
       community: {
         hn: { ready: true },
         reddit: { ready: Boolean(mention.reddit?.ready) },
@@ -118,7 +121,7 @@ export function createProductSetup({ products, store, firebase, vercel, netlify 
     const linked = [];
     const unlinked = [];
     if (siteId) {
-      const matchers = { vercel, netlify, fly };
+      const matchers = { vercel, netlify, fly, 'cloudflare-pages': pages };
       for (const h of hosts) {
         if (h.firebase) {
           const current = (await firebase.status()).links.find((l) => l.siteId === siteId);

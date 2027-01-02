@@ -1,0 +1,22 @@
+/* The people on a card: the same by day and by night, in another light. Each app sets the light (--crowd-*: styles.css, phone.css). */
+.crowd svg { display: block; max-width: 100%; opacity: 0; }
+/* Somebody alone stands at the right, as wide as they are drawn. */
+.crowd-one { width: fit-content; margin-left: auto; }
+
+.crowd-shadow { fill: var(--crowd-shadow); }
+.crowd-coat { fill: var(--crowd-coat); }
+.crowd-head { fill: var(--crowd-head); }
+.crowd-fresh { fill: var(--crowd-new); }
+.crowd-legs { fill: var(--crowd-legs); }
+.crowd-thing { fill: var(--crowd-thing); }
+.crowd-hair { fill: var(--crowd-hair); }
+.crowd-shade { fill: var(--crowd-shade); }
+.crowd-dark { fill: var(--crowd-dark); }
+
+/* They come in once, a step to the right, and their shadows stretch out after them. */
+.crowd-on svg { opacity: 1; overflow: visible; }
+.crowd-in .crowd-comes { animation: crowd-comes .42s cubic-bezier(.32, .72, 0, 1) backwards; }
+.crowd-in .crowd-falls { animation: crowd-falls .8s cubic-bezier(.32, .72, 0, 1) backwards; }
+@keyframes crowd-comes { from { opacity: 0; transform: translateX(-12px); } }
+@keyframes crowd-falls { from { opacity: 0; transform: scale(.25); } }
+@media (prefers-reduced-motion: reduce) { .crowd svg { opacity: 1; } }

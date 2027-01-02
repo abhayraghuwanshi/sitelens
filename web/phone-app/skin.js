@@ -1,21 +1,41 @@
-// Trends follows the phone's light or dark; Home is still light only. The page behind, Safari's bar
-// and the iPhone app's clock change with the screen that is open.
+// Light or dark: the phone's own setting, until you choose the other one in the owl's panel. The page
+// wears it as <html data-look> (public/phone-look.js puts it on before the first drawing).
 import { useEffect, useState } from 'preact/hooks';
+import { still } from './motion.jsx';
 
-const HOME = '#c6ddfb';
+const KEY = 'kauzl-phone-look';
 const PAGE = { light: '#e4e7ea', dark: '#0e1016' };
 const night = matchMedia('(prefers-color-scheme: dark)');
+const phones = () => (night.matches ? 'dark' : 'light');
+let mine = ''; // your choice, where it isn't the phone's
+try { mine = localStorage.getItem(KEY) || ''; } catch { /* fine without it */ }
 
-export function useSkin(trends) {
-  const [dark, setDark] = useState(night.matches);
+export const chosen = (want, phone) => (want === phone ? '' : want); // back to the phone's own: it follows again
+const now = () => mine || phones();
+
+const watchers = new Set();
+function wear() {
+  const look = now();
+  document.documentElement.dataset.look = look;
+  document.querySelector('meta[name=theme-color]').content = PAGE[look];
+  // The iPhone app's clock has to be told.
+  window.Capacitor?.nativePromise?.('SystemBars', 'setStyle', { style: look.toUpperCase() }).catch(() => {});
+  watchers.forEach((fn) => fn(look));
+}
+export function choose(want) {
+  mine = chosen(want, phones());
+  try { if (mine) localStorage.setItem(KEY, mine); else localStorage.removeItem(KEY); } catch { /* until the app closes, then */ }
+  // One look fades into the other, on phones that can.
+  if (document.startViewTransition && !still()) document.startViewTransition(wear); else wear();
+}
+
+export function useSkin() {
+  const [look, set] = useState(now);
   useEffect(() => {
-    const change = () => setDark(night.matches);
-    night.addEventListener('change', change);
-    return () => night.removeEventListener('change', change);
+    watchers.add(set);
+    wear();
+    night.addEventListener('change', wear);
+    return () => { watchers.delete(set); night.removeEventListener('change', wear); };
   }, []);
-  useEffect(() => {
-    document.documentElement.classList.toggle('on-trends', trends);
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', !trends ? HOME : dark ? PAGE.dark : PAGE.light);
-    window.Capacitor?.nativePromise?.('SystemBars', 'setStyle', { style: trends && dark ? 'DARK' : 'LIGHT' }).catch(() => {});
-  }, [trends, dark]);
+  return look;
 }

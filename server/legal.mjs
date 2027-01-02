@@ -111,7 +111,7 @@ export function privacyPage() {
 <p>We do not sell, rent or trade Google user data, and we do not share it with advertisers, data brokers or other information resellers. Google user data is transferred only in these cases:</p>
 <ul>
 <li><b>People you choose to share with.</b> If you share a website in Kauzl with another person by email, that person can view that website's reports. You can remove their access at any time.</li>
-<li><b>AI providers you choose to use.</b> If you add your own Anthropic or OpenRouter API key, or connect your own AI assistant (such as Claude or Cursor) to Kauzl with an access token you create, the specific data needed to answer your request is sent to that provider at your direction, under your account with them. Those providers do not receive your data unless you set this up.</li>
+<li><b>AI providers you choose to use.</b> If you add your own Anthropic or OpenRouter API key, or connect your own AI assistant (such as Claude, ChatGPT or Cursor) to Kauzl by signing in from it or with an access token you create, the specific data needed to answer your request is sent to that provider at your direction, under your account with them. Those providers do not receive your data unless you set this up.</li>
 <li><b>Service providers.</b> Our hosting and network providers (Fly.io for servers and storage, Cloudflare for network delivery and security) process data only on our behalf, to run Kauzl.</li>
 <li><b>Legal reasons.</b> If required by law, or to protect the rights, safety and security of Kauzl, our users or the public.</li>
 <li><b>Business transfer.</b> If Kauzl is merged or sold, your data may move to the new owner, who must follow this policy.</li>

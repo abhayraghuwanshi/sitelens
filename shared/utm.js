@@ -5,7 +5,7 @@
 // The utm_source each platform's tagged links use; sourceFamily maps them back.
 export const UTM_SOURCES = {
   reddit: 'reddit', hn: 'hackernews', devto: 'devto', medium: 'medium', ph: 'producthunt',
-  bluesky: 'bluesky', mastodon: 'mastodon', lobsters: 'lobsters', linkedin: 'linkedin', x: 'x', other: '',
+  bluesky: 'bluesky', mastodon: 'mastodon', lobsters: 'lobsters', linkedin: 'linkedin', x: 'x', instagram: 'instagram', tiktok: 'tiktok', other: '',
 };
 
 export const slug = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 60);

@@ -12,6 +12,7 @@ export default {
   blurb: 'Keep GA4’s data, lose the maze. Five ways, from free to done-for-you.',
   lead: 'GA4 collects nearly everything a small site needs. The trouble is finding it. Before you switch trackers and lose your history, try reading the same data more simply.',
   published: '2026-11-16',
+  updated: '2026-12-31',
   tools: ['utm-builder', 'did-it-work'],
   inShort: [
     'Most people need <strong>five numbers</strong>: visits, where they came from, top pages, key events, and how this week compares with a normal one.',
@@ -60,6 +61,7 @@ export default {
 <tr><td>Kauzl</td><td>Early access</td><td>Minutes</td><td>Yes, with the cause</td></tr>
 </tbody>
 </table>
+<p>Have several sites, or an app and a repo as well? See <a href="/guides/dashboard-for-multiple-products/">one dashboard for all your side projects</a>.</p>
 <p>If you’re deciding whether to leave GA4 altogether, read <a href="/guides/google-analytics-alternatives/">Google Analytics alternatives, by why you’re leaving</a> first.</p>
 `,
   faq: [

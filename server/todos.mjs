@@ -18,6 +18,7 @@
 import { randomUUID } from 'node:crypto';
 import { ValidationError } from './store.mjs';
 import { goalTodo, span, value as goalValue } from '../shared/goal-format.js';
+import { localDay } from './day.mjs';
 
 const TITLE_MAX = 200;
 const DETAIL_MAX = 2000;
@@ -26,7 +27,7 @@ const FROM = /^[\w:./#?&=%+@-]{1,300}$/;
 const ENTRY_MAX = 3000;
 const SUBJECTS = ['source', 'page', 'query', 'search', 'outcome', 'posts'];
 const AUTHORS = ['you', 'claude'];
-const isoDay = (ms) => new Date(ms).toLocaleDateString('en-CA');
+const isoDay = localDay;
 
 // A few numbers and short strings, as the suggestion had them.
 function cleanBaseline(input) {

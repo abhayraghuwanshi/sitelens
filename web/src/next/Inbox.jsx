@@ -10,6 +10,7 @@ import { Logo } from '../components/Logo.jsx';
 import { Chat } from './Chat.jsx';
 import { Page, usePhoneWidth } from './Page.jsx';
 import { Drawer, hrefWith } from './Drawer.jsx';
+import { go, useKept } from './trail.js';
 import { isApp } from '../../../shared/stores.js';
 
 // Notifications: what moved, broke or was mentioned, for one site or every site, newest first in one
@@ -22,7 +23,7 @@ const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', m
 export function Inbox({ site, sites, params }) {
   const phone = usePhoneWidth();
   const feed = useAsync(() => api.get(`/alerts${qs(site ? { site: site.id } : {})}`), [site?.id]);
-  const [earlier, setEarlier] = useState(false);
+  const [earlier, setEarlier] = useKept('earlier', false);
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState(null);
   useEffect(() => {
@@ -32,7 +33,7 @@ export function Inbox({ site, sites, params }) {
   }, [feed.reload]);
 
   const open = params.get('open') || '';
-  const close = () => { location.hash = hrefWith('open', '').slice(1); };
+  const close = () => go(hrefWith('open', ''));
 
   const run = async (kind, fn, say) => {
     setBusy(kind);

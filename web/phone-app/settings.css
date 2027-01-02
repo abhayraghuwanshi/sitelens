@@ -1,0 +1,57 @@
+/* Settings: a list of your apps, and pages that open from it. */
+/* No bar here to leave room for. */
+.settings::after { display: none; }
+.settings .sheet { padding-bottom: calc(env(safe-area-inset-bottom) + 40px); }
+.settings h1 { font-size: 32px; line-height: 38px; font-weight: 600; letter-spacing: -.02em; outline: none; overflow-wrap: anywhere; }
+.settings h2:not(:first-child) { margin-top: 32px; }
+.settings .note { margin-top: 4px; font-size: 15px; line-height: 21px; }
+.settings .note a { color: inherit; font-weight: 600; }
+/* ‹ stays while the page scrolls under it. */
+.set-top { flex: none; position: sticky; z-index: 2; top: 0; height: calc(env(safe-area-inset-top) + 66px); margin: calc(-14px - env(safe-area-inset-top)) -24px 0; padding: calc(env(safe-area-inset-top) + 14px) 18px 0; background: var(--page); }
+.set-top .round { background: var(--chip); }
+.set-title { margin-top: 6px; display: flex; align-items: center; gap: 14px; }
+.settings .site-icon { flex: none; width: 40px; height: 40px; border-radius: 10px; object-fit: contain; }
+.settings .site-icon.lg { width: 56px; height: 56px; border-radius: 14px; }
+.settings .site-icon-letter { display: grid; place-items: center; background: var(--fill); color: var(--ink); font-size: 18px; line-height: 1; font-weight: 600; }
+.set-title .site-icon-letter { background: var(--chip); font-size: 24px; }
+.set-add { width: 100%; margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.settings a.main { display: grid; place-items: center; text-decoration: none; }
+.set-save { width: 100%; margin-top: 24px; }
+
+/* A whole row is the button. */
+.settings .sheet li { padding: 0; min-height: 60px; }
+.set-row, .set-plain { width: 100%; min-height: 60px; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 17px; font-weight: 500; }
+.set-row small, .set-plain small { display: block; font-size: 14px; line-height: 19px; font-weight: 400; color: var(--soft); }
+.set-row > svg { flex: none; color: var(--soft); }
+.set-row:disabled { cursor: default; }
+.set-row:not(:disabled):active { opacity: .55; }
+.settings .set-have { flex: none; }
+
+.set-find { margin-top: 16px; }
+.set-find input, .set-input { width: 100%; height: 52px; padding: 0 20px; border: 0; border-radius: 26px; background: var(--chip); color: var(--ink); font: inherit; font-size: 17px; appearance: none; -webkit-appearance: none; }
+.set-input { margin-top: 10px; background: var(--fill); }
+/* A caret and a keyboard already say where you are typing. */
+.set-find input:focus-visible, .set-input:focus-visible { outline: 1.5px solid var(--soft); outline-offset: -1.5px; }
+.set-found { transition: opacity .15s; }
+.old-found { opacity: .5; }
+.hush { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.set-of { margin: 10px -24px 0; padding: 0 24px; }
+
+.set-done { padding: 14px 16px; border-radius: 16px; background: var(--fill); font-size: 15px; line-height: 21px; }
+.set-sure { margin-top: 32px; padding: 16px; border-radius: 20px; background: var(--fill); font-size: 15px; line-height: 21px; }
+.set-sure .wide { background: var(--sheet); }
+.set-drop { margin-top: 36px; }
+.set-file { position: relative; cursor: pointer; }
+.set-file input { position: absolute; inset: 0; opacity: 0; font-size: 0; cursor: pointer; }
+.set-file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.set-file.busy { color: var(--soft); }
+
+/* A service's logo in its own colours; one that is only black follows the text. */
+.set-mark { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--fill); color: var(--ink); }
+.set-mark > svg { width: 22px; height: 22px; }
+.set-mark.lg { width: 56px; height: 56px; border-radius: 14px; background: var(--chip); }
+.set-mark.lg > svg { width: 30px; height: 30px; }
+.set-steps { margin: 6px 0 14px; padding-left: 20px; list-style: decimal; font-size: 15px; line-height: 21px; color: var(--soft); }
+.settings .set-steps li { display: list-item; padding: 0 0 0 2px; border: 0; min-height: 0; margin-top: 6px; overflow-wrap: anywhere; }
+.set-on { background: var(--fill); }
+.settings code { font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }

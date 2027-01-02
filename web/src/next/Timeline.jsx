@@ -1,8 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { createPortal } from 'preact/compat';
 import { api, qs } from '../api.js';
-import { useAsync, usePersistent } from '../hooks.js';
+import { useAsync, usePersistent, navigate } from '../hooks.js';
 import { moneyFormat } from './AdMoney.jsx';
 import { Loading, ErrorState } from '../components/ui.jsx';
 import { Icon } from '../components/icons.jsx';
@@ -10,6 +9,8 @@ import { ClaudeComments } from '../components/ClaudeComments.jsx';
 import { TimelineAdd } from '../pages/Calendar.jsx';
 import { TimelineCreate } from './TimelineCreate.jsx';
 import { Page, OptionsSheet } from './Page.jsx';
+import { numberOn, shownBy } from './shown.js';
+import { TrendsShown } from './TrendsShown.jsx';
 import { pushPanel } from './Panel.jsx';
 import { People, REGION, SOURCE_NAME } from './Live.jsx';
 import { DayMap, dayPlaces } from './DayMap.jsx';
@@ -95,7 +96,7 @@ function metricAmount(values, summary) {
   return summary === 'average' ? total / known.length : total;
 }
 
-const metricNumber = (value) => value == null ? '—' : value.toLocaleString('en-US', { maximumFractionDigits: 1 });
+const metricNumber = (value, currency = '') => value == null ? '—' : currency ? moneyFormat(currency)(value) : value.toLocaleString('en-US', { maximumFractionDigits: 1 });
 
 // A usual day: the same weekday over the four weeks before (the median, like the
 // server's own baseline, which visits use directly so every sentence agrees).
@@ -107,7 +108,8 @@ export function usualOf(map, date, k) {
   return vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
 }
 
-export function Timeline({ site, sites, params: asked, inspectorCollapsed, setInspectorCollapsed, toolbarTarget }) {
+export function Timeline({ site, sites, params: asked }) {
+  const [inspectorCollapsed, setInspectorCollapsed] = usePersistent('tl-inspector-collapsed', false);
   const scope = site ? site.id : 'all';
   const today = iso(Date.now());
   const yesterday = addD(today, -1);
@@ -118,11 +120,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   const endMax = zoom === 'day' ? today : last;
   const end = params.get('end') && params.get('end') <= endMax ? params.get('end') : last;
   const month = /^\d{4}-\d{2}$/.test(params.get('month') || '') ? params.get('month') : last.slice(0, 7);
-  const metric = METRICS.some(([k]) => k === params.get('m')) ? params.get('m') : 'sessions';
-  const lens = ['amount', ...Object.keys(LENSES)].includes(params.get('by')) ? params.get('by') : 'amount';
   const focus = params.get('f') || '';
-  // Seven days are a line or bars, never a calendar; with a breakdown on, "Each one" draws a line per item.
-  const asLine = params.get('v') === 'line' && zoom !== 'day' && (zoom !== '7d' || lens !== 'amount');
   const asBars = params.get('v') === 'bar' && zoom !== 'day';
   const picked = params.get('day') || '';
   const [marks, setMarks] = usePersistent('tl-marks', Object.keys(KINDS).join(','));
@@ -143,7 +141,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) (v === '' || v === null || v === undefined ? p.delete(k) : p.set(k, v));
     const path = site ? `/site/${site.id}/timeline` : '/timeline';
-    location.hash = `${path}${p.toString() ? `?${p}` : ''}`;
+    navigate(`${path}${p.toString() ? `?${p}` : ''}`);
     if (!phone && patch.day && inspectorCollapsed) setInspectorCollapsed(false);
     setMenu('');
   };
@@ -160,6 +158,23 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   const after = through >= last ? through : [addD(through, 3), last].sort()[0];
   const metrics = useAsync(() => api.get(`/calendar/metrics${qs({ site: scope, from: addD(first, -back), to: after })}`), [scope, first, after]);
   const events = useAsync(() => api.get(`/calendar/events${qs({ site: scope, from: first, to: through })}`), [scope, first, through]);
+  // The numbers you turned off (Choose numbers, or the phone's Goals). One a link asks for is there all the same.
+  // On a site shared with you those are its owner's choices, so you see them all.
+  const turnedOff = useAsync(() => (site?.shared ? { off: [] } : api.get(`/phone/shown${qs({ site: scope })}`)), [scope]);
+  const inView = site ? [site] : sites.filter((s) => !s.demo);
+  const shows = shownBy(turnedOff.data?.off, inView);
+  const [choosing, setChoosing] = useState(false);
+  const canChoose = site ? !site.shared : sites.some((s) => !s.shared);
+  const hasData = (key) => !MONEY.has(key) || (metrics.data?.days || []).some((d) => d.date >= first && d.date <= through && d[key] != null);
+  const totals = METRICS.filter(([key]) => shows.metric(key) && hasData(key));
+  const askedMetric = METRICS.some(([k]) => k === params.get('m')) ? params.get('m') : '';
+  const askedLens = Object.keys(LENSES).includes(params.get('by')) ? params.get('by') : '';
+  // Opens on visits, or on what's left: another total, else your first goal. A day's summary is about the whole day.
+  const noTotals = Boolean(turnedOff.data && metrics.data) && !totals.length;
+  const lens = askedLens || (noTotals && !askedMetric && zoom !== 'day' ? 'goal' : 'amount');
+  const metric = askedMetric || totals[0]?.[0] || 'sessions';
+  // Seven days are a line or bars, never a calendar; with a breakdown on, "Each one" draws a line per item.
+  const asLine = params.get('v') === 'line' && zoom !== 'day' && (zoom !== '7d' || lens !== 'amount');
   const L = LENSES[lens];
   const hasMetricPicker = Boolean(L?.picker);
   const lead = useAsync(async () => {
@@ -205,14 +220,14 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   } : lead.data;
 
   // Each lens item's value per day, over the window and the days before it.
-  const items = (breakdown?.by === lens ? breakdown.rows : []).map((r, i) => {
+  const items = (breakdown?.by === lens ? breakdown.rows : []).filter((r) => lens !== 'goal' || r.key === focus || shows.goal(r.key)).map((r, i) => {
     const byDate = new Map(breakdown.dates.map((d, j) => [d, r.days[j]]));
     const inWin = days.filter((d) => d <= last).map((d) => hasMetricPicker ? byDate.get(d) ?? null : byDate.get(d) || 0);
     const before = days.filter((d) => d <= last).map((d) => byDate.get(addD(d, -days.length)) ?? null);
     const total = metricAmount(inWin, r.summary);
     const prev = zoom === 'year' || (!hasMetricPicker && before.some((v) => v === null)) ? null : metricAmount(before, r.summary);
     const since = breakdown.dates.find((d) => byDate.get(d) > 0);
-    return { key: r.key, label: r.label || (lens === 'page' ? pageName(r.key) : r.key), summary: r.summary, unit: (lens === 'page' || lens === 'source') ? 'visits' : lens === 'query' ? r.unit || 'clicks' : r.unit, group: r.group, color: COLORS[i % COLORS.length], byDate, series: inWin, total, prev, fresh: since && since >= first ? since : null };
+    return { key: r.key, label: r.label || (lens === 'page' ? pageName(r.key) : r.key), summary: r.summary, currency: r.currency, unit: (lens === 'page' || lens === 'source') ? 'visits' : lens === 'query' ? r.unit || 'clicks' : r.unit, group: r.group, color: COLORS[i % COLORS.length], byDate, series: inWin, total, prev, fresh: since && since >= first ? since : null };
   });
   const ofDay = (d) => (L ? map.get(d)?.[L.of] || 0 : 0);
   const share = (it, d) => (ofDay(d) ? (it.byDate.get(d) || 0) / ofDay(d) : 0);
@@ -226,7 +241,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
       .filter((x) => x.isNew || (x.ratio && !hot(addD(d, -1), x.it)))
       .sort((a, b) => Number(b.isNew) - Number(a.isNew) || b.ratio - a.ratio)[0];
   };
-  const focused = items.find((it) => it.key === focus);
+  const focused = items.find((it) => it.key === focus) || (lens === 'goal' && !askedLens ? items[0] : undefined);
   // Sources, landing pages and searches add up to the day's total, so "All" is a real
   // choice for them: the calendar shows the total and names the days one of them takes off;
   // picking one plots it alone. Goals, metrics and the rest don't add up (installs + minutes
@@ -254,7 +269,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   const phoneDay = picked && picked <= today ? picked : last;
   const selectedDay = phone && zoom !== 'day' ? phoneDay : picked;
   const selectDay = (day) => go({ day: selectedDay === day && (phone || !inspectorCollapsed) ? '' : day });
-  const ctx = { map, metric, lens, items, hasMetricPicker: pickOne, usual, fill, evOn, jumpOn, focused, share, last, picked: selectedDay, selectDay, L, phone, go, vf, vk, today };
+  const ctx = { map, metric, lens, items, hasMetricPicker: pickOne, usual, fill, evOn, jumpOn, focused, share, last, picked: selectedDay, selectDay, L, phone, go, vf, vk, today, shows };
   const touch = useRef(null);
   // A day picked on a phone stays in sight above the sheet that rose to show it, as Maps
   // keeps a picked place visible above its card.
@@ -305,8 +320,9 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   const lensItems = (
     <>
       {phone && <MenuItem on={home} onClick={showSummary}>Day summary</MenuItem>}
-      <MenuItem on={!home && lens === 'amount'} onClick={() => showLens('')}>All traffic</MenuItem>
-      {Object.keys(LENSES).map(lensRow)}
+      {(totals.length > 0 || lens === 'amount') && <MenuItem on={!home && lens === 'amount'} onClick={() => showLens('')}>All traffic</MenuItem>}
+      {Object.keys(LENSES).filter((k) => k === lens || shows.lens(k)).map(lensRow)}
+      {canChoose && <><hr /><button type="button" class="nx-pop-row" role="menuitem" onClick={() => { setMenu(''); setChoosing(true); }}><Icon name="sliders" size={14} />Choose numbers</button></>}
     </>
   );
   const markRows = Object.entries(KINDS).map(([k, [ic, l]]) => {
@@ -346,15 +362,15 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
       {groups.map((g) => {
         const options = items.filter((it) => (it.group || '') === g).map((item) => {
           const period = item.summary === 'average' ? 'daily average' : item.summary === 'latest' ? 'latest' : 'total';
-          const amount = item.total == null ? 'No data' : `${metricNumber(item.total)} ${lens !== 'goal' && item.unit ? item.unit : period}`;
+          const amount = item.total == null ? 'No data' : `${metricNumber(item.total, item.currency)} ${lens !== 'goal' && item.unit ? item.unit : period}`;
           return <option key={item.key} value={item.key}>{item.label} · {amount}</option>;
         });
         return groups.length > 1 ? <optgroup key={g} label={g}>{options}</optgroup> : options;
       })}
     </select>
   );
-  const totalsMetrics = METRICS.filter(([key]) => !MONEY.has(key) || key === metric || days.some((date) => map.get(date)?.[key] != null));
-  const selectMetric = (key) => go({ m: key === 'sessions' ? '' : key });
+  const totalsMetrics = METRICS.filter(([key]) => key === metric || totals.some(([k]) => k === key));
+  const selectMetric = (key) => go({ m: key === totals[0]?.[0] ? '' : key });
   const timelinePicker = L ? metricPicker : phone ? (
     <select class="tl-pbtn tl-goal-metric" aria-label="Trends metric" value={metric}
       onChange={(e) => selectMetric(e.currentTarget.value)}>
@@ -374,7 +390,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
   );
   const report = site && BREAKDOWN_REPORTS[lens];
   const metricSetup = site && !site.demo && !site.shared && focused?.group === 'Connected metrics'
-    ? `#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id, timeline: '1' })}`
+    ? `#/account?${new URLSearchParams({ i: 'metrics', edit: 'new', site: site.id })}`
     : '';
   const reportLink = site && !site.demo && !site.shared && lens === 'query' && focus.startsWith('bing')
     ? <a class="tl-report-link" href="#/account?i=bing">Bing settings <Icon name="chevron" size={11} /></a>
@@ -382,26 +398,35 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
     : site && lens === 'goal' ? (
       <span class="tl-report-links">
         {!site.demo && !site.shared && <a class="tl-report-link" href={`#/site/${site.id}/goals?edit=1`}><Icon name="target" size={11} /> Edit goals</a>}
+        {canChoose && <button type="button" class="tl-report-link" onClick={() => setChoosing(true)}><Icon name="sliders" size={11} /> Choose numbers</button>}
         {site.modes?.warehouse && <a class="tl-report-link" href={`#/site/${site.id}/journeys`}>How people get there <Icon name="chevron" size={11} /></a>}
       </span>
     )
     : report && <a class="tl-report-link" href={`#/site/${site.id}/${report[0]}`}>{report[1]} <Icon name="chevron" size={11} /></a>;
-  // The period sits in the top bar; what the days show sits on the title's line.
-  const periodCtl = (
-        <div class="tl-period">
-          <button type="button" class="nx-icon-btn" aria-label="Earlier" disabled={zoom === 'year'} onClick={() => step(-1)}><Icon name="chevron" size={14} class="flip" /></button>
-          <Menu name="period" open={menu} setOpen={setMenu} label={<>{periodLabel} <Icon name="updown" size={12} /></>} cls="tl-pbtn">
-            <MenuItem on={zoom === 'day' && end === today} onClick={() => go({ z: 'day', end: today, day: '' })}>Today so far</MenuItem>
-            <MenuItem on={zoom === 'day' && end === yesterday} onClick={() => go({ z: 'day', end: last === today ? yesterday : '', day: '' })}>Yesterday</MenuItem>
-            <MenuItem on={zoom === '7d' && end === last} onClick={() => go({ z: '7d', end: '', day: '' })}>Last 7 days</MenuItem>
-            <MenuItem on={zoom === '28d' && end === last} onClick={() => go({ z: '28d', end: '', day: '' })}>Last 28 days</MenuItem>
-            <hr />
-            {months.map((ym) => <MenuItem key={ym} on={zoom === 'month' && month === ym} onClick={() => go({ z: '', month: ym === last.slice(0, 7) ? '' : ym, day: '' })}>{monthName(ym)}</MenuItem>)}
-            <hr />
-            <MenuItem on={zoom === 'year'} onClick={() => go({ z: 'year', day: '' })}>Last 12 months</MenuItem>
-          </Menu>
-          <button type="button" class="nx-icon-btn" aria-label="Later" disabled={offNext} onClick={() => step(1)}><Icon name="chevron" size={14} /></button>
-        </div>
+  // The period is the page's heading, on one line with what the days show; a phone has it in its toolbar.
+  const arrow = (label, dir, off) => <button type="button" class="nx-icon-btn" aria-label={label} title={label} disabled={off} onClick={() => step(dir)}><Icon name="chevron" size={phone ? 14 : 16} class={dir < 0 ? 'flip' : undefined} /></button>;
+  const earlier = arrow('Earlier', -1, zoom === 'year');
+  const later = arrow('Later', 1, offNext);
+  const periodMenu = (
+    <Menu name="period" open={menu} setOpen={setMenu} title={phone ? undefined : 'Pick the period'} label={<>{periodLabel} <Icon name={phone ? 'updown' : 'chevron'} size={phone ? 12 : 16} /></>} cls={phone ? 'tl-pbtn' : 'tl-when-btn'}>
+      <MenuItem on={zoom === 'day' && end === today} onClick={() => go({ z: 'day', end: today, day: '' })}>Today so far</MenuItem>
+      <MenuItem on={zoom === 'day' && end === yesterday} onClick={() => go({ z: 'day', end: last === today ? yesterday : '', day: '' })}>Yesterday</MenuItem>
+      <MenuItem on={zoom === '7d' && end === last} onClick={() => go({ z: '7d', end: '', day: '' })}>Last 7 days</MenuItem>
+      <MenuItem on={zoom === '28d' && end === last} onClick={() => go({ z: '28d', end: '', day: '' })}>Last 28 days</MenuItem>
+      <hr />
+      {months.map((ym) => <MenuItem key={ym} on={zoom === 'month' && month === ym} onClick={() => go({ z: '', month: ym === last.slice(0, 7) ? '' : ym, day: '' })}>{monthName(ym)}</MenuItem>)}
+      <hr />
+      <MenuItem on={zoom === 'year'} onClick={() => go({ z: 'year', day: '' })}>Last 12 months</MenuItem>
+    </Menu>
+  );
+  // The arrows come first, so they stay put while the month's name changes length.
+  const periodCtl = phone ? <div class="tl-period">{earlier}{periodMenu}{later}</div> : (
+    <div class="tl-period tl-when">
+      <h1 class="sr-only">Trends, {periodLabel}</h1>
+      <span class="tl-when-step" role="group" aria-label="Step through time">{earlier}{later}</span>
+      {periodMenu}
+      {!offNext && <button type="button" class="nx-chip" onClick={() => go({ month: '', end: zoom === 'day' ? today : '', day: '' })}>Today</button>}
+    </div>
   );
   const controls = phone ? (
     <div class="tl-ctl" role="group" aria-label="Trends controls">
@@ -434,6 +459,11 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
         <button type="button" class="nx-chip" onClick={showSummary} title="One day, hour by hour">Day summary</button>
       </>}
       {addBtn}
+      {zoom !== 'day' && (
+        <button type="button" class="nx-icon-btn tl-insp-toggle" aria-expanded={!inspectorCollapsed} aria-controls="tl-inspector"
+          aria-label={inspectorCollapsed ? 'Show details' : 'Hide details'} title={inspectorCollapsed ? 'Show details' : 'Hide details'}
+          onClick={() => setInspectorCollapsed(!inspectorCollapsed)}><Icon name="panelRight" size={16} /></button>
+      )}
     </div>
   );
 
@@ -447,7 +477,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
         events.reload();
       }} onGoalSaved={(target) => {
         setAdding(false);
-        if (scope === 'all') location.hash = `/site/${target.id}/timeline?by=goal`;
+        if (scope === 'all') navigate(`/site/${target.id}/timeline?by=goal`);
         else {
           if (lens === 'goal') lead.reload();
           go({ by: 'goal', f: '' });
@@ -455,7 +485,16 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
       }} />
   );
 
-  const loading = !metrics.data || (L && lead.data?.by !== lens && !lead.error);
+  const chooser = choosing && (
+    <TrendsShown scope={scope} label={site ? site.label : 'All sites together'} onClose={() => setChoosing(false)}
+      changed={(id, on) => {
+        turnedOff.reload();
+        // The one on screen was asked for by the address: turned off, it goes from there too.
+        if (!on && id === numberOn({ lens, metric, focus: focused?.key }, inView)) go({ by: '', f: '', m: '' });
+      }} />
+  );
+
+  const loading = !metrics.data || (!turnedOff.data && !turnedOff.error) || (L && lead.data?.by !== lens && !lead.error);
   const err = metrics.error || events.error || lead.error;
   const ready = !loading && !err && zoom !== 'day';
   // First visit: start once the calendar has drawn.
@@ -470,6 +509,7 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
     return (
       <div class="nx-page tl-phone">
         {addForm}
+        {chooser}
         {tour}
         {controls}
         {err ? <ErrorState error={err} onRetry={() => { metrics.reload(); events.reload(); lead.reload?.(); }} />
@@ -493,21 +533,18 @@ export function Timeline({ site, sites, params: asked, inspectorCollapsed, setIn
     );
   }
 
-  const periodInHeader = !phone && toolbarTarget;
   const about = {
     page: 'Where people landed each day. Pick a page to see it alone',
     source: 'Where people came from each day. Pick a source to see it alone',
     query: 'Clicks from search each day. Pick a search to see it alone',
     goal: 'What people did each day. Pick a goal to see its days',
-  }[home ? '' : lens] || 'Every day: how it went, where people landed, what shipped';
+  }[home ? '' : lens] || (phone ? 'How every day went, where people landed, what shipped' : '');
   const sub = !home && focused ? `${LENSES[lens].name}: ${focused.label}, day by day` : about;
   return (
-    <Page title="Trends"
-      sub={`${sub}${site ? '' : ' · all sites'}`} actions={phone ? controls : periodInHeader ? null : periodCtl}
-      corner={phone ? null : controls}>
-      {periodInHeader && createPortal(<div class="tl-ctl"><div class="tl-toolbar">{periodCtl}</div></div>, toolbarTarget)}
+    <Page title="Trends" heading={phone ? null : periodCtl} sub={sub} actions={phone ? controls : null} corner={phone ? null : controls}>
       {tour}
       {addForm}
+      {chooser}
       {err ? <ErrorState error={err} onRetry={() => { metrics.reload(); events.reload(); lead.reload?.(); }} />
         : loading ? <Loading height={420} owl label="Reading every day…" />
         : (
@@ -761,7 +798,7 @@ function Cell({ d, ctx }) {
   }
   let val = null;
   if (ctx.hasMetricPicker) {
-    if (ctx.focused) val = <span class="tl-dv">{metricNumber(ctx.focused.byDate.get(d))}</span>;
+    if (ctx.focused) val = <span class="tl-dv">{metricNumber(ctx.focused.byDate.get(d), ctx.focused.currency)}</span>;
   } else if (ctx.focused) {
     const v = ctx.focused.byDate.get(d) || 0;
     val = <span class="tl-dv">{fmt(v)}{!ctx.phone && <small class="muted">{Math.round(ctx.share(ctx.focused, d) * 100)}%</small>}</span>;
@@ -808,7 +845,7 @@ function CellTop({ d, ctx }) {
 function TodayCell({ d, ctx }) {
   const row = ctx.map.get(d);
   const v = ctx.focused ? ctx.focused.byDate.get(d) : ctx.hasMetricPicker ? null : ctx.L ? row?.[ctx.L.of] : row?.[ctx.metric];
-  const text = v == null ? '' : ctx.hasMetricPicker ? metricNumber(v) : ctx.L ? fmt(v) : ctx.phone ? ctx.vk(v) : ctx.vf(v);
+  const text = v == null ? '' : ctx.hasMetricPicker ? metricNumber(v, ctx.focused?.currency) : ctx.L ? fmt(v) : ctx.phone ? ctx.vk(v) : ctx.vf(v);
   return (
     <button type="button" class={`tl-day today${ctx.picked === d ? ' sel' : ''}`} data-state="partial" aria-label={`Today${text ? `, ${text} so far` : ''}`} onClick={() => ctx.selectDay(d)}>
       <CellTop d={d} ctx={ctx} />
@@ -817,11 +854,23 @@ function TodayCell({ d, ctx }) {
   );
 }
 
+// How wide the month's longest number is, in digits: every day's is as big as that one fits.
+// A comma or a point takes less than half a digit.
+function longest(days, ctx) {
+  const text = (d) => {
+    const row = ctx.map.get(d);
+    if (ctx.hasMetricPicker) return metricNumber(ctx.focused?.byDate.get(d), ctx.focused?.currency);
+    const v = ctx.focused ? ctx.focused.byDate.get(d) || 0 : ctx.L ? row?.[ctx.L.of] : row?.[ctx.metric];
+    return v == null ? '' : ctx.focused ? fmt(v) : ctx.L ? (ctx.phone ? kfmt : fmt)(v) : (ctx.phone ? ctx.vk : ctx.vf)(v);
+  };
+  return Math.max(2, ...days.map((d) => text(d).replace(/[.,]/g, '').length + text(d).replace(/[^.,]/g, '').length * 0.45));
+}
+
 function MonthGrid({ days, ctx }) {
   const lead = (new Date(tOf(days[0])).getUTCDay() + 6) % 7;
   const wd = ctx.phone ? ['M', 'T', 'W', 'T', 'F', 'S', 'S'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   return (
-    <div class="tl-cal" role="grid">
+    <div class="tl-cal" role="grid" style={`--ch:${longest(days, ctx)}`}>
       {wd.map((w, i) => <span key={i} class="tl-wdh">{w}</span>)}
       {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} class="tl-day blank" />)}
       {days.map((d) => <Cell key={d} d={d} ctx={ctx} />)}
@@ -844,7 +893,7 @@ function WeekView({ days, ctx, bars = false }) {
   // A day with no number breaks the line instead of being drawn over.
   const runs = done.reduce((all, p, k) => { if (!k || done[k - 1].i !== p.i - 1) all.push([]); all.at(-1).push([X(p.i), Y(p.v)]); return all; }, []);
   const path = runs.map(curve).join('');
-  const show = (v) => (ctx.hasMetricPicker ? metricNumber(v) : ctx.L ? fmt(v) : ctx.vf(v));
+  const show = (v) => (ctx.hasMetricPicker ? metricNumber(v, ctx.focused?.currency) : ctx.L ? fmt(v) : ctx.vf(v));
   return (
     <div class="tl-week" style={`--n:${n}`}>
       <div class="tl-wplot">
@@ -902,7 +951,7 @@ function YearGrid({ days, ctx }) {
                 const ev = ctx.evOn(d);
                 const v = ctx.focused ? ctx.focused.byDate.get(d) : ctx.hasMetricPicker ? null : ctx.map.get(d)?.[ctx.L?.of || ctx.metric];
                 return <button key={d} type="button" class={`tl-sq${ev.some((e) => e.kind === 'alert') ? ' al' : ev.length ? ' ev' : ''}`} style={ctx.fill(d) || 'background:var(--surface-2)'}
-                  title={`${fmtD(d, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ctx.hasMetricPicker ? metricNumber(ctx.focused?.byDate.get(d)) : ctx.vf(ctx.map.get(d)?.[ctx.metric])}${ev.length ? ` · ${ev.map((e) => e.label).join(', ')}` : ''}`}
+                  title={`${fmtD(d, { weekday: 'short', day: 'numeric', month: 'short' })} · ${ctx.hasMetricPicker ? metricNumber(ctx.focused?.byDate.get(d), ctx.focused?.currency) : ctx.vf(ctx.map.get(d)?.[ctx.metric])}${ev.length ? ` · ${ev.map((e) => e.label).join(', ')}` : ''}`}
                   aria-label={d} onClick={() => ctx.go({ z: '', month: ym, day: d })}>{v != null && <small>{ctx.focused || ctx.L ? kfmt(v) : ctx.vk(v)}</small>}</button>;
               })}
             </div>
@@ -947,7 +996,7 @@ function GraphView({ days, items, ctx, evList, bars = false }) {
   const mx = steps.at(-1);
   const X = (i) => ((i + 0.5) / n) * 100;
   const Y = (v) => 100 - (v / mx) * 100;
-  const say = (v) => (ctx.L ? metricNumber(v) : ctx.vf(v));
+  const say = (v) => (ctx.L ? metricNumber(v, ctx.focused?.currency) : ctx.vf(v));
   const short = (v) => (ctx.L ? kfmt(v) : ctx.vk(v)).replace('.0k', 'k');
   // Months are often close together, so their bars keep a decimal: 13.9k, not 14k.
   const onBar = (v) => (!money && !ctx.phone && v >= 10_000 && v < 100_000 ? `${(v / 1000).toFixed(1)}k` : short(v));
@@ -1096,7 +1145,7 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
   const short = (d) => fmtD(d, { day: 'numeric', month: 'short' });
   return (
     <div class="tl-in tl-over">
-      <div class="tl-in-h"><b>{zoom === 'month' && label === monthName(ctx.last.slice(0, 7)) ? `${label}, so far` : label}</b></div>
+      <div class="tl-in-h"><b>{zoom === 'month' && label === monthName(ctx.last.slice(0, 7)) ? `${label}, up to ${short(ctx.last)}` : label}</b></div>
       {(own || all) && ds.length > 0 && (
         <div class="tl-over-big">
           <p class="m-0"><b>{people ? `~${fmt(perDay)}` : ctx.vf(total, key)}</b> {people ? 'people a day' : ml}</p>
@@ -1108,7 +1157,7 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
       )}
       {ctx.focused && ctx.focused.total != null && (
         <div class="tl-over-big">
-          <p class="m-0"><b>{metricNumber(ctx.focused.total)}</b> {ctx.focused.label}</p>
+          <p class="m-0"><b>{metricNumber(ctx.focused.total, ctx.focused.currency)}</b> {ctx.focused.label}</p>
           <p class="m-0">
             {ctx.focused.summary === 'latest' ? 'the latest value' : ctx.focused.summary === 'average' ? 'on an average day' : ctx.L.of && ctx.focused.unit ? `${ctx.focused.unit} in this period` : 'in this period'}
           </p>
@@ -1116,7 +1165,7 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
       )}
       {own && (
         <div class="tl-sec">
-          <h3 class="nx-label-sm">Days that stood out</h3>
+          <h3 class="nx-label-sm">Days that stood out{odd.some((x) => x.c !== null) && <span class="tl-over-key">against a usual day</span>}</h3>
           {odd.length ? odd.map((x) => {
             const why = latest.filter((e) => e.date === x.d);
             return (
@@ -1164,7 +1213,7 @@ function WindowPanel({ days, zoom, label, items, ctx, evList }) {
       ) : null}
       {(did.length > 0 || !latest.length) && (
         <div class="tl-sec">
-          <h3 class="nx-label-sm">{odd.length ? 'Also happened' : 'What happened'}{did.some((e) => Number.isFinite(e.kind === 'mention' ? NaN : effectOn(ctx, e.date))) && <span class="tl-over-key">visits, 3 days after</span>}</h3>
+          <h3 class="nx-label-sm">{odd.length ? 'Also happened' : 'What happened'}{did.some((e) => Number.isFinite(e.kind === 'mention' ? NaN : effectOn(ctx, e.date))) && <span class="tl-over-key">visits, 3 days after vs before</span>}</h3>
           {did.length ? did.map((e, i) => {
             const c = e.kind === 'mention' ? undefined : effectOn(ctx, e.date);
             return (
@@ -1237,7 +1286,8 @@ function DayCard({ data, date, ctx }) {
 
   const visits = data.sessions;
   const vBase = week ? ctx.map.get(weekAgo)?.sessions ?? null : data.baseline;
-  const tiles = METRICS.filter(([k]) => k !== 'sessions').map(([k, label]) => {
+  // The day itself is about its visits. The other numbers are there unless you turned them off.
+  const tiles = METRICS.filter(([k]) => k !== 'sessions' && (['users', 'views'].includes(k) || !ctx.shows || ctx.shows.metric(k))).map(([k, label]) => {
     const v = row?.[k] ?? null;
     if (v === null) return null;
     const b = data.partial ? ctx.usual(date, k) : baseOf(k);
@@ -1292,7 +1342,7 @@ function DayCard({ data, date, ctx }) {
           <h3 class="nx-label-sm">{LENS_TITLE[ctx.lens] || 'Goals and product metrics'}</h3>
           <div class="tl-dc-lens">
             {lensItems.map((item) => (
-              <div key={item.key} class="tl-dc-lensrow"><span>{item.label}</span><b>{metricNumber(item.byDate.get(date))}{item.unit && <small> {item.unit}</small>}</b></div>
+              <div key={item.key} class="tl-dc-lensrow"><span>{item.label}</span><b>{metricNumber(item.byDate.get(date), item.currency)}{item.unit && <small> {item.unit}</small>}</b></div>
             ))}
           </div>
         </div>
@@ -1460,7 +1510,7 @@ export function DayPanel({ site, scope, date, ctx, onClose, inline }) {
   return (
     <div class={`tl-in${wide ? ' tl-full' : ''}`}>
       <div class="tl-in-h">
-        {/* The full day's date and arrows are in the top bar already. */}
+        {/* The full day's date and arrows are the page's heading already. */}
         {!(inline && !onClose) && <span class="tl-dnav">
           <button type="button" class="nx-icon-btn" aria-label="Day before" onClick={() => step(prev)}><Icon name="chevron" size={14} class="flip" /></button>
           <b>{fmtD(date, inline ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' })}</b>

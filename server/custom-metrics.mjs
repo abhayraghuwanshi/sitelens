@@ -22,7 +22,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { EngineError } from './engines.mjs';
 import { createCache } from './cache.mjs';
 import { KINDS, runD1, runOn, listTables, normalizeDataSource, publicDataSource, kindsForBrowser } from './data-sources.mjs';
-import { checkSupabaseToken, readUpstash } from './databases.mjs';
+import { checkSupabase, readUpstash } from './databases.mjs';
+import { supabaseAccessToken } from './connect.mjs';
 
 const DAY = 86_400_000;
 const TTL = 15 * 60_000;
@@ -66,29 +67,52 @@ export function metricRange(rangeKey = '28d', now = Date.now()) {
 const PLACEHOLDER = /\{\{\s*(start|end)(_ms|_s)?\s*\}\}/g;
 
 // Swaps {{start}}-style placeholders for positional params, in order: `?` by
-// default, `$1, $2…` for Postgres.
+// default, `$1, $2…` for Postgres. A source that takes no params writes the value
+// itself: always a day or a whole number made here, never someone's text.
 export function bindWindow(sql, { from, to }, marker = () => '?') {
   const params = [];
   const ms = { start: Date.parse(`${from}T00:00:00Z`), end: Date.parse(`${to}T00:00:00Z`) + DAY };
   const bound = sql.replace(PLACEHOLDER, (_, edge, unit) => {
     params.push(unit === '_ms' ? ms[edge] : unit === '_s' ? Math.floor(ms[edge] / 1000) : isoDay(ms[edge]));
-    return marker(params.length);
+    return marker(params.length, params.at(-1));
   });
   return { sql: bound, params };
 }
 
 // One read-only statement. Comments and string literals are blanked first so
 // a `;` or keyword inside them doesn't count.
-export function checkSelect(sql) {
+export function checkSelect(sql, { empty = 'Write a query that returns day and value columns.', only = 'Only SELECT queries can feed a metric.' } = {}) {
   const body = String(sql || '').trim().replace(/;\s*$/, '');
-  if (!body) throw new EngineError('Write a query that returns day and value columns.', { kind: 'validation' });
+  if (!body) throw new EngineError(empty, { kind: 'validation' });
   const bare = body.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/'(?:[^']|'')*'/g, "''").replace(/"(?:[^"]|"")*"/g, '""');
   if (bare.includes(';')) throw new EngineError('Use a single statement.', { kind: 'validation' });
-  if (!/^\s*(select|with)\b/i.test(bare)) throw new EngineError('Only SELECT queries can feed a metric.', { kind: 'validation' });
+  if (!/^\s*(select|with)\b/i.test(bare)) throw new EngineError(only, { kind: 'validation' });
   if (/\b(insert|update|delete|drop|alter|create|attach|detach|pragma|vacuum|reindex)\b|\breplace\s+into\b/i.test(bare)) {
     throw new EngineError('The query may only read: no INSERT, UPDATE, DELETE, PRAGMA or schema changes.', { kind: 'validation' });
   }
   return body;
+}
+
+// ---------- any query, as a table (the Databases page's query runner) ----------
+
+const SHOWN_ROWS = 200;
+const MAX_SQL = 8000;
+const AT_ONCE = 4; // queries people run by hand, over everyone this server has
+let runningNow = 0;
+const CELL = 500;
+
+// Asks the database for the first rows only, so a big table is never read into memory.
+export const firstRows = (sql, n) => `SELECT * FROM (\n${sql}\n) AS kauzl_rows LIMIT ${n}`;
+
+// A value the browser can show: long text cut, bytes by their size, dates and JSON as text.
+export function showCell(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number' || typeof v === 'boolean') return v;
+  if (typeof v === 'bigint') return String(v);
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString().replace(/T00:00:00\.000Z$/, '').replace(/\.000Z$/, 'Z');
+  if (ArrayBuffer.isView(v)) return `${v.byteLength} bytes`;
+  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return s.length > CELL ? `${s.slice(0, CELL)}…` : s;
 }
 
 // ---------- rows → series ----------
@@ -192,7 +216,7 @@ export function normalizeMetric(input = {}, siteIds = [], dataSourceIds = []) {
     unit: text(input.unit, 24),
     summary: SUMMARIES.includes(input.summary) ? input.summary : 'sum',
     source,
-    sql: checkSelect(text(input.sql, 8000)),
+    sql: checkSelect(text(input.sql, MAX_SQL)),
   };
 }
 
@@ -201,7 +225,7 @@ export function normalizeMetric(input = {}, siteIds = [], dataSourceIds = []) {
 export function createCustomMetrics({ store, siteConfig = null, env = process.env, fetchImpl = fetch, now = () => Date.now(), hosted = env.STUDIO_HOSTED === '1' }) {
   const cache = createCache();
   const newId = () => randomUUID().replace(/-/g, '').slice(0, 8);
-  const runOpts = { hosted, fetchImpl, env };
+  const runOpts = { hosted, fetchImpl, env, supabaseToken: (org) => supabaseAccessToken({ org, store, env, fetchImpl, now }) };
 
   // An inline source's token: a saved data source for the same database
   // first (so it can be changed in Databases), then the older saved token, then .env.
@@ -314,6 +338,8 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     if (used.length) {
       throw new EngineError(`${used.length === 1 ? `“${used[0].label}” uses` : `${used.length} metrics use`} this database. Remove or move ${used.length === 1 ? 'it' : 'them'} first.`, { status: 409, kind: 'validation' });
     }
+    const job = ((await store.get()).timelineJobs || []).find((j) => j.dataSource === id);
+    if (job) throw new EngineError(`“${job.label}” in Sources uses this database. Remove it first.`, { status: 409, kind: 'validation' });
     await store.update((s) => {
       s.dataSources = (s.dataSources || []).filter((d) => d.id !== id);
       if (s.databases) delete s.databases[id];
@@ -328,8 +354,9 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     const ds = normalizeDataSource(input, previous, { hosted });
     // No SQL (Upstash): one reading says whether the address and token work.
     if (KINDS[ds.kind].sql === false) return { ok: true, tables: null, keys: (await readUpstash(ds, runOpts)).values.keys ?? null };
+    if (ds.kind === 'supabase') await checkSupabase(ds, runOpts); // says why, when it's only paused
     const tables = await listTables(ds, runOpts);
-    if (ds.platform === 'supabase' && ds.account) await checkSupabaseToken(ds, runOpts);
+    if (ds.platform === 'supabase' && ds.account) await checkSupabase(ds, runOpts);
     return { ok: true, tables };
   }
 
@@ -339,10 +366,45 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     return { tables: await cache.wrap(`tables:${id}`, TTL, false, () => listTables(ds, runOpts)) };
   }
 
+  // Any read-only query, as a table of its first rows. Nothing is saved.
+  // One at a time per database: a new one takes the place of the one before it.
+  const asking = new Map(); // database id → AbortController
+  async function runQuery(id, input, { signal } = {}) {
+    const ds = (await dataSources()).find((d) => d.id === id);
+    if (!ds) throw new EngineError('That database is gone.', { status: 404, kind: 'notfound' });
+    if (String(input ?? '').length > MAX_SQL) throw new EngineError('That query is too long.', { kind: 'validation' });
+    const sql = checkSelect(input, { empty: 'Write a query first.', only: 'Kauzl only reads, so a query starts with SELECT or WITH.' });
+    const range = metricRange('28d', now());
+    const bound = bindWindow(firstRows(sql, SHOWN_ROWS + 1), { from: range.start, to: range.end }, KINDS[ds.kind].marker);
+    asking.get(id)?.abort();
+    if (runningNow >= AT_ONCE) throw new EngineError('Kauzl is running other queries. Try again in a few seconds.', { status: 429, kind: 'metric-limit' });
+    const mine = new AbortController();
+    asking.set(id, mine);
+    runningNow++;
+    const at = performance.now();
+    let rows;
+    try {
+      rows = await runOn(ds, bound.sql, bound.params, { ...runOpts, signal: signal ? AbortSignal.any([signal, mine.signal]) : mine.signal });
+    } finally {
+      runningNow--;
+      if (asking.get(id) === mine) asking.delete(id);
+    }
+    const columns = Object.keys(rows[0] || {});
+    return {
+      columns,
+      rows: rows.slice(0, SHOWN_ROWS).map((r) => columns.map((c) => showCell(r[c]))),
+      more: rows.length > SHOWN_ROWS,
+      ms: Math.round(performance.now() - at),
+    };
+  }
+
   // ----- metrics -----
 
+  // Checks a definition without saving it (a Trends job keeps its own query).
+  const define = async (input) => normalizeMetric(input, (await store.sites()).map((x) => x.id), (await dataSources()).filter((d) => KINDS[d.kind]?.sql !== false).map((d) => d.id));
+
   async function save(input) {
-    const metric = normalizeMetric(input, (await store.sites()).map((x) => x.id), (await dataSources()).filter((d) => KINDS[d.kind]?.sql !== false).map((d) => d.id));
+    const metric = await define(input);
     await readOnly(metric.id);
     await store.update((s) => {
       s.metrics = [...(s.metrics || [])];
@@ -390,7 +452,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
 
   // An unsaved definition, for the editor's Test button: the series plus a few raw rows.
   async function preview(input, rangeKey = '28d') {
-    const metric = normalizeMetric({ ...input, id: 'preview0' }, (await store.sites()).map((x) => x.id), (await dataSources()).filter((d) => KINDS[d.kind]?.sql !== false).map((d) => d.id));
+    const metric = await define({ ...input, id: 'preview0' });
     const range = metricRange(rangeKey, now());
     const raw = await query(metric, range.prevStart, range.end);
     const rows = normalizeRows(raw);
@@ -412,7 +474,7 @@ export function createCustomMetrics({ store, siteConfig = null, env = process.en
     };
   }
 
-  return { status, list, save, remove, preview, forSite, run, dataSources, saveDataSource, removeDataSource, testDataSource, tables };
+  return { status, list, define, save, remove, preview, forSite, run, dataSources, saveDataSource, removeDataSource, testDataSource, tables, runQuery };
 }
 
 export function customMetricRoutes({ metrics, siteOr404 }) {
@@ -423,6 +485,7 @@ export function customMetricRoutes({ metrics, siteOr404 }) {
     ['POST', /^\/api\/data-sources$/, async ({ body }) => metrics.saveDataSource(body)],
     ['POST', /^\/api\/data-sources\/test$/, async ({ body }) => metrics.testDataSource(body)],
     ['GET', /^\/api\/data-sources\/([a-z0-9]{8})\/tables$/, async ({ match }) => metrics.tables(match[1])],
+    ['POST', /^\/api\/data-sources\/([a-z0-9]{8})\/query$/, async ({ match, body, gone }) => metrics.runQuery(match[1], body.sql, { signal: gone() })],
     ['DELETE', /^\/api\/data-sources\/([a-z0-9]{8})$/, async ({ match }) => metrics.removeDataSource(match[1])],
     ['DELETE', /^\/api\/metrics\/([a-z0-9]{8})$/, async ({ match }) => metrics.remove(match[1])],
     ['GET', /^\/api\/sites\/([\w-]+)\/metrics$/, async ({ match, query }) =>

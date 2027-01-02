@@ -1,30 +1,14 @@
 import { useState } from 'preact/hooks';
 import { api } from '../../api.js';
 import { useAsync } from '../../hooks.js';
+import { finish, goBack } from '../../next/trail.js';
 import { Card, Loading, ErrorState } from '../../components/ui.jsx';
 import { Icon } from '../../components/icons.jsx';
 import { BrandIcon } from '../../components/BrandIcon.jsx';
 import { ConnectionHero } from './ConnectionKit.jsx';
+import { SupabaseProjects } from './SupabaseProjects.jsx';
+import { SqlQuery, exampleFor } from './SqlQuery.jsx';
 import { MetricChart } from '../CustomMetrics.jsx';
-
-// The starting query, in the source's own SQL (Postgres casts; the rest are SQLite or MySQL).
-const EXAMPLE_SQL = {
-  postgres: `SELECT created_at::date AS day,
-       count(*) AS value
-FROM signups
-WHERE created_at >= {{start}} AND created_at < {{end}}
-GROUP BY 1`,
-  mysql: `SELECT DATE(created_at) AS day,
-       COUNT(*) AS value
-FROM signups
-WHERE created_at >= {{start}} AND created_at < {{end}}
-GROUP BY 1`,
-  sqlite: `SELECT date(created_at) AS day,
-       count(*) AS value
-FROM signups
-WHERE created_at >= {{start}} AND created_at < {{end}}
-GROUP BY 1`,
-};
 
 const SUMMARIES = [
   { key: 'sum', label: 'Sum of the days', help: 'Pings, signups, revenue' },
@@ -32,7 +16,6 @@ const SUMMARIES = [
   { key: 'latest', label: 'Latest day', help: 'Running totals' },
 ];
 
-const exampleFor = (kinds, ds) => EXAMPLE_SQL[ds?.kind === 'mysql' ? 'mysql' : kinds[ds?.kind]?.placeholders || 'sqlite'];
 const blankMetric = (sites, sources, kinds) => ({
   siteId: sites[0]?.id || '', label: '', unit: '', summary: 'sum',
   source: { dataSource: sources[0]?.id || '' }, sql: exampleFor(kinds, sources[0]),
@@ -40,9 +23,12 @@ const blankMetric = (sites, sources, kinds) => ({
 
 // Account → Connections → Databases. One list (databases, then metrics) with
 // both Add buttons on top, or one form on its own: a form never sits under the list.
+//   ?source=new|<id>   add or edit a database
+//   ?edit=new|<id>     add or edit a metric
+//   &site=<id>         for that site, from its Trends or Databases; &timeline=jobs brings a new database to that site's new number
 export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   const status = useAsync(() => api.get('/metrics'), []);
-  const [view, setView] = useState(null); // { form: 'source' | 'metric', initial }
+  const [view, setView] = useState(null); // the form after the address's: a metric's new database, then the metric
   const [error, setError] = useState('');
   const real = sites.filter((s) => !s.demo && !s.shared);
   if (status.error) return <ErrorState error={status.error} onRetry={status.reload} />;
@@ -51,29 +37,24 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   // Metrics are SQL, so Upstash isn't one to read them from.
   const readable = dataSources.filter((d) => kinds[d.kind].sql);
 
-  // Links from the Timeline: ?edit=new|<metric id>&site=<id>&timeline=1|jobs.
   const edit = params.get('edit');
   const requestedSite = real.find((s) => s.id === params.get('site'));
-  const returnToJobs = params.get('timeline') === 'jobs' && Boolean(requestedSite);
-  const fromTimeline = params.get('timeline') === '1' && Boolean(requestedSite);
+  const mine = requestedSite ? [requestedSite] : real;
+  const forJob = params.get('timeline') === 'jobs' && Boolean(requestedSite);
   const fromLink = edit === 'new' && real.length
-    ? (readable.length ? { form: 'metric', initial: blankMetric(requestedSite ? [requestedSite] : real, readable, kinds) } : { form: 'source', initial: null, then: 'metric' })
+    ? (readable.length ? { form: 'metric', initial: blankMetric(mine, readable, kinds) } : { form: 'source', initial: null, then: 'metric' })
     : metrics.find((m) => m.id === edit && m.from !== 'file') ? { form: 'metric', initial: metrics.find((m) => m.id === edit) } : null;
   const sourceParam = params.get('source');
-  // ?to=page comes from the Databases page and goes back to it.
   // ?platform=d1&accountId=…&databaseId=… fills the new form (a D1 database a .sitelens.yml names).
   const preset = params.get('platform') ? { platform: params.get('platform'), config: { accountId: params.get('accountId') || '', databaseId: params.get('databaseId') || '' } } : null;
-  const sourceLink = sourceParam === 'new' ? { form: 'source', initial: null, preset, back: true }
-    : dataSources.find((d) => d.id === sourceParam) ? { form: 'source', initial: dataSources.find((d) => d.id === sourceParam), back: true } : null;
-  const current = view || (view !== false ? sourceLink || fromLink : null);
+  const sourceLink = sourceParam === 'new' ? { form: 'source', initial: null, preset }
+    : dataSources.find((d) => d.id === sourceParam) ? { form: 'source', initial: dataSources.find((d) => d.id === sourceParam) } : null;
+  const current = view || sourceLink || fromLink;
+  const formLink = (query) => `#/account?${new URLSearchParams({ i: 'metrics', ...query })}`;
 
-  const backToTimeline = (siteId, id) => {
-    const query = new URLSearchParams({ by: 'metric' });
-    if (id) query.set('f', `metric:${id}`);
-    location.hash = `/site/${encodeURIComponent(siteId)}/timeline?${query}`;
-  };
-  const pageOf = (id) => { location.hash = id ? `#/databases?item=${encodeURIComponent(id)}` : '#/databases'; };
-  const toList = () => { setView(false); setError(''); status.reload(); };
+  // A new database opens on its own page, or in the number it was added for.
+  const pageOf = (saved) => (forJob ? `#/site/${encodeURIComponent(requestedSite.id)}/jobs?new=sql&db=${saved.id}` : `#/databases?item=${encodeURIComponent(saved.id)}`);
+  const inTrends = (m) => `#/site/${encodeURIComponent(m.siteId)}/timeline?${new URLSearchParams({ by: 'metric', f: `metric:${m.id}` })}`;
   const siteLabel = (id) => real.find((s) => s.id === id)?.label || id;
   // A file's inline D1 source shows the saved data source for the same database, which holds its token.
   const sourceName = (m) => (m.source.dataSource ? dataSources.find((d) => d.id === m.source.dataSource)?.name || 'Removed database'
@@ -83,7 +64,7 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   if (current?.form === 'source') {
     return (
       <DataSourceForm key={current.initial?.id || 'new'} initial={current.initial} preset={current.preset} kinds={kinds} sites={real} site={requestedSite?.id}
-        platforms={current.then === 'metric' ? platforms.filter((p) => kinds[p.kind].sql) : platforms}
+        platforms={current.then === 'metric' || forJob ? platforms.filter((p) => kinds[p.kind].sql) : platforms}
         onDone={async (saved) => {
           // A site's sidebar shows Databases once it has one.
           if (saved) onChange();
@@ -91,11 +72,10 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
           if (saved && current.then === 'metric' && real.length) {
             const fresh = await api.get('/metrics');
             status.reload();
-            setView({ form: 'metric', initial: { ...blankMetric(requestedSite ? [requestedSite] : real, fresh.dataSources.filter((d) => kinds[d.kind].sql), kinds), source: { dataSource: saved.id }, sql: exampleFor(kinds, saved) } });
-          } else if (saved && !current.initial) pageOf(saved.id);
-          else if (params.get('to') === 'page') pageOf(current.initial?.id);
-          else if (current.back) location.hash = '#/account?tab=integrations';
-          else toList();
+            setView({ form: 'metric', initial: { ...blankMetric(mine, fresh.dataSources.filter((d) => kinds[d.kind].sql), kinds), source: { dataSource: saved.id }, sql: exampleFor(kinds, saved) } });
+          } else if (saved && !current.initial) finish(pageOf(saved));
+          else if (view) setView(null);
+          else goBack();
         }} />
     );
   }
@@ -103,12 +83,7 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
     return (
       <MetricEditor initial={current.initial} sites={real} dataSources={readable} kinds={kinds}
         onAddSource={() => setView({ form: 'source', initial: null, then: 'metric' })}
-        onDone={(saved) => {
-          if (saved && returnToJobs) location.hash = `/site/${encodeURIComponent(saved.siteId)}/jobs`;
-          else if (saved && fromTimeline) backToTimeline(saved.siteId, saved.id);
-          else if (!saved && (returnToJobs || fromTimeline)) backToTimeline(requestedSite.id);
-          else toList();
-        }} />
+        onDone={(saved) => (saved && edit === 'new' && requestedSite ? finish(inTrends(saved)) : goBack())} />
     );
   }
 
@@ -126,14 +101,9 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
   return (
     <div class="stack gap-16">
       <div class="row">
-        <button class="btn primary" type="button" onClick={() => setView({ form: 'source', initial: null })}>
-          <Icon name="plus" size={14} /> Add database
-        </button>
-        <button class="btn" type="button" disabled={!real.length}
-          title={real.length ? undefined : 'Add a site first; each metric belongs to one site.'}
-          onClick={() => (readable.length ? setView({ form: 'metric', initial: blankMetric(real, readable, kinds) }) : setView({ form: 'source', initial: null, then: 'metric' }))}>
-          <Icon name="plus" size={14} /> Add metric
-        </button>
+        <a class="btn primary" href={formLink({ source: 'new' })}><Icon name="plus" size={14} /> Add database</a>
+        {real.length ? <a class="btn" href={formLink({ edit: 'new' })}><Icon name="plus" size={14} /> Add metric</a>
+          : <button class="btn" type="button" disabled title="Add a site first; each metric belongs to one site."><Icon name="plus" size={14} /> Add metric</button>}
       </div>
       {error && <p class="nx-note-line bad m-0">{error}</p>}
 
@@ -155,7 +125,7 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
                 <span class="nx-conn-desc muted small">{!kinds[ds.kind].sql ? '' : used ? `${used} ${used === 1 ? 'metric' : 'metrics'}` : 'No metrics yet'}</span>
                 <span class="row gap-6 nowrap">
                   <a class="btn ghost" href={`#/databases?item=${ds.id}`}>Open</a>
-                  <button class="btn ghost" type="button" onClick={() => setView({ form: 'source', initial: ds })}>Edit</button>
+                  <a class="btn ghost" href={formLink({ source: ds.id })}>Edit</a>
                   <button class="btn ghost danger" type="button" onClick={() => removeSource(ds)}>Remove</button>
                 </span>
               </div>
@@ -181,7 +151,7 @@ export function CustomMetricsSettings({ sites, params, onChange = () => {} }) {
                 {/* A file's metric changes in the site's repo, not here. */}
                 {m.from === 'file' ? <span class="muted small">In .sitelens.yml</span> : (
                   <>
-                    <button class="btn ghost" type="button" onClick={() => setView({ form: 'metric', initial: m })}>Edit</button>
+                    <a class="btn ghost" href={formLink({ edit: m.id })}>Edit</a>
                     <button class="btn ghost danger" type="button" onClick={async () => { await api.del(`/metrics/${m.id}`); status.reload(); }}>Remove</button>
                   </>
                 )}
@@ -218,8 +188,14 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState('');
   const p = platforms.find((x) => x.key === platform);
-  const kind = p && kinds[p.kind];
-  const body = () => ({ id: initial?.id, platform, name: form.name.trim() || p.label, config: form.config, secret: form.secret, siteIds: form.siteIds, limitMb: form.limitMb, ...(p.account ? { account: form.account } : {}) });
+  // Supabase: sign in and pick a project, unless Kauzl here has no sign-in for it or a connection string is wanted.
+  const supabase = useAsync(() => (platform === 'supabase' ? api.get('/supabase') : Promise.resolve(null)), [platform]);
+  const [byString, setByString] = useState(Boolean(initial) && initial.kind !== 'supabase');
+  const canSignIn = platform === 'supabase' && (Boolean(supabase.data?.available) || initial?.kind === 'supabase');
+  const signedIn = canSignIn && !byString;
+  const kindKey = signedIn ? 'supabase' : p?.kind;
+  const kind = kinds[kindKey];
+  const body = () => ({ id: initial?.id, platform, kind: kindKey, name: form.name.trim() || form.project || p.label, config: form.config, secret: form.secret, siteIds: form.siteIds, limitMb: form.limitMb, ...(p.account && !signedIn ? { account: form.account } : {}) });
   const hasAccount = Boolean(initial?.account?.saved);
   const setAccount = (patch) => setForm((f) => ({ ...f, account: { ...f.account, ...patch } }));
 
@@ -262,17 +238,24 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
     );
   }
 
+  if (platform === 'supabase' && supabase.loading && !supabase.data) return <div class="stack gap-16">{head}<Loading height={320} /></div>;
+  const chosen = !signedIn || Boolean(form.config.ref);
+  const pickProject = (project, org) => { setTest(null); setForm((f) => ({ ...f, project: project.name, config: { ref: project.ref, org: org.id, orgName: org.name } })); };
+
   return (
     <form class="stack gap-16" onSubmit={(e) => { e.preventDefault(); act('save'); }}>
       {head}
-      <ConnectionHero brand={p.key} name={initial?.name || p.label} tagline={p.help}
+      <ConnectionHero brand={p.key} name={initial?.name || p.label} tagline={signedIn ? 'Sign in and pick a project. Kauzl reads its size, your limits and any numbers you chart.' : p.help}
         status={initial ? { on: initial.secret !== 'missing', warn: initial.secret === 'missing', text: `${p.label}${initial.where ? ` · ${initial.where}` : ''}` } : { on: false, text: `${p.note} · read-only` }}
         link={PLATFORM_LINKS[p.key]} />
       {!initial && <button class="btn ghost ds-change" type="button" onClick={() => { setPlatform(''); setTest(null); }}>← Pick another platform</button>}
       <Card>
         <div class="stack">
+          {signedIn && <SupabaseProjects list={supabase} picked={form.config.ref} mine={initial?.id} onPick={pickProject} />}
+          {canSignIn && <button class="btn ghost ds-change" type="button" onClick={() => { setByString(!byString); setTest(null); setError(null); }}>{byString ? 'Sign in to Supabase instead' : 'Use a connection string instead'}</button>}
+          {chosen && <>
           <label class="field">Name
-            <input value={form.name} placeholder={p.label} onInput={(e) => setForm((f) => ({ ...f, name: e.currentTarget.value }))} />
+            <input value={form.name} placeholder={form.project || p.label} onInput={(e) => setForm((f) => ({ ...f, name: e.currentTarget.value }))} />
             <small>Like “App database”.</small>
           </label>
           {kind.fields.map((f) => (
@@ -285,12 +268,12 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
           {kind.secret && (
             <label class="field">{kind.secret.label}
               <input type="password" class="mono" autocomplete="off" value={form.secret}
-                placeholder={initial && initial.secret !== 'missing' ? 'Saved · leave blank to keep it' : kind.secret.placeholder}
+                placeholder={initial && initial.kind === kindKey && initial.secret !== 'missing' ? 'Saved · leave blank to keep it' : kind.secret.placeholder}
                 onInput={(e) => setForm((f) => ({ ...f, secret: e.currentTarget.value }))} />
               <small>Kept on this Kauzl only, never shown again. {kind.secret.help}</small>
             </label>
           )}
-          {p.account && (
+          {p.account && !signedIn && (
             <fieldset class="ds-more" disabled={form.account.remove}>
               <legend>{p.account.title} <span class="muted">· optional</span></legend>
               <p class="small muted m-0">{p.account.adds}</p>
@@ -307,7 +290,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
               </label>
             </fieldset>
           )}
-          {hasAccount && <button class="btn ghost ds-change" type="button" onClick={() => setAccount({ remove: !form.account.remove })}>{form.account.remove ? 'Keep it' : `Remove the ${p.account.title}`}</button>}
+          {hasAccount && !signedIn && <button class="btn ghost ds-change" type="button" onClick={() => setAccount({ remove: !form.account.remove })}>{form.account.remove ? 'Keep it' : `Remove the ${p.account.title}`}</button>}
           {sites.length > 0 && (
             <div class="ds-sites" role="group" aria-label="Sites that use it">Sites that use it
               <span class="row gap-6 wrap">
@@ -324,7 +307,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
           )}
           <label class="field"><span class="field-label">Size limit in MB <span class="muted">· optional</span></span>
             <input type="number" min="1" step="any" inputmode="decimal" value={form.limitMb} placeholder="500" onInput={(e) => setForm((f) => ({ ...f, limitMb: e.currentTarget.value }))} />
-            <small>Kauzl warns you when it’s nearly full. {p.limitHint}{p.account ? ' With the key above, Kauzl looks it up.' : ''}</small>
+            <small>Kauzl warns you when it’s nearly full. {p.limitHint}{signedIn ? ' Left blank, Kauzl looks up your plan’s limit.' : p.account ? ' With the key above, Kauzl looks it up.' : ''}</small>
           </label>
           {error && <ErrorState error={error} />}
           {test && (
@@ -337,6 +320,7 @@ function DataSourceForm({ initial, preset, kinds, platforms, sites, site, onDone
             <button class="btn" type="button" disabled={Boolean(busy)} onClick={() => act('test')}>{busy === 'test' ? 'Connecting…' : 'Test connection'}</button>
             <button class="btn primary" type="submit" disabled={Boolean(busy)}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
           </div>
+          </>}
         </div>
       </Card>
     </form>
@@ -352,7 +336,6 @@ function MetricEditor({ initial, sites, dataSources, kinds, onAddSource, onDone 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const inline = !form.source.dataSource; // an older inline D1 metric, before data sources
   const ds = dataSources.find((d) => d.id === form.source.dataSource);
-  const tables = useAsync(() => (ds ? api.get(`/data-sources/${ds.id}/tables`) : Promise.resolve(null)), [ds?.id]);
 
   function pickSource(id) {
     const next = dataSources.find((d) => d.id === id);
@@ -411,34 +394,7 @@ function MetricEditor({ initial, sites, dataSources, kinds, onAddSource, onDone 
         <label class="field">Unit<input value={form.unit} placeholder="optional, e.g. signups" onInput={(e) => set({ unit: e.currentTarget.value })} /></label>
       </div>
 
-      <div class="ds-editor">
-        <label class="field ds-query">Query
-          <textarea rows={12} class="mono" spellcheck={false} value={form.sql} onInput={(e) => set({ sql: e.currentTarget.value })} />
-          <small>
-            Return one row per day: <code>day</code>, <code>value</code>, and optionally <code>dimension</code> to split the line.
-            {' '}<code>{'{{start}}'}</code> / <code>{'{{end}}'}</code> are the dates (end not included); <code>{'{{start_ms}}'}</code> or <code>{'{{start_s}}'}</code> for epoch timestamps.
-          </small>
-        </label>
-        <aside class="ds-tables" aria-label="Tables">
-          <h3 class="nx-label-sm">Tables</h3>
-          {!ds ? <p class="small muted m-0">{inline ? 'Not listed for older setups.' : 'Pick a database.'}</p>
-            : tables.error ? <p class="small text-bad m-0">{tables.error.message}</p>
-              : !tables.data ? <p class="small muted m-0">Loading…</p>
-                : !tables.data.tables.length ? <p class="small muted m-0">No tables found.</p>
-                  : (
-                    <ul class="ds-table-list">
-                      {tables.data.tables.map((t) => (
-                        <li key={t.name}>
-                          <details>
-                            <summary class="mono">{t.name}</summary>
-                            <ul>{t.columns.map((c) => <li key={c.name} class="mono small"><span>{c.name}</span> <span class="muted">{c.type}</span></li>)}</ul>
-                          </details>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-        </aside>
-      </div>
+      <SqlQuery ds={ds} kinds={kinds} inline={inline} sql={form.sql} onSql={(sql) => set({ sql })} rows={12} />
 
       {error && <ErrorState error={error} />}
       <div class="row">

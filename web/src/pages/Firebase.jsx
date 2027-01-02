@@ -5,7 +5,7 @@ import { useAsync, navigate } from '../hooks.js';
 import { Card, KpiStrip, Loading, ErrorState, BarList, Empty } from '../components/ui.jsx';
 import { LineChart } from '../charts/LineChart.jsx';
 import { Icon } from '../components/icons.jsx';
-import { dayLabel } from './GitHub.jsx';
+import { dayLabel } from '../day.js';
 
 // Who loads the pages: humans first (accent), then the bot families.
 export const VISITOR_SERIES = [

@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DOCS } from '../docs/docs.jsx';
+import { DOCS } from '@shared/docs.js';
 import { Icon } from '../components/icons.jsx';
 import { SECTIONS, hrefFor, viewsFor, hasWarehouse } from './nav.js';
+import { go as openPage, useBackCloses } from './trail.js';
 
 // Jump to a site, a view or one of a report's tabs. Typing filters; Enter
-// opens the first match; arrows move; Escape closes.
+// opens the first match; arrows move; Escape and Back close.
 export function Jump({ sites, scope, onClose, viewer }) {
   const [q, setQ] = useState('');
   const [at, setAt] = useState(0);
   const input = useRef(null);
   useEffect(() => { input.current?.focus(); }, []);
+  useBackCloses(onClose);
 
   const cur = sites.find((s) => s.id === scope) || null;
   const here = cur ? cur.label : 'All sites';
@@ -25,6 +27,7 @@ export function Jump({ sites, scope, onClose, viewer }) {
     ...DOCS.map((d) => ({ t: d.title, m: 'Guide', href: `#/docs?d=${d.key}`, i: 'layers' })),
     ...(viewer ? [] : [
       { t: 'Account', m: 'Sites, sign-ins, keys', href: '#/account', i: 'settings' },
+      { t: 'Run a query', m: 'Databases', href: '#/databases?query=any', i: 'database' },
       { t: 'Connect Claude (MCP)', m: 'Account', href: '#/account?tab=mcp', i: 'terminal' },
       { t: 'Add a site', m: 'Account', href: '#/account?tab=sites&edit=new', i: 'plus' },
     ]),
@@ -39,7 +42,7 @@ export function Jump({ sites, scope, onClose, viewer }) {
 
   function go(x) {
     if (!x) return;
-    location.hash = x.href.slice(1);
+    openPage(x.href);
     onClose();
   }
   function onKey(e) {

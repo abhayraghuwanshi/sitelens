@@ -5,7 +5,7 @@ import { useAsync } from '../hooks.js';
 import { Card, KpiStrip, Loading, ErrorState, Segmented, Empty } from '../components/ui.jsx';
 import { LineChart } from '../charts/LineChart.jsx';
 import { Icon } from '../components/icons.jsx';
-import { dayLabel } from './GitHub.jsx';
+import { dayLabel } from '../day.js';
 
 const METRICS = [
   { key: 'clicks', label: 'Clicks' },
