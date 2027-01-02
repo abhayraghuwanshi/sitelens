@@ -23,8 +23,9 @@ import { HOME_LOGOS } from './home-logos.mjs';
 import { BRAND_MARKS } from '../shared/brand-marks.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { FEED_CSS, HOME_JS, SAMPLE_FEED } from './home-feed.mjs';
-export { HOME_JS };
+import { FEED_CSS, HOME_JS as FEED_JS, SAMPLE_FEED } from './home-feed.mjs';
+import { FILM_CSS, FILM_JS, HOME_FILM } from './home-film.mjs';
+export const HOME_JS = FILM_JS + FEED_JS;
 const FEED_VERSION = createHash('sha256').update(HOME_JS).digest('hex').slice(0, 12);
 
 const TITLE = 'Kauzl · One feed for all your products';
@@ -144,7 +145,7 @@ const CSS = `${SITE_CSS}
 .hero .ctas { align-items: center; gap: 24px; }
 .demo-link { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-weight: 500; color: var(--paper); text-decoration: none; }
 .demo-link:hover { color: var(--accent-hi); }
-
+${FILM_CSS}
 /* sections */
 section { padding: 128px 0 0; }
 .kicker { margin: 0 0 12px; font: 600 13px var(--font); color: var(--muted); letter-spacing: .055em; text-transform: uppercase; }
@@ -299,6 +300,7 @@ export function homePage({ signedIn = false, tools = false, ga = '', v = '' } = 
       <a class="btn accent" href="${enter}">${signedIn ? 'Open my feed' : 'Build my feed'}</a>
       <a class="demo-link" href="#inside">Try the demo<svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v12m-5-5 5 5 5-5"/></svg></a>
     </div>
+    ${HOME_FILM}
   </div></div>
 
   <section id="inside" class="showcase" aria-label="Interactive feed demo"><div class="wrap">

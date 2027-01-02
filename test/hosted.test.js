@@ -586,6 +586,23 @@ test('home and sign-in pages may load the brand fonts; both link the free tools'
   assert.match(login.body, /href="\/home">← Back to home/);
 });
 
+test('the home page’s film waits for its turn to load, and can be sent in parts', async () => {
+  const { body } = await call('/home');
+  const [film] = body.match(/<video[^>]*>/);
+  for (const word of ['muted', 'loop', 'playsinline', 'controls', 'preload="none"', 'aria-label=']) assert.ok(film.includes(word), word);
+  assert.doesNotMatch(film, /autoplay/); // the script starts it, unless the visitor asked for less motion
+  const src = film.match(/src="([^"]+)"/)[1];
+  const whole = await call(src, { method: 'HEAD' });
+  const size = Number(whole.headers['content-length']);
+  assert.deepEqual([whole.status, whole.headers['content-type'], whole.headers['accept-ranges']], [200, 'video/mp4', 'bytes']);
+  const part = async (range) => { const r = await call(src, { headers: { range } }); return [r.status, r.headers['content-range'], r.headers['content-length']]; };
+  assert.deepEqual(await part('bytes=0-1'), [206, `bytes 0-1/${size}`, '2']);
+  assert.deepEqual(await part(`bytes=${size - 5}-`), [206, `bytes ${size - 5}-${size - 1}/${size}`, '5']);
+  assert.deepEqual(await part('bytes=-5'), [206, `bytes ${size - 5}-${size - 1}/${size}`, '5']);
+  assert.equal((await part(`bytes=${size}-`))[0], 416);
+  assert.equal((await call(film.match(/poster="([^"]+)"/)[1], { method: 'HEAD' })).headers['content-type'], 'image/jpeg');
+});
+
 test('the landing page advertises Reddit Cycles without Content Cycles', async () => {
   const home = await call('/');
   assert.equal(home.status, 200);

@@ -54,6 +54,7 @@ import { Agent } from 'undici';
 import { guardOutgoingFetch } from './net-guard.mjs';
 import { CAN_LINK, clientDocument } from './connect.mjs';
 import { homePage, HOME_FONTS, HOME_JS } from './home.mjs';
+import { serveFilm } from './home-film.mjs';
 import { docsIndexPage, docPage, docPath } from './docs-pages.mjs';
 import { privacyPage, termsPage } from './legal.mjs';
 import { loginPage, waitlistPage, adminPage, waitlistCsv, signedInPage, connectAppPage } from './pages.mjs';
@@ -756,7 +757,8 @@ export function createGateway({
     if (HOME_FONTS.has(url.pathname)) {
       return res.writeHead(200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=86400' }).end(HOME_FONTS.get(url.pathname));
     }
-    // The home page's script: filters the sample feed by source (server/home.mjs).
+    if (serveFilm(req, res, url.pathname)) return;
+    // The home page's script: plays the film, filters the sample feed by source (server/home.mjs).
     if (url.pathname === '/home.js') {
       return res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).end(HOME_JS);
     }
