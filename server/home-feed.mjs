@@ -396,7 +396,7 @@ export const FEED_CSS = `
 .numbers { padding: 0; }
 .today { display: grid; gap: 10px; padding: 16px 18px 14px; color: white; background: #2467e3; }
 .today b { font-size: 28px; line-height: 1; }
-.today small { color: #dce8ff; }
+.today small { color: #fff; }
 .numbers svg { display: block; width: 100%; height: 44px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linejoin: round; }
 .searches { padding: 6px 18px; }
 .searches summary { display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(40px, auto); list-style: none; cursor: pointer; gap: 12px; align-items: center; padding: 10px 8px; margin: 0 -8px; border-radius: 9px; font-weight: 500; }
@@ -406,7 +406,7 @@ export const FEED_CSS = `
 .searches summary small { color: var(--ink-text); }
 .searches svg { height: 24px; color: #83afff; }
 .searches div { display: flex; justify-content: space-between; padding: 6px 0; }
-.filters { display: flex; border-bottom: 1px solid var(--ink-line); }
+.filters { display: flex; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--ink-line); }
 .filters button { font-size: 13px; flex: 1 0 auto; display: grid; justify-items: center; color: var(--ink-text); }
 .filters span { padding: 14px 0 12px; border-bottom: 3px solid transparent; }
 .filters button[aria-pressed=true] span { color: var(--paper); font-weight: 600; border-color: var(--accent); }
@@ -460,6 +460,8 @@ export const FEED_CSS = `
 .reading { display: none; position: absolute; z-index: 2; transform: translateX(-50%); bottom: calc(100% + 5px); padding: 4px 9px; border-radius: 7px; white-space: nowrap; background: var(--paper); color: var(--ink); font: 600 12px/1.4 var(--font); font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px #0004; pointer-events: none; }
 .inspecting .reading { display: block; }
 .inspecting::after { content: ""; position: absolute; inset: 0 auto 0 var(--point); border-left: 1px dashed currentColor; pointer-events: none; }
+/* The feed is the longer column: the side panel stays beside it on screens tall enough to show it whole. */
+@media (min-width: 821px) and (min-height: 860px) { .overview { position: sticky; top: 64px; } }
 @media (max-width: 980px) {
   .preview { grid-template-columns: 290px minmax(0, 1fr); gap: 16px; }
   .widget:not(.numbers) { padding-inline: 12px; }
@@ -485,11 +487,35 @@ export const FEED_CSS = `
   .figure { padding: 12px; gap: 10px; }
   .measure b { font-size: 28px; }
 }
+/* Phones: finger-sized targets, readable small text, and a badge that leaves the letter visible. */
+@media (max-width: 820px) {
+  .preview .metrics small, .post-tag, .plot small, .scale { font-size: 12px; }
+  .plot { grid-template-columns: 30px minmax(0, 1fr); }
+  .filters button { min-width: 44px; }
+  .compose input { font-size: 16px; }
+  .compose input:focus-visible { outline-offset: -5px; padding-inline: 12px; }
+  .compose button, .sample-note button, .preview .reset, .overview nav a, .preview .product { min-height: 44px; }
+  .sample-note button { min-width: 44px; margin: -12px 0 0 8px; }
+  .overview nav a { display: inline-flex; align-items: center; }
+  .overview header { align-items: center; }
+  .preview .product { margin-block: -6px; }
+  .metric-controls { gap: 0; margin: -7px -7px -7px 0; }
+  .metric-controls button { position: relative; width: 44px; height: 44px; border: 0; }
+  .metric-controls button::after { content: ""; position: absolute; inset: 7px; border: 1px solid #41413e; border-radius: 50%; }
+  .metric-controls button:enabled:hover { background: none; }
+}
+@media (max-width: 640px) {
+  .post .product-icon span { width: 18px; height: 18px; right: -8px; bottom: -8px; }
+  .post .product-icon svg { width: 14px; height: 14px; }
+  .post-meta { word-spacing: .12em; }
+  .post-meta > * { word-spacing: 0; }
+}
+/* On touch, a tap on the small graph opens Search clicks like the rest of its row. */
+@media (pointer: coarse) { .searches [data-chart] input { pointer-events: none; } }
 @media (max-width: 530px) {
   .figure { grid-template-columns: minmax(0, 1fr); margin-left: -40px; margin-top: 12px; }
   .measure { grid-template-columns: 1fr auto; align-items: center; gap: 0 8px; }
   .measure b { grid-row: 1 / 3; grid-column: 2; }
-  .plot { grid-template-columns: 26px minmax(0, 1fr); }
   .plot [data-chart] { height: 66px; }
 }
 `;
