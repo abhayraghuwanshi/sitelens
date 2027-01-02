@@ -191,6 +191,15 @@ small { font-size: 14px; line-height: 19px; color: var(--soft); }
 .goals .grow { flex: 1; min-width: 0; }
 .goals header .round + .grow { margin-left: 12px; }
 .goals h3 { margin: 18px 0 2px; font-size: 16px; line-height: 22px; font-weight: 600; }
+.shown li { min-height: 0; }
+.shown li button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 500; text-align: left; }
+.switch { flex: none; width: 50px; height: 30px; padding: 3px; border-radius: 15px; background: var(--off); transition: background .18s; }
+.switch::after { content: ''; display: block; width: 24px; height: 24px; border-radius: 50%; background: var(--sheet); transition: transform .18s var(--glide); }
+[aria-checked='true'] > .switch { background: var(--ink); }
+[aria-checked='true'] > .switch::after { transform: translateX(20px); }
+.shown [aria-disabled='true'] { cursor: default; }
+.shown button:has(small) > .switch { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
 .page-goal { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; }
 .page-goal input { flex: 1; min-width: 0; height: 48px; padding: 0 18px; border: 0; border-radius: 24px; background: var(--fill); color: var(--ink); font: inherit; font-size: 16px; }
 .page-goal input:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

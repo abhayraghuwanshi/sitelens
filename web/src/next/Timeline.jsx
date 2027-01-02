@@ -9,6 +9,8 @@ import { ClaudeComments } from '../components/ClaudeComments.jsx';
 import { TimelineAdd } from '../pages/Calendar.jsx';
 import { TimelineCreate } from './TimelineCreate.jsx';
 import { Page, OptionsSheet } from './Page.jsx';
+import { numberOn, shownBy } from './shown.js';
+import { TrendsShown } from './TrendsShown.jsx';
 import { pushPanel } from './Panel.jsx';
 import { People, REGION, SOURCE_NAME } from './Live.jsx';
 import { DayMap, dayPlaces } from './DayMap.jsx';
@@ -118,11 +120,7 @@ export function Timeline({ site, sites, params: asked }) {
   const endMax = zoom === 'day' ? today : last;
   const end = params.get('end') && params.get('end') <= endMax ? params.get('end') : last;
   const month = /^\d{4}-\d{2}$/.test(params.get('month') || '') ? params.get('month') : last.slice(0, 7);
-  const metric = METRICS.some(([k]) => k === params.get('m')) ? params.get('m') : 'sessions';
-  const lens = ['amount', ...Object.keys(LENSES)].includes(params.get('by')) ? params.get('by') : 'amount';
   const focus = params.get('f') || '';
-  // Seven days are a line or bars, never a calendar; with a breakdown on, "Each one" draws a line per item.
-  const asLine = params.get('v') === 'line' && zoom !== 'day' && (zoom !== '7d' || lens !== 'amount');
   const asBars = params.get('v') === 'bar' && zoom !== 'day';
   const picked = params.get('day') || '';
   const [marks, setMarks] = usePersistent('tl-marks', Object.keys(KINDS).join(','));
@@ -160,6 +158,23 @@ export function Timeline({ site, sites, params: asked }) {
   const after = through >= last ? through : [addD(through, 3), last].sort()[0];
   const metrics = useAsync(() => api.get(`/calendar/metrics${qs({ site: scope, from: addD(first, -back), to: after })}`), [scope, first, after]);
   const events = useAsync(() => api.get(`/calendar/events${qs({ site: scope, from: first, to: through })}`), [scope, first, through]);
+  // The numbers you turned off (Choose numbers, or the phone's Goals). One a link asks for is there all the same.
+  // On a site shared with you those are its owner's choices, so you see them all.
+  const turnedOff = useAsync(() => (site?.shared ? { off: [] } : api.get(`/phone/shown${qs({ site: scope })}`)), [scope]);
+  const inView = site ? [site] : sites.filter((s) => !s.demo);
+  const shows = shownBy(turnedOff.data?.off, inView);
+  const [choosing, setChoosing] = useState(false);
+  const canChoose = site ? !site.shared : sites.some((s) => !s.shared);
+  const hasData = (key) => !MONEY.has(key) || (metrics.data?.days || []).some((d) => d.date >= first && d.date <= through && d[key] != null);
+  const totals = METRICS.filter(([key]) => shows.metric(key) && hasData(key));
+  const askedMetric = METRICS.some(([k]) => k === params.get('m')) ? params.get('m') : '';
+  const askedLens = Object.keys(LENSES).includes(params.get('by')) ? params.get('by') : '';
+  // Opens on visits, or on what's left: another total, else your first goal. A day's summary is about the whole day.
+  const noTotals = Boolean(turnedOff.data && metrics.data) && !totals.length;
+  const lens = askedLens || (noTotals && !askedMetric && zoom !== 'day' ? 'goal' : 'amount');
+  const metric = askedMetric || totals[0]?.[0] || 'sessions';
+  // Seven days are a line or bars, never a calendar; with a breakdown on, "Each one" draws a line per item.
+  const asLine = params.get('v') === 'line' && zoom !== 'day' && (zoom !== '7d' || lens !== 'amount');
   const L = LENSES[lens];
   const hasMetricPicker = Boolean(L?.picker);
   const lead = useAsync(async () => {
@@ -205,7 +220,7 @@ export function Timeline({ site, sites, params: asked }) {
   } : lead.data;
 
   // Each lens item's value per day, over the window and the days before it.
-  const items = (breakdown?.by === lens ? breakdown.rows : []).map((r, i) => {
+  const items = (breakdown?.by === lens ? breakdown.rows : []).filter((r) => lens !== 'goal' || r.key === focus || shows.goal(r.key)).map((r, i) => {
     const byDate = new Map(breakdown.dates.map((d, j) => [d, r.days[j]]));
     const inWin = days.filter((d) => d <= last).map((d) => hasMetricPicker ? byDate.get(d) ?? null : byDate.get(d) || 0);
     const before = days.filter((d) => d <= last).map((d) => byDate.get(addD(d, -days.length)) ?? null);
@@ -226,7 +241,7 @@ export function Timeline({ site, sites, params: asked }) {
       .filter((x) => x.isNew || (x.ratio && !hot(addD(d, -1), x.it)))
       .sort((a, b) => Number(b.isNew) - Number(a.isNew) || b.ratio - a.ratio)[0];
   };
-  const focused = items.find((it) => it.key === focus);
+  const focused = items.find((it) => it.key === focus) || (lens === 'goal' && !askedLens ? items[0] : undefined);
   // Sources, landing pages and searches add up to the day's total, so "All" is a real
   // choice for them: the calendar shows the total and names the days one of them takes off;
   // picking one plots it alone. Goals, metrics and the rest don't add up (installs + minutes
@@ -254,7 +269,7 @@ export function Timeline({ site, sites, params: asked }) {
   const phoneDay = picked && picked <= today ? picked : last;
   const selectedDay = phone && zoom !== 'day' ? phoneDay : picked;
   const selectDay = (day) => go({ day: selectedDay === day && (phone || !inspectorCollapsed) ? '' : day });
-  const ctx = { map, metric, lens, items, hasMetricPicker: pickOne, usual, fill, evOn, jumpOn, focused, share, last, picked: selectedDay, selectDay, L, phone, go, vf, vk, today };
+  const ctx = { map, metric, lens, items, hasMetricPicker: pickOne, usual, fill, evOn, jumpOn, focused, share, last, picked: selectedDay, selectDay, L, phone, go, vf, vk, today, shows };
   const touch = useRef(null);
   // A day picked on a phone stays in sight above the sheet that rose to show it, as Maps
   // keeps a picked place visible above its card.
@@ -305,8 +320,9 @@ export function Timeline({ site, sites, params: asked }) {
   const lensItems = (
     <>
       {phone && <MenuItem on={home} onClick={showSummary}>Day summary</MenuItem>}
-      <MenuItem on={!home && lens === 'amount'} onClick={() => showLens('')}>All traffic</MenuItem>
-      {Object.keys(LENSES).map(lensRow)}
+      {(totals.length > 0 || lens === 'amount') && <MenuItem on={!home && lens === 'amount'} onClick={() => showLens('')}>All traffic</MenuItem>}
+      {Object.keys(LENSES).filter((k) => k === lens || shows.lens(k)).map(lensRow)}
+      {canChoose && <><hr /><button type="button" class="nx-pop-row" role="menuitem" onClick={() => { setMenu(''); setChoosing(true); }}><Icon name="sliders" size={14} />Choose numbers</button></>}
     </>
   );
   const markRows = Object.entries(KINDS).map(([k, [ic, l]]) => {
@@ -353,8 +369,8 @@ export function Timeline({ site, sites, params: asked }) {
       })}
     </select>
   );
-  const totalsMetrics = METRICS.filter(([key]) => !MONEY.has(key) || key === metric || days.some((date) => map.get(date)?.[key] != null));
-  const selectMetric = (key) => go({ m: key === 'sessions' ? '' : key });
+  const totalsMetrics = METRICS.filter(([key]) => key === metric || totals.some(([k]) => k === key));
+  const selectMetric = (key) => go({ m: key === totals[0]?.[0] ? '' : key });
   const timelinePicker = L ? metricPicker : phone ? (
     <select class="tl-pbtn tl-goal-metric" aria-label="Trends metric" value={metric}
       onChange={(e) => selectMetric(e.currentTarget.value)}>
@@ -382,6 +398,7 @@ export function Timeline({ site, sites, params: asked }) {
     : site && lens === 'goal' ? (
       <span class="tl-report-links">
         {!site.demo && !site.shared && <a class="tl-report-link" href={`#/site/${site.id}/goals?edit=1`}><Icon name="target" size={11} /> Edit goals</a>}
+        {canChoose && <button type="button" class="tl-report-link" onClick={() => setChoosing(true)}><Icon name="sliders" size={11} /> Choose numbers</button>}
         {site.modes?.warehouse && <a class="tl-report-link" href={`#/site/${site.id}/journeys`}>How people get there <Icon name="chevron" size={11} /></a>}
       </span>
     )
@@ -468,7 +485,16 @@ export function Timeline({ site, sites, params: asked }) {
       }} />
   );
 
-  const loading = !metrics.data || (L && lead.data?.by !== lens && !lead.error);
+  const chooser = choosing && (
+    <TrendsShown scope={scope} label={site ? site.label : 'All sites together'} onClose={() => setChoosing(false)}
+      changed={(id, on) => {
+        turnedOff.reload();
+        // The one on screen was asked for by the address: turned off, it goes from there too.
+        if (!on && id === numberOn({ lens, metric, focus: focused?.key }, inView)) go({ by: '', f: '', m: '' });
+      }} />
+  );
+
+  const loading = !metrics.data || (!turnedOff.data && !turnedOff.error) || (L && lead.data?.by !== lens && !lead.error);
   const err = metrics.error || events.error || lead.error;
   const ready = !loading && !err && zoom !== 'day';
   // First visit: start once the calendar has drawn.
@@ -483,6 +509,7 @@ export function Timeline({ site, sites, params: asked }) {
     return (
       <div class="nx-page tl-phone">
         {addForm}
+        {chooser}
         {tour}
         {controls}
         {err ? <ErrorState error={err} onRetry={() => { metrics.reload(); events.reload(); lead.reload?.(); }} />
@@ -517,6 +544,7 @@ export function Timeline({ site, sites, params: asked }) {
     <Page title="Trends" heading={phone ? null : periodCtl} sub={sub} actions={phone ? controls : null} corner={phone ? null : controls}>
       {tour}
       {addForm}
+      {chooser}
       {err ? <ErrorState error={err} onRetry={() => { metrics.reload(); events.reload(); lead.reload?.(); }} />
         : loading ? <Loading height={420} owl label="Reading every day…" />
         : (
@@ -1258,7 +1286,8 @@ function DayCard({ data, date, ctx }) {
 
   const visits = data.sessions;
   const vBase = week ? ctx.map.get(weekAgo)?.sessions ?? null : data.baseline;
-  const tiles = METRICS.filter(([k]) => k !== 'sessions').map(([k, label]) => {
+  // The day itself is about its visits. The other numbers are there unless you turned them off.
+  const tiles = METRICS.filter(([k]) => k !== 'sessions' && (['users', 'views'].includes(k) || !ctx.shows || ctx.shows.metric(k))).map(([k, label]) => {
     const v = row?.[k] ?? null;
     if (v === null) return null;
     const b = data.partial ? ctx.usual(date, k) : baseOf(k);

@@ -1,7 +1,7 @@
 // Going back in the phone app: always to exactly where you came from.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { back, covers, cut, deep, edit, isSetting, pageOf, pagesOf, push, root, set, SETTLE, settling, sheetOf, shut, start, stillOn, swap, top, trail, turn } from '../web/phone-app/stack.js';
+import { back, covers, cross, cut, deep, edit, isSetting, pageOf, pagesOf, push, root, set, SETTLE, settling, sheetOf, shut, start, stillOn, swap, top, trail, turn } from '../web/phone-app/stack.js';
 import { EDGE, speed } from '../web/phone-app/swipe.js';
 
 const first = () => start({ of: '' }, { site: 'all', metric: 'visits', range: '28d' });
@@ -43,6 +43,24 @@ test('each tab has its own stack and choices', () => {
   assert.equal(s.home[0].of, '');
   assert.deepEqual([s.timeline.length, s.timeline[0].site], [1, 'b']);
   assert.equal(path(root(s)), 'home');
+});
+
+test('the other tab is about the product you picked', () => {
+  const sites = [{ id: 'a' }, { id: 'b' }, { id: 'product:x', alone: true }];
+  const from = (of) => cross(set(first(), { of }), 'timeline', sites);
+  assert.deepEqual(['', 'site:a', 'product:x', 'repo:me/r'].map((of) => pageOf(from(of)).site), ['all', 'a', 'product:x', 'all']);
+  assert.deepEqual([pageOf(from('site:a')).metric, pageOf(from('site:a')).range], ['visits', '28d']);
+  // And back: another site picked in Trends is the one on Home.
+  const home = (s, site) => pageOf(cross(set(s, { site }), 'home', sites)).of;
+  assert.deepEqual(['b', 'product:x', 'all'].map((site) => home(from('site:a'), site)), ['site:b', 'product:x', '']);
+  // Nothing else picked: Home is the very page you left, also one Trends has no numbers for.
+  const repo = set(first(), { of: 'repo:me/r' });
+  assert.equal(pageOf(cross(cross(repo, 'timeline', sites), 'home', sites)), pageOf(repo));
+  // A product opened from Home counts as picked, and Back still goes to all of them.
+  let s = cross(push(push(first(), { page: 'home', of: 'site:b' }), { sheet: 'panel' }), 'timeline', sites);
+  assert.deepEqual([path(s), pageOf(s).site], ['trends', 'b']);
+  s = cross(s, 'home', sites);
+  assert.deepEqual([pageOf(s).of, pageOf(back(s)).of], ['site:b', '']);
 });
 
 test('what only led somewhere is skipped on Back', () => {

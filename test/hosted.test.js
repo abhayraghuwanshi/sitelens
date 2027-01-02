@@ -499,6 +499,7 @@ test('sharing a site: the person sees only that site, read-only, and loses it wh
   assert.equal((await call(`/api/sites/${shared.id}`, { method: 'DELETE', cookie: carol, headers: { origin: ORIGIN, 'x-studio': '1' } })).status, 403);
   assert.equal((await write(`/api/sites/${shared.id}/warehouse/sql`, { sql: 'SELECT 1' }, carol)).status, 403);
   assert.equal((await write('/api/sites', { host: 'carol.com' }, carol)).status, 403);
+  for (const site of [shared.id, 'all']) assert.equal((await write('/api/phone/shown', { site, id: 'visits', on: false }, carol)).status, 403);
   assert.equal((await write('/api/shares', { site: shared.id, email: 'dave@example.com' }, carol)).status, 403);
   assert.equal((await call('/api/google/properties', { cookie: carol })).status, 403);
   assert.equal((await call('/api/mcp/tokens', { cookie: carol })).status, 403);
@@ -894,6 +895,11 @@ test('no sign-in: /start opens Kauzl in this browser, with its own sealed folder
   assert.ok(state.sites.some((s) => s.host === 'browser-one.com'));
   assert.ok(!JSON.parse((await call('/api/state', { cookie: two })).body).sites.some((s) => s.host === 'browser-one.com'));
   assert.deepEqual(JSON.parse((await call('/api/me', { cookie: one })).body), { email: '', hosted: true, viewer: false, browser: true });
+  // And it can turn a number off in the phone's Trends, for itself alone.
+  const menu = async (cookie) => JSON.parse((await call('/api/phone?site=demo', { cookie })).body).numbers.map((n) => n.id);
+  assert.ok((await menu(one)).includes('search'));
+  assert.equal((await write('/api/phone/shown', { site: 'demo', id: 'search', on: false }, one)).status, 200);
+  assert.deepEqual([(await menu(one)).includes('search'), (await menu(two)).includes('search')], [false, true]);
   // A second /start with the cookie keeps the same browser.
   const again = await call('/start', { cookie: one });
   assert.equal(again.headers.location, '/');

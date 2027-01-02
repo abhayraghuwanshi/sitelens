@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays } from '../server/calendar.mjs';
 import { inZone } from '../server/day.mjs';
-import { bucket, cleanTitle, createPhone, dayShare, goalName, isSame, placeOf, reasons, sentence, tidyEvents } from '../server/phone.mjs';
+import { bucket, choicesOf, cleanTitle, createPhone, dayShare, goalName, isSame, placeOf, reasons, sentence, tidyEvents } from '../server/phone.mjs';
 
 test('small wobbles are "about the same", real gaps are said in plain numbers', () => {
   assert.equal(isSame(4, 100), true);
@@ -243,4 +243,45 @@ test('numbers from your own database join the menu, and a day without one stays 
   const got = await app.daily('a', 'metric:m1', '2026-12-26', '2026-12-28');
   assert.deepEqual([got.summary, got.days.map((d) => d.v)], ['average', [4, null, 6]]);
   await assert.rejects(app.daily('a', 'metric:m2', '2026-12-26', '2026-12-28'), /isn’t set up/);
+});
+
+test('a number turned off is out of Trends, per site, and at least one stays', async () => {
+  const state = { sites: [{ id: 'a', label: 'A', propertyId: '1' }, { id: 'b', label: 'B', propertyId: '2' }] };
+  const store = { sites: async () => state.sites, get: async () => state, update: async (fn) => { await fn(state); return state; } };
+  const calendar = {
+    metrics: async () => ({ totals: { sessions: 5, clicks: 2 }, days: [] }),
+    breakdown: async () => ({ rows: [{ key: 'Sign-ups', value: 3, previous: 1 }] }),
+  };
+  const app = createPhone({ store, calendar });
+  const ids = async (site) => (await app.menu({ site })).numbers.map((n) => n.id);
+  await app.setShown({ site: 'a', id: 'search', on: false });
+  assert.deepEqual(await ids('a'), ['live', 'visits', 'goal:Sign-ups']);
+  assert.deepEqual([await ids('b'), await ids('all')], Array(2).fill(['live', 'visits', 'search', 'goal:Sign-ups']), 'each has its own');
+  const { numbers, choices } = await app.menu({ site: 'a' });
+  assert.deepEqual(choices.map((n) => n.on), [true, true, false, true]);
+  assert.ok(numbers.every((n) => !('on' in n)));
+
+  for (const id of ['live', 'goal:Sign-ups']) await app.setShown({ site: 'a', id, on: false });
+  await assert.rejects(app.setShown({ site: 'a', id: 'visits', on: false }), /One number has to stay on/);
+  assert.deepEqual(state.trendsOff, { a: ['search', 'live', 'goal:Sign-ups'] });
+  await app.setShown({ site: 'a', id: 'search', on: true });
+  assert.deepEqual(await ids('a'), ['visits', 'search']);
+
+  await assert.rejects(app.setShown({ site: 'nope', id: 'search', on: false }), /Unknown site/);
+  await assert.rejects(app.setShown({ site: 'a', id: 'nope', on: false }), /isn’t here any more/);
+  for (const bad of [undefined, {}, { site: 'a', id: 'search' }, { site: 'a', id: 5, on: false }, { site: 'a', id: 'x'.repeat(301), on: true }]) await assert.rejects(app.setShown(bad), /Pick a number/);
+
+  // With one site left, all of them is that one, and what was kept for the other goes with the next change.
+  state.trendsOff.b = ['search'];
+  state.sites.pop();
+  await app.setShown({ site: 'all', id: 'search', on: false });
+  assert.deepEqual([await ids('a'), await ids('all')], [['visits'], ['visits']]);
+  assert.deepEqual(Object.keys(state.trendsOff), ['a']);
+});
+
+test('when every number left was turned off, the first one shows anyway', () => {
+  const on = (ids, off) => choicesOf(ids.map((id) => ({ id })), off).filter((n) => n.on).map((n) => n.id);
+  assert.deepEqual(on(['live', 'visits', 'search'], ['live', 'visits', 'search']), ['visits']);
+  assert.deepEqual(on(['live'], ['live']), ['live']);
+  assert.deepEqual(on([], ['live']), []);
 });

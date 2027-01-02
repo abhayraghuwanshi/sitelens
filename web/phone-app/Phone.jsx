@@ -11,7 +11,7 @@ import { LimitSheet } from './LimitSheet.jsx';
 import { LinkSheet } from './LinkSheet.jsx';
 import { useNav, Views } from './nav.jsx';
 import { Settings, SETUP } from './Settings.jsx';
-import { back, covers, edit, isSetting, pagesOf, push, root, set, shut, start, stillOn, swap, turn } from './stack.js';
+import { back, covers, cross, edit, isSetting, pageOf, pagesOf, push, root, set, shut, siteOf, start, stillOn, swap } from './stack.js';
 import { CAN_SET, DESK, Empty, Trouble } from './states.jsx';
 import { useSkin } from './skin.js';
 import { ThingSheet } from './ThingSheet.jsx';
@@ -53,26 +53,33 @@ export function Phone() {
   const at = useMenu(base, menu.data);
   const site = sites.find((s) => s.id === (base.page === 'trends' ? base.site : siteOf(base.of, sites)));
   const web = webs.find((s) => s.id === site?.id);
-  const next = nav.tab === 'home' ? trends : home;
+  const next = pageOf(cross(nav, nav.tab === 'home' ? 'timeline' : 'home', sites));
   useEffect(() => {
     // The other tab loads early, so changing to it is instant.
     if (covers(page) || !menu.data) return undefined;
-    const id = setTimeout(() => warm(next.page === 'home' ? homePath(next.of) : next.metric ? trendPath(next) : `/phone?${new URLSearchParams({ site: next.site })}`), 900);
+    const id = setTimeout(() => {
+      if (next.page === 'home') { warm(homePath(next.of)); return; }
+      warm(`/phone?${new URLSearchParams({ site: next.site })}`);
+      if (next.metric) warm(trendPath(next));
+    }, 900);
     return () => clearTimeout(id);
-  }, [nav.tab, page.id, Boolean(menu.data)]);
+  }, [nav.tab, page.id, next.of, next.site, Boolean(menu.data)]);
 
   const close = () => go(shut);
   const goBack = () => go(back);
   const open = (entry) => go((s) => push(s, entry));
   const show = (it) => open({ sheet: kindOf(it), it });
   // A number opens as a page over the one you're on, never as the other tab.
-  const graph = (to) => open({ page: 'trends', metric: 'visits', range: trends.range, ...to });
+  // `asked`: it shows that number also when Trends has it turned off.
+  const graph = (to) => open({ page: 'trends', metric: 'visits', range: trends.range, ...to, asked: to.metric || 'visits' });
+  // Turned off while it's the number on screen: on to the first one left.
+  const turnedOff = (places, id) => go((s) => edit(s, (e) => (e.page === 'trends' && e.asked === id && places.includes(e.site || 'all') ? { ...e, asked: '', metric: e.metric === id ? '' : e.metric } : e)));
   const ask = (topic) => open({ sheet: 'ask', topic, site: web?.id || 'all', name: site?.name || 'All sites' });
   // Other choices on the page you're on start at its top.
   const choose = (patch) => { top(); go((s) => set(s, patch)); };
   const pick = (metric) => { top(); go((s) => set(shut(s), { metric })); };
   const tap = (tab) => {
-    if (tab !== nav.tab) go((s) => turn(s, tab));
+    if (tab !== nav.tab) go((s) => cross(s, tab, sites));
     else if (pagesOf(nav).length > 1) go(root);
     else if (sheet) close();
     else top(true);
@@ -109,7 +116,7 @@ export function Phone() {
         <Panel is={is} home={base.page === 'home'} of={base.of} site={base.site} sites={sites} look={(key) => choose({ of: key })} range={base.range}
           setSite={(id) => choose({ site: id })} setRange={base.page === 'trends' && at.metric !== 'live' ? (range) => go((s) => set(s, { range })) : null}
           add={base.page === 'home' && sites.length > 0 ? () => go((s) => swap(s, { sheet: 'add', site: web?.id })) : null} settings={() => go((s) => swap(s, { page: 'main' }))}
-          goals={CAN_SET && webs.length > 0 ? () => go((s) => swap(s, { sheet: 'goals', site: web || (webs.length === 1 ? webs[0] : null) })) : null} />
+          goals={CAN_SET && sites.length > 0 ? () => go((s) => swap(s, { sheet: 'goals', site: site || (sites.length === 1 ? sites[0] : null) })) : null} />
       )}</Leaving>
       {!isSetting(page) && <Old />}
       <Bar tab={nav.tab} go={tap} numbers={base.page === 'trends' ? at.numbers : []} metric={at.metric} pick={pick} covered={covers(page)}
@@ -120,7 +127,7 @@ export function Phone() {
       {/* The list it links to may be the one you came from. */}
       <Leaving on={of('link')}>{(e, is) => <LinkSheet key={e.id} is={is} link={e.it} graph={(to) => (page.page === 'trends' && page.site === to.site ? close() : graph(to))} close={close} />}</Leaving>
       <Leaving on={of('goals')}>{(e, is) => (
-        <Goals is={is} sites={webs} site={e.site} pick={(s) => open({ sheet: 'goals', site: s, listed: true })} back={e.listed ? goBack : null} close={close}
+        <Goals is={is} sites={sites} site={e.site} turnedOff={turnedOff} pick={(s) => open({ sheet: 'goals', site: s, listed: true })} back={e.listed ? goBack : null} close={close}
           saved={() => { menu.retry(); go(stillOn(e.id, shut)); }} />
       )}</Leaving>
       <Leaving on={of('add')}>{(e, is) => (
@@ -130,9 +137,6 @@ export function Phone() {
     </div>
   );
 }
-
-// Home's product as a site of Trends: one without a website is there under its own key, a repo isn't.
-const siteOf = (of, sites) => (of.startsWith('site:') ? of.slice(5) : sites.some((s) => s.id === of) ? of : 'all');
 
 // The numbers on screen are the last ones saved. Shows only if newer ones take a moment.
 function Old() {

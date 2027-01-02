@@ -31,7 +31,7 @@ test('a phone reaches the phone app and nothing else', () => {
   for (const url of ['/phone', '/assets/phone-Ab_1.js', '/phone-look.js', '/api/phone', '/api/phone/sites', '/api/phone/home?site=all', '/api/phone/news?site=all', '/api/phone/link?site=a&name=x', '/api/phone/number?metric=visits', '/api/phone/trend?metric=visits', '/api/phone/why?date=x', '/api/phone/lens?by=page', '/api/phone/row?by=page', '/api/phone/post?id=manual:a', '/api/phone/item?repo=me/app&number=12']) assert.equal(knock(url, { cookie }).passed?.headers.host, '127.0.0.1:4318', url);
   assert.ok(knock('/api/timeline', { cookie, method: 'POST' }).passed);
   for (const url of ['/', '/api/phone/setup', '/api/phone/find?q=a', '/api/phone/analytics', '/api/phone/repos', '/api/phone/connections', '/api/phone/connections/vercel', '/api/phone/accounts', '/api/phone/posts', '/api/github/item?repo=me/app&number=12', '/api/state', '/api/settings', '/auth/google', '/assets/../api/state', '/assets/%2e%2e/index.html']) assert.equal(knock(url, { cookie }).status, 404, url);
-  assert.equal(knock('/api/phone', { cookie, method: 'POST' }).status, 404);
+  for (const url of ['/api/phone', '/api/phone/shown']) assert.equal(knock(url, { cookie, method: 'POST' }).status, 404, url);
 });
 
 test('the key is kept between starts', () => {

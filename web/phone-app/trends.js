@@ -44,6 +44,24 @@ export function total(days, summary = 'sum') {
   return summary === 'average' ? Math.round((all / known.length) * 10) / 10 : all;
 }
 
+/* --- which numbers Trends shows --- */
+
+// `asked`: the number a card or a link opened this page with. It's there even when it's turned off.
+export const shownIn = (menu, asked = '') => (menu?.choices ? menu.choices.filter((n) => n.on || n.id === asked) : menu?.numbers || []);
+
+// A menu with one number turned on or off.
+export function turned(menu, id, on) {
+  if (!menu?.choices) return menu;
+  const choices = menu.choices.map((n) => (n.id === id ? { ...n, on } : n));
+  return { ...menu, choices, numbers: choices.filter((n) => n.on) };
+}
+
+// The switches on a site's sheet. Its goals are in the list above them already (`listed`, by name), unless one is off.
+export function switchesOf(menu, listed = []) {
+  const on = (menu?.choices || []).filter((n) => n.on).length;
+  return (menu?.choices || []).filter((n) => !n.on || !n.id.startsWith('goal:') || !listed.includes(n.name)).map((n) => ({ id: n.id, name: n.name, on: n.on, last: n.on && on === 1 }));
+}
+
 // Whole weeks back from the last day, newest first.
 export function weeksOf(days, summary) {
   const out = [];
@@ -148,6 +166,7 @@ function fit(text) {
     out = `${out} ${word}`.trim();
   }
   if (out !== text) out = out.replace(/( (a|an|the|to|of|in|on|for|from|by|with|and|or|&))+$/i, '');
+  out = out.replace(/[,;:]+$/, '');
   return upper(out || text.slice(0, ROOM - 1).replace(/[aeiou]+$/i, ''));
 }
 export function tabName(name) {

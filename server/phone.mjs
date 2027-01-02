@@ -2,7 +2,9 @@
 // in a sentence (also the web Home's widgets). It reads the Calendar's stored
 // history and Live, so it adds no new sources of its own.
 //
-//   GET /api/phone            sites, and the numbers this view can show
+//   GET /api/phone            sites, and the numbers this view can show (`choices`: also the ones turned off)
+//   GET /api/phone/shown      the ids of the numbers turned off (the web's Trends)
+//   POST /api/phone/shown     { site, id, on }: a number is in Trends, or not
 //   GET /api/phone/sites      just the sites, at once (the iPhone's share screen)
 //   GET /api/phone/number     one number: value, a sentence and a line
 //   GET /api/phone/trend      Trends: a number day by day, and /why (phone-trend.mjs)
@@ -10,6 +12,7 @@
 //   POST /api/phone/ask       a question for Claude; GET ?id= brings the answer
 //   GET /api/phone/live       who is here now
 
+import { goalName } from '../shared/goal-name.js';
 import { addDays, weekdayBaseline, weekdayName } from './calendar.mjs';
 import { isRunning, RUNNING } from './phone-public.mjs';
 import { ValidationError } from './store.mjs';
@@ -111,11 +114,7 @@ export function tidyEvents(events) {
   return out.map((e) => (e.more ? { ...e, label: `${e.more + 1} updates went live` } : e));
 }
 
-// In "All sites", a goal's key starts with its site's name. The phone adds the same goal up across sites.
-export function goalName(key, sites) {
-  const site = sites.length > 1 && sites.find((s) => key.startsWith(`${s.label} `));
-  return site ? key.slice(site.label.length + 1) : key;
-}
+export { goalName };
 
 // A source that moved next to a post of yours there says so. It's a hint, not proof.
 export function withHint(name, events) {
@@ -125,6 +124,16 @@ export function withHint(name, events) {
 
 export const isMoney = (metric) => metric === 'spent' || metric === 'earned';
 export const UNIT = { visits: ['visit', 'visits'], search: ['click from search', 'clicks from search'], spent: ['spent on ads', 'spent on ads'], earned: ['from ads', 'from ads'], ...RUNNING };
+
+// Which numbers Trends shows: all but the ones you turned off (`off`, by id), so a new one is there by itself.
+// When the rest are gone (a service was disconnected), the first one left shows anyway.
+export function choicesOf(numbers, off = []) {
+  const choices = numbers.map((n) => ({ ...n, on: !off.includes(n.id) }));
+  const first = choices.find((n) => n.id !== 'live') || choices[0];
+  if (first && !choices.some((n) => n.on)) first.on = true;
+  return choices;
+}
+const MOST_OFF = 200; // ids kept for one site
 
 /* ---------- The phone's views ---------- */
 
@@ -202,7 +211,35 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     numbers.push(...anybody, ...await owned(list));
     if (metrics.days.some((d) => d.earned !== null)) numbers.push({ id: 'earned', name: 'Ad income' });
     if (metrics.days.some((d) => d.spent !== null)) numbers.push({ id: 'spent', name: 'Ad spend' });
-    return { sites: all, site, numbers };
+    const choices = choicesOf(numbers, (await store.get?.())?.trendsOff?.[ownerOf(site, all)]);
+    return { sites: all, site, numbers: choices.filter((n) => n.on).map(({ on, ...n }) => n), choices };
+  }
+
+  // Each site has its own, and all of them together too. With only one, "all" is that one.
+  const ownerOf = (site, all) => (site === 'all' && all.length === 1 ? all[0].id : site);
+
+  // Only what's turned off, so nothing here waits for the numbers themselves.
+  async function hidden({ site = 'all' } = {}) {
+    await sitesFor(site);
+    return { off: (await store.get?.())?.trendsOff?.[ownerOf(site, await named())] || [] };
+  }
+
+  // Turns a number on or off in Trends. Nothing else changes: it's still counted, and still on Home.
+  async function setShown({ site, id, on } = {}) {
+    if (typeof site !== 'string' || typeof id !== 'string' || !id || id.length > 300 || typeof on !== 'boolean') throw new ValidationError('Pick a number to turn on or off.');
+    const { sites: all, choices } = await menu({ site });
+    if (!on && !choices.some((n) => n.id === id)) throw new ValidationError('That number isn’t here any more.');
+    const place = ownerOf(site, all);
+    await store.update((s) => {
+      const was = s.trendsOff?.[place] || [];
+      if (!on && !choicesOf(choices, was).some((n) => n.on && n.id !== id)) throw new ValidationError('One number has to stay on.');
+      const off = [...was.filter((x) => x !== id), ...(on ? [] : [id])].slice(-MOST_OFF);
+      // What was kept for a product that's gone goes too.
+      const here = new Set(['all', ...all.map((x) => x.id), place]);
+      const kept = Object.entries(s.trendsOff || {}).filter(([k]) => here.has(k) && k !== place);
+      s.trendsOff = Object.fromEntries([...kept, ...(off.length ? [[place, off]] : [])]);
+    });
+    return { ok: true };
   }
 
   // No numbers looked up, so nothing here waits for Google.
@@ -391,13 +428,15 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     };
   }
 
-  return { menu, sites, daily, number, live };
+  return { menu, hidden, setShown, sites, daily, number, live };
 }
 
 export function phoneRoutes({ phone, lens, analyst }) {
   const ask = (query, ...keys) => Object.fromEntries(keys.map((k) => [k, query.get(k)]).filter(([, v]) => v));
   return [
     ['GET', /^\/api\/phone$/, async ({ query }) => phone.menu(ask(query, 'site'))],
+    ['GET', /^\/api\/phone\/shown$/, async ({ query }) => phone.hidden(ask(query, 'site'))],
+    ['POST', /^\/api\/phone\/shown$/, async ({ body }) => phone.setShown(body || {})],
     ['GET', /^\/api\/phone\/sites$/, async () => phone.sites()],
     ['GET', /^\/api\/phone\/number$/, async ({ query }) => phone.number(ask(query, 'site', 'metric', 'range'))],
     ['GET', /^\/api\/phone\/lens$/, async ({ query }) => lens.lens(ask(query, 'site', 'metric', 'by', 'from', 'to', 'back'))],

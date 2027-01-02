@@ -32,6 +32,20 @@ export const shut = (s) => cut(s, (e) => e.page);
 export const root = (s) => back(s, deep(s));
 export const turn = (s, tab) => ({ ...shut(s), tab });
 
+// Home's product as a site of Trends, and back: one without a website is there under its own key, a repo isn't.
+export const siteOf = (of, sites) => (of.startsWith('site:') ? of.slice(5) : sites.some((x) => x.id === of) ? of : 'all');
+const productOf = (site, sites) => (site === 'all' ? '' : sites.some((x) => x.id === site && x.alone) ? site : `site:${site}`);
+// To the other tab, about the same product. One that already is stays as it was, so a repo on Home does too.
+export function cross(s, tab, sites) {
+  const from = pagesOf(s).findLast((e) => !covers(e));
+  const next = turn(s, tab);
+  const to = pageOf(next);
+  if (!from || tab === s.tab || covers(to)) return next;
+  const site = from.page === 'home' ? siteOf(from.of, sites) : from.site;
+  if (site === (to.page === 'home' ? siteOf(to.of, sites) : to.site)) return next;
+  return set(next, to.page === 'home' ? { of: productOf(site, sites) } : { site });
+}
+
 export const edit = (s, fn) => ({ ...s, home: s.home.map(fn), timeline: s.timeline.map(fn) });
 // Other choices on a page, the one on screen unless told which.
 export const set = (s, patch, id = pageOf(s).id) => edit(s, (e) => (e.id === id ? { ...e, ...patch } : e));

@@ -53,3 +53,8 @@ test('what scrolls in a sheet shows no scroll bar', () => {
     assert.match(css, new RegExp(`\\.${name}::-webkit-scrollbar[^{]*\\{ display: none; \\}`), name);
   }
 });
+
+test('a name cut at a comma ends without it', () => {
+  assert.deepEqual(bar('Stripe, Tab Desk'), ['Stripe']);
+  assert.deepEqual(bar('Stripe, Tab Desk', 'Stripe, Notes App'), ['Tab Desk', 'Notes App']);
+});

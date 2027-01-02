@@ -23,7 +23,8 @@ export function Widgets({ goals, site = null, skip = [] }) {
   const hrefOf = (id) => hrefFor(site?.id || 'all', id.startsWith('goal:') ? 'goals' : VIEW[id] || 'timeline');
   const of = site ? `site=${encodeURIComponent(site.id)}` : '';
   const got = useAsync(async () => {
-    const { numbers } = await api.recent(`/phone?${of}`);
+    // Every number, also one turned off in the phone's Trends: that's only about Trends.
+    const { choices: numbers } = await api.recent(`/phone?${of}`);
     // Ad spend isn't a result, and Live is in the left bar.
     const ids = numbers.filter((n) => n.id !== 'live' && n.id !== 'spent').slice(0, MOST);
     const all = await Promise.all(ids.map((n) => api.recent(`/phone/number?metric=${encodeURIComponent(n.id)}&range=${rangeOf(n.id)}&${of}`)

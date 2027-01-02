@@ -6,10 +6,10 @@ import { useData, warm } from './data.js';
 import { Glyph, ICON } from './looks.jsx';
 import { Roll, still, useLeaving } from './motion.jsx';
 import { usePager } from './pager.js';
-import { Behind, Blocked, Trouble } from './states.jsx';
+import { Behind, Blocked, Trouble, Unmeasured } from './states.jsx';
 import { TrendLine } from './TrendLine.jsx';
 import { Did, List, listsFor } from './TrendLists.jsx';
-import { compared, datesAlong, grown, dayMonth, dayName, isYesterday, moved, scaleOf, shortDay, spanOf, unitOf } from './trends.js';
+import { compared, datesAlong, grown, dayMonth, dayName, isYesterday, moved, scaleOf, shortDay, spanOf, shownIn, unitOf } from './trends.js';
 import { say, short } from './words.js';
 
 const LIVE_EVERY = 30_000;
@@ -19,10 +19,12 @@ export const trendPath = ({ site, metric, range }) => (metric === 'live' ? `/pho
   : `/phone/trend?${query({ site, metric, days: spanOf(range) > 28 ? 90 : 28 })}`);
 
 // The numbers a page can show, and the one it shows. `all`: the menu of all sites, until its own is here.
-export function useMenu({ site = 'all', metric = '' }, all) {
-  const menu = useData(`/phone?${query({ site })}`);
+export const menuPath = (site) => `/phone?${query({ site })}`;
+export function useMenu({ site = 'all', metric = '', asked = '' }, all) {
+  const menu = useData(menuPath(site));
   const own = menu.waiting ? null : menu.data;
-  const { numbers = [], sites = [] } = own || all || {};
+  const { sites = [] } = own || all || {};
+  const numbers = shownIn(own || all, asked);
   const id = (is) => numbers.find(is)?.id;
   // Opens on what matters: your first goal, else visits, else what has something to show.
   const first = () => id((n) => n.id.startsWith('goal:') && !n.quiet) || id((n) => n.id === 'visits' && !n.quiet) || id((n) => n.id !== 'live' && !n.quiet) || numbers[0]?.id || '';
@@ -30,11 +32,12 @@ export function useMenu({ site = 'all', metric = '' }, all) {
 }
 
 // `here`: its entry in the stack. `back`: only on one that was opened from another page.
-export function Trends({ here: { site = 'all', metric: chosen, range = '28d', list: first }, all, named, change, ...p }) {
-  const { menu, numbers, name, metric } = useMenu({ site, metric: chosen }, all);
+export function Trends({ here: { site = 'all', metric: chosen, asked, range = '28d', list: first }, all, named, change, ...p }) {
+  const { menu, numbers, name, metric } = useMenu({ site, metric: chosen, asked }, all);
   // A site that was removed.
   useEffect(() => { if (menu.error?.kind === 'validation' && site !== 'all') change({ site: 'all' }); }, [menu.error]);
   if (menu.error && !numbers.length) return <Trouble error={menu.error} retry={menu.retry} />;
+  if (!metric && menu.data && !menu.waiting && !numbers.length) return <Unmeasured name={name && named(name).name} connect={() => p.open({ page: 'connections' })} />;
   if (!metric) return <div class="wait" role="status" aria-label="Loading" />;
   return <Numbers {...p} {...{ site, metric, range, numbers, first }} siteName={name ? named(name).name : 'All your sites'} />;
 }

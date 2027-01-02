@@ -29,6 +29,18 @@ export function Empty({ add }) {
   return <div class="middle"><Owl size={44} /><h1>Nothing connected yet</h1><p>Open {DESK} on your computer and connect Google. Your numbers show up here by themselves.</p></div>;
 }
 
+// A product is there, but nothing counts it yet.
+export function Unmeasured({ name, connect }) {
+  return (
+    <div class="middle">
+      <Owl size={44} />
+      <h1>No numbers{name ? ` for ${name}` : ''} yet</h1>
+      <p>{CAN_SET ? 'Connect what counts its visits, downloads or payments, and they show up here.' : `Open ${DESK} on your computer, go to Connections, and connect what counts its visits, downloads or payments.`}</p>
+      {CAN_SET && <button type="button" class="main" onClick={connect}>More connections</button>}
+    </div>
+  );
+}
+
 export function Trouble({ error, retry }) {
   const signIn = error.kind === 'auth' || error.status === 401;
   return (

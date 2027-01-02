@@ -29,7 +29,9 @@ export function useNav(first) {
     if (a.id !== b.id) {
       left.current.set(a.id, { y: scrollY, on: document.activeElement });
       // News that came in above may have moved the other one.
-      if (viewOf(b.id)) left.current.set(b.id, { ...left.current.get(b.id), y: viewOf(b.id).scrollTop });
+      // One that is about another product now starts at its top.
+      const same = [...was.home, ...was.timeline].includes(b);
+      if (viewOf(b.id)) left.current.set(b.id, { ...left.current.get(b.id), y: same ? viewOf(b.id).scrollTop : 0 });
       const way = pagesOf(was).some((e) => e.id === b.id) ? 'pop' : 'push';
       setSlide(quick || was.tab !== next.tab || still() ? null : { way, other: a });
     }
