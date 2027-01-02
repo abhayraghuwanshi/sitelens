@@ -51,6 +51,8 @@ import { createPlausible, plausibleRoutes } from './plausible.mjs';
 import { createPostHog, posthogRoutes } from './posthog.mjs';
 import { createFly, flyRoutes } from './fly.mjs';
 import { createNetlify, netlifyRoutes } from './netlify.mjs';
+import { cloudflarePagesRoutes, createCloudflarePages } from './cloudflare-pages.mjs';
+import { createPayments, paymentRoutes } from './payments.mjs';
 import { createMentions, mentionRoutes } from './mentions.mjs';
 import { createFirebase, firebaseRoutes } from './firebase.mjs';
 import { createAiSearch, aiSearchRoutes, ENGINES, ENGINE_ON } from './ai-search.mjs';
@@ -184,6 +186,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const cloudflareAnalytics = createCloudflareAnalytics({ store, env, cacheDb, fetchImpl });
   const fly = createFly({ store, env, cacheDb, fetchImpl });
   const netlify = createNetlify({ store, env, cacheDb, fetchImpl });
+  const pages = createCloudflarePages({ store, cacheDb, fetchImpl });
+  const payments = createPayments({ store, fetchImpl });
   // Which repos belong to a site: the same rule Articles and Funnels use (picked
   // for its product, its Vercel project's repo, or homepage set to the site). Cached so the tab stays quick; a changed link list misses.
   const siteRepoCache = new Map(); // site id → { at, linked, value }
@@ -237,6 +241,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   annotations.registerSource('vercel', (q) => vercel.annotations(q));
   annotations.registerSource('fly', (q) => fly.annotations(q));
   annotations.registerSource('netlify', (q) => netlify.annotations(q));
+  annotations.registerSource('cloudflarepages', (q) => pages.annotations(q));
   annotations.registerSource('mentions', (q) => mentions.annotations(q));
   const firebase = createFirebase({ dbPath: join(store.dir, 'firebase.db'), store, getToken: () => auth.token(), bigquery, fetchImpl });
   annotations.registerSource('firebase', (q) => firebase.annotations(q));
@@ -244,7 +249,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const bing = createBing({ dbPath: join(store.dir, 'bing.db'), store, env, fetchImpl });
   const searchHub = createSearchHub({ engines, bing, auth, fetchImpl });
   const journey = createJourney({ store, products, vitals, firebase, mentions, annotations, auth, bing, fetchImpl });
-  const hosting = createHosting({ store, vercel, netlify, fly, firebase, env });
+  const hosting = createHosting({ store, vercel, netlify, pages, fly, firebase, env });
   const outcomes = createOutcomes({ store, products, auth, listingProperty, installDays, hosting, githubDbPath: () => (github.hasDb() ? github.dbPath : null), siteConfig, cacheDb });
   const campaigns = createCampaigns({ auth, siteConfig, store });
   const adDays = createAdDays({ auth, store });
@@ -253,7 +258,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const pageReview = createPageReview({ articles, bing, store, outcomes, cacheDb, onGoalSet: (e) => todos.carryGoal(e) });
   const siteHealth = createSiteHealth({ pageReview, hub: searchHub, vitals });
   const pageJourney = createPageJourney({ engines, outcomes, store, auth, cacheDb });
-  const setup = createProductSetup({ products, store, firebase, vercel, netlify, fly, journey, mentions, outcomes });
+  const setup = createProductSetup({ products, store, firebase, vercel, netlify, fly, pages, journey, mentions, outcomes });
   const history = createCalendarStore({ dbPath: join(store.dir, 'calendar.db'), store, auth, visits: createVisits({ plausible, posthog, cloudflare: cloudflareAnalytics }) });
   const posts = createPosts({ dbPath: join(store.dir, 'posts.db'), store, mentions, auth, history, cacheDb, fetchImpl });
   annotations.registerSource('posts', (q) => posts.annotations(q));
@@ -265,7 +270,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
   const redditCycles = createRedditCycles({ dbPath: join(store.dir, 'reddit-cycles.db'), store, auth, mentions, posts, baseUrl: `http://127.0.0.1:${port}`, env, fetchImpl, mcpFetch: hosted ? (url, init) => selfFetch(handle, url, init) : fetchImpl });
   const customMetrics = createCustomMetrics({ store, siteConfig, env, fetchImpl, hosted });
   const databases = createDatabases({ store, metrics: customMetrics, env, fetchImpl, hosted });
-  const automaticJobs = createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly, plausible, netlify });
+  const automaticJobs = createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly, plausible, netlify, pages, payments });
   const timelineJobs = createTimelineJobs({ store, github, metrics: customMetrics, automaticJobs, fetchImpl,
     // Your repos to pick from, the site's own first.
     repos: async (siteId) => {
@@ -273,13 +278,16 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       const own = (await siteRepoScope(await store.site(siteId))).repos.filter((name) => all.includes(name));
       return [...own, ...all.filter((name) => !own.includes(name))];
     } });
+  // What people paid you counts like the numbers you add yourself.
+  const moneyAnd = (own, paid) => async (of) => (await Promise.all([own(of), paid(of)])).flat();
+  const ownNumbers = moneyAnd(timelineJobs.forFeed, payments.numbers);
   // Where to add or remove repos on GitHub.
   const githubReposUrl = () => (connect.available('github') ? `https://github.com/apps/${encodeURIComponent(env.GITHUB_APP_SLUG)}/installations/new` : '');
   const connect = createConnect({ store, env, fetchImpl, baseUrl: env.STUDIO_HOST ? `https://${env.STUDIO_HOST}` : `http://127.0.0.1:${port}` });
   const supabase = createSupabase({ store, metrics: customMetrics, connect, env, fetchImpl });
-  const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: timelineJobs.series, bingDays: bing.timelineDays });
+  const calendar = createCalendar({ store, ignoredMentions: mentions.ignored, history, annotations, extensions, githubDbPath: () => (github.hasDb() ? github.dbPath : null), adDays, goalDays: outcomes.goalDays, customMetrics, citationDays: aiSearch.citationDays, jobSeries: moneyAnd(timelineJobs.series, payments.series), bingDays: bing.timelineDays });
   // Calendar days are local, so the story's "today" is too.
-  const phone = createPhone({ calendar, history, engines, store, customMetrics, numbers: timelineJobs.forFeed, open: createPhonePublic({ store, calendar, githubDbPath: () => (github.hasDb() ? github.dbPath : null) }) });
+  const phone = createPhone({ calendar, history, engines, store, customMetrics, numbers: ownNumbers, open: createPhonePublic({ store, calendar, githubDbPath: () => (github.hasDb() ? github.dbPath : null) }) });
   const trends = createPhoneTrend({ phone, calendar });
   const links = createLinks({ store, auth, cache: createCache({ db: cacheDb, name: 'links', staleFor: cacheDb ? STALE_FOR : 0 }) });
   // Host → when its newest deploy of the last two days went live.
@@ -293,7 +301,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     }
     return out;
   }
-  const feed = createFeed({ sales: appStore.sales, costs: createCosts({ hosting, databases }), numbers: timelineJobs.forFeed, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
+  const feed = createFeed({ sales: appStore.sales, costs: createCosts({ hosting, databases }), numbers: ownNumbers, loose: payments.loose, warnings: () => alerts.warnings(), links, posts, store, products, extensions, calendar, outcomes, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneNews = createPhoneNews({ feed, calendar, store });
   const phoneHome = createPhoneHome({ feed, calendar, store, products, metrics: customMetrics, history, uptime: createUptime({ dbPath: () => vitals.dbPath }), registeredOn: journey.registeredOn, posts, githubDbPath: () => (github.hasDb() ? github.dbPath : null) });
   const phoneSetup = createPhoneSetup({
@@ -310,7 +318,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
       sync: () => github.sync(),
     },
   });
-  const phoneConnect = createPhoneConnect({ store, connect, env, metrics: customMetrics, vercel, netlify, fly, plausible, posthog, cloudflare: cloudflareAnalytics, bing, appStore, posts });
+  const phoneConnect = createPhoneConnect({ store, connect, env, metrics: customMetrics, vercel, netlify, pages, fly, plausible, posthog, cloudflare: cloudflareAnalytics, bing, appStore, payments, posts });
   const phoneLens = createPhoneLens({ calendar, store, auth, links });
   const story = createStory({ calendar, today: () => localDay() });
   const todos = createTodos({ store, annotations, context: createTodoContext({ calendar, engines, outcomes, store, today: () => localDay() }) });
@@ -381,6 +389,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     ...cloudflareRoutes({ cloudflareAnalytics, store }),
     ...flyRoutes({ fly, store }),
     ...netlifyRoutes({ netlify, store }),
+    ...cloudflarePagesRoutes({ pages, store }),
+    ...paymentRoutes({ payments }),
     ...firebaseRoutes({ firebase }),
     ...aiSearchRoutes({ aiSearch, siteOr404 }),
     ...analystRoutes({ analyst, siteOr404 }),
@@ -507,6 +517,8 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
         cloudflare: await cloudflareAnalytics.status().then((c) => ({ source: c.tokenSource, error: c.lastError || '' })).catch(() => ({ source: '' })),
         fly: await fly.status().then((f) => ({ source: f.tokenSource, login: f.login, orgs: f.orgs.length, error: f.lastError })).catch(() => ({ source: '' })),
         netlify: await netlify.status().then((n) => ({ source: n.tokenSource, login: n.login, error: n.lastError })).catch(() => ({ source: '' })),
+        cloudflarePages: await pages.status().then((p) => ({ source: p.tokenSource, error: p.lastError })).catch(() => ({ source: '' })),
+        payments: Object.fromEntries(await Promise.all(payments.keys.map(async (key) => [key, await payments.status(key)]))),
         appStore: await appStore.status(),
         // Each tracked extension or app, as its own row on Connections.
         extensions: {
@@ -993,7 +1005,7 @@ export function createApp({ store = createStore(), port = 4318, env = process.en
     return serveStatic(url.pathname, res, dataTag);
   }
 
-  return { handle, store, auth, todos, engines, extensions, appStore, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, hosting, databases, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs };
+  return { handle, store, auth, todos, engines, extensions, appStore, github, annotations, vitals, alerts, vercel, plausible, posthog, cloudflareAnalytics, fly, netlify, hosting, databases, mentions, firebase, posts, bing, aiSearch, redditCycles, calendar, history, customMetrics, timelineJobs, payments };
 }
 
 // Calls handle() as if over HTTP and returns a fetch Response.
@@ -1124,6 +1136,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const app = createApp({ port });
   app.extensions.start();
   app.appStore.start();
+  app.payments.start();
   app.github.start();
   app.vitals.start();
   app.alerts.start();

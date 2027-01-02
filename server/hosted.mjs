@@ -245,7 +245,7 @@ export function createGateway({
     if (!app) {
       app = createUserApp(user);
       // A browser's folder opens only while it's here, so nothing runs in the background for it.
-      if (startJobs && !user.browser) for (const job of ['extensions', 'appStore', 'github', 'vitals', 'alerts', 'mentions', 'firebase', 'hosting', 'databases', 'posts', 'bing', 'aiSearch', 'redditCycles', 'history', 'timelineJobs']) app[job]?.start?.();
+      if (startJobs && !user.browser) for (const job of ['extensions', 'appStore', 'payments', 'github', 'vitals', 'alerts', 'mentions', 'firebase', 'hosting', 'databases', 'posts', 'bing', 'aiSearch', 'redditCycles', 'history', 'timelineJobs']) app[job]?.start?.();
       apps.set(user.id, app);
     }
     return app;
@@ -978,7 +978,7 @@ export function createGateway({
     // Here only to view: their own app answers reads, and can't connect or change anything.
     if (!invited) {
       const read = req.method === 'GET' || req.method === 'HEAD';
-      const reaching = /^\/(api\/)?(auth|connect|google|github|vercel|plausible|posthog|cloudflare|supabase|mcp|bing\/auth|extensions|app-store)(\/|$)/.test(url.pathname);
+      const reaching = /^\/(api\/)?(auth|connect|google|github|vercel|plausible|posthog|cloudflare|cloudflare-pages|payments|supabase|mcp|bing\/auth|extensions|app-store)(\/|$)/.test(url.pathname);
       if (!read || reaching) return jsonOut(res, 403, VIEW_ONLY);
     }
     return appFor(user).handle(req, res);

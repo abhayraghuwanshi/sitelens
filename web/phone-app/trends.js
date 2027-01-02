@@ -15,7 +15,7 @@ export const RANGES = [['7d', '7 days', 7], ['28d', '28 days', 28], ['90d', '3 m
 export const spanOf = (range) => (RANGES.find(([id]) => id === range) || RANGES[1])[2];
 
 // "26 went live": a goal's name reads on from its number. "GA signup" keeps its capitals.
-const lower = (s = '') => (/^(?!App Store)[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const lower = (s = '') => (/^(?!App Store|Stripe|Dodo Payments|Polar|Paddle)[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 export const unitOf = (data, name, v) => data.unit[v === 1 ? 0 : 1] || lower(name);
 
 // A running total (people using it, stars) against where it stood on the first day on the line.

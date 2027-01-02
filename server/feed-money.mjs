@@ -2,7 +2,7 @@
 // run), and a post of its own for a day that brought far more than usual, or for a bill.
 //
 // A flow is money that came in or went out, day by day:
-//   { id, dir: 'in' | 'out', name, told (its name in a post of its own), sub, product, currency, days: Map(date → amount), through, source, via, link, open }
+//   { id, dir: 'in' | 'out', name, told (its name in a post of its own), sub, product (null when no website has it), currency, days: Map(date → amount), through, source, via, link, open }
 // `through` is the last day its source has told. A cost is what keeps things running, which isn't told per day:
 //   { id, name, sub, amount, currency, kind: 'estimate' | 'month' | 'charged' | 'invoice', day, via, link }
 // Currencies are never added together.
@@ -65,7 +65,7 @@ export function moneyWeek({ flows = [], costs = [] }, { today, own = false }) {
   // One coin a dollar: what came in, else what went out. Two currencies don't make one pile.
   const [pile, ...more] = got.length ? got : ins.length ? [] : outs.length ? spent : monthly;
   const { art = null, say = '' } = (pile && !more.length && coins(pile[1], pile[0])) || {};
-  const row = (f) => ({ id: f.id, title: f.name, sub: own && f.sub === f.product.label ? '' : f.sub, value: moneyText(over(f, end), f.currency), link: f.link, open: f.open || null });
+  const row = (f) => ({ id: f.id, title: f.name, sub: own && f.sub === f.product?.label ? '' : f.sub, value: moneyText(over(f, end), f.currency), link: f.link, open: f.open || null });
   const quiet = !ins.length && !outs.length;
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   return {
@@ -109,10 +109,10 @@ export function adFlows(card, { days = [], currency = '' }, last) {
   })).filter((f) => [...f.days.values()].some(Boolean));
 }
 
-// The numbers of your own that are money which came in (timeline-jobs.mjs). A total isn't: it only stands.
+// The numbers of your own that are money which came in (timeline-jobs.mjs), and what people paid you (payments.mjs). A total isn't: it only stands.
 export const ownFlows = (numbers, productOf) => numbers.filter((n) => n.currency && n.counts && productOf(n.siteId)).map((n) => ({
   id: `job:${n.id}`, dir: 'in', name: n.label, sub: productOf(n.siteId).label, product: productOf(n.siteId), currency: n.currency, source: n.source, via: n.via, metric: `job:${n.id}`,
-  days: new Map(Object.entries(n.points || {})), through: n.whole, link: `#/site/${encodeURIComponent(n.siteId)}/jobs?job=${encodeURIComponent(`job:${n.id}`)}`, open: openNumber(n.siteId, `job:${n.id}`),
+  days: new Map(Object.entries(n.points || {})), through: n.whole, link: n.link || `#/site/${encodeURIComponent(n.siteId)}/jobs?job=${encodeURIComponent(`job:${n.id}`)}`, open: openNumber(n.siteId, `job:${n.id}`),
 }));
 
 // `sales`: appStore.sales() of one app, one per currency.

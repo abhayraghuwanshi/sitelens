@@ -13,8 +13,10 @@ export const PLACES = [
   { id: 'posts', brand: 'x', label: 'Your accounts', fact: 'What you post on X, Reddit and others, and what people say under it', add: 'accounts' },
   { id: 'vercel', label: 'Vercel', fact: 'Each deploy, on the day it ships', part: 'hosting' },
   { id: 'netlify', label: 'Netlify', fact: 'Each deploy, failed ones too', href: '#/account?i=netlify' },
+  { id: 'cloudflarepages', label: 'Cloudflare Pages', fact: 'Each deploy, failed ones too', href: '#/account?i=cloudflarepages' },
   { id: 'fly', label: 'Fly.io', fact: 'Each release, on the day it ships', href: '#/account?i=fly' },
   { id: 'firebase', label: 'Firebase App Hosting', fact: 'Each rollout, on the day it ships', part: 'hosting' },
+  ...[['stripe', 'Stripe'], ['dodo', 'Dodo Payments'], ['polar', 'Polar'], ['paddle', 'Paddle']].map(([id, label]) => ({ id, label, fact: 'What people pay you, less refunds', href: `#/account?i=${id}` })),
 ];
 const COUNTS_VISITS = ['analytics', ...PLACES.filter((p) => p.instead).map((p) => p.id)];
 

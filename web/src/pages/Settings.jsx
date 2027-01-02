@@ -22,6 +22,8 @@ import { AppStoreSettings } from './settings/AppStoreSettings.jsx';
 import { PostHogSettings } from './settings/PostHogSettings.jsx';
 import { FlySettings } from './settings/FlySettings.jsx';
 import { NetlifySettings } from './settings/NetlifySettings.jsx';
+import { CloudflarePagesSettings } from './settings/CloudflarePagesSettings.jsx';
+import { PaymentSettings } from './settings/PaymentSettings.jsx';
 import { FirebaseSettings } from './settings/FirebaseSettings.jsx';
 import { MentionsSettings } from './settings/MentionsSettings.jsx';
 import { Activity } from '../next/Activity.jsx';
@@ -52,6 +54,11 @@ const PANELS = {
   posthog: { title: 'PostHog', render: () => <PostHogSettings /> },
   fly: { title: 'Fly.io', render: () => <FlySettings /> },
   netlify: { title: 'Netlify', render: () => <NetlifySettings /> },
+  cloudflarepages: { title: 'Cloudflare Pages', render: () => <CloudflarePagesSettings /> },
+  stripe: { title: 'Stripe', render: () => <PaymentSettings key="stripe" service="stripe" label="Stripe restricted key" placeholder="rk_live_…" /> },
+  dodo: { title: 'Dodo Payments', render: () => <PaymentSettings key="dodo" service="dodo" label="Dodo Payments API key" placeholder="Paste your live API key" /> },
+  polar: { title: 'Polar', render: () => <PaymentSettings key="polar" service="polar" label="Polar access token" placeholder="polar_oat_…" /> },
+  paddle: { title: 'Paddle', render: () => <PaymentSettings key="paddle" service="paddle" label="Paddle API key" placeholder="pdl_live_…" /> },
   metrics: { title: 'Databases', render: ({ state, params, onChange }) => <CustomMetricsSettings key={`${params.get('source')}:${params.get('edit')}`} sites={state.sites} params={params} onChange={onChange} /> },
   mentions: { title: 'Mentions', render: () => <MentionsSettings /> },
   pagespeed: { title: 'PageSpeed & CrUX', render: () => <SiteHealthCard /> },

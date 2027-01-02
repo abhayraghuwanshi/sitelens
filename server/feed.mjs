@@ -207,7 +207,7 @@ function onlyThing({ extensionIds = [], repos = [] }) {
 const EVERY = { key: 'all', label: 'All products', site: '', host: '' };
 const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function createFeed({ store, products, extensions, calendar, outcomes, links = null, posts = null, numbers = async () => [], sales = async () => [], costs = async () => [], warnings = async () => [], githubDbPath = () => null, today = () => localDay() }) {
+export function createFeed({ store, products, extensions, calendar, outcomes, links = null, posts = null, numbers = async () => [], sales = async () => [], loose = async () => [], costs = async () => [], warnings = async () => [], githubDbPath = () => null, today = () => localDay() }) {
   // `of`: one product's own feed, 'site:<id>' or 'product:<id>'. Without it, every product's. `people`: with
   // the people behind the numbers, which the phone's Home finds for itself.
   async function get({ of = '', people = false } = {}) {
@@ -261,7 +261,7 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
     // Whose post it is; on one product's own feed only its own count.
     const cardOf = (p) => { const found = bySite.get(p.site) || siteless.find((x) => x.product.id === p.product)?.card || null; return !of || found?.key === card.key ? found : undefined; };
 
-    const [happened, pulls, issues, shared, perSite, perProduct, perRepo, counted, added, sold, bills] = await Promise.all([
+    const [happened, pulls, issues, shared, perSite, perProduct, perRepo, counted, added, sold, bills, unplaced] = await Promise.all([
       calendar.events({ from, to, site: sites.length && of ? ofId : 'all' }).catch(failed('Events')),
       path ? Promise.resolve().then(() => githubPulls(path, from, to)).catch(failed('GitHub')) : [],
       path ? Promise.resolve().then(() => githubIssues(path, from, to)).catch(failed('GitHub')) : [],
@@ -287,11 +287,12 @@ export function createFeed({ store, products, extensions, calendar, outcomes, li
       Promise.all(tracked.filter((x) => String(x.id).startsWith('ios-')).map((x) => ({ x, product: ownerOf({ type: 'ext', id: x.id }) })).filter(({ product }) => product)
         .map(async ({ x, product }) => saleFlows(x, product, await sales(x.id, from, last)))).then((x) => x.flat()).catch(failed('App Store')),
       costs(sites).catch(failed('Costs')),
+      of ? [] : loose().catch(failed('Payments')), // payments no website has
     ]);
     const sample = of && sites[0]?.demo ? sampleMoney(card, { from, last }) : { flows: [], costs: [] };
     const paid = [...bills || [], ...sample.costs];
     const visits = new Map(counted.map(([key, got]) => [key, got.days || []]));
-    const flows = [...sold || [], ...sample.flows, ...ownFlows(added || [], (id) => bySite.get(id)), ...sites.flatMap((s) => adFlows(bySite.get(s.id), counted.find(([key]) => key === `site:${s.id}`)[1], last))];
+    const flows = [...sold || [], ...unplaced || [], ...sample.flows, ...ownFlows(added || [], (id) => bySite.get(id)), ...sites.flatMap((s) => adFlows(bySite.get(s.id), counted.find(([key]) => key === `site:${s.id}`)[1], last))];
     const all = [...perSite, ...perProduct];
     const results = [...all, ...perRepo].flatMap(({ card, once }) => {
       // Deploys and pull requests have their own entries.

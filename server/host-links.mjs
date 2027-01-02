@@ -1,4 +1,4 @@
-// Which of a host's projects a site uses: Vercel projects, Netlify sites or Fly.io apps.
+// Which of a host's projects a site uses: Vercel projects, Netlify sites, Cloudflare Pages projects or Fly.io apps.
 // A site can use several from one account, such as a website and an API.
 
 // What a host calls its projects, as saved on a product: `many` is the list, `one` how a single pick used to be saved.
@@ -6,7 +6,11 @@ export const HOST_LINKS = {
   vercel: { many: 'projectIds', one: 'projectId' },
   netlify: { many: 'siteIds', one: 'siteId' },
   fly: { many: 'apps', one: 'app' },
+  'cloudflare-pages': { many: 'projects', one: 'project' },
 };
+
+// A Cloudflare Pages project has no id of its own to ask with: "account/name".
+export const PAGES_PROJECT = /^[a-f0-9]{32}\/[a-z0-9][a-z0-9-]{0,62}$/;
 
 const bareHost = (h) => String(h || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^www\./, '');
 

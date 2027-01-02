@@ -6,7 +6,7 @@
 //                                        aren't in Kauzl yet; `apps`: the same for a store, and `looking` while it's asked
 //   POST /api/phone/connections/<key>    { values }: checks the key with the service, then saves it
 //   POST /api/phone/connections/<key>/off
-//   POST /api/phone/connections/<key>/match   { site, id }: '' is "not there"
+//   POST /api/phone/connections/<key>/match   { site, id }: '' is "not there". { site, ids } where a website can have several (`many`)
 //   POST /api/phone/databases            { platform, kind, name, config, secret, sites }: read once, then saved.
 //                                        kind 'supabase' is a project picked after signing in (supabase.mjs)
 //   POST /api/phone/databases/remove     { id }
@@ -14,7 +14,9 @@
 //   POST /api/phone/accounts             { platform, handle }: '' takes it out
 
 import { placed } from './host-links.mjs';
+import { pagesHosts } from './cloudflare-pages.mjs';
 import { netlifyHosts } from './netlify.mjs';
+import { PROVIDERS } from './payment-providers.mjs';
 import { PLATFORMS as PLACES } from './posts.mjs';
 import { ValidationError } from './store.mjs';
 import { vercelHosts } from './vercel.mjs';
@@ -24,7 +26,7 @@ const POSTHOG = { us: 'https://us.posthog.com', eu: 'https://eu.posthog.com' };
 
 // status → { source, who, error }, where source is '' (off), 'env' (set on the server) or how it was saved.
 // choices → what a website can be there, with its addresses in `hosts` where a new one can be added from it; picked → site id → { ids, hand }.
-function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, cloudflare, bing, appStore }) {
+function servicesOf({ store, env, vercel, netlify, pages, fly, plausible, posthog, cloudflare, bing, appStore, payments }) {
   const bySite = (found, ids) => Object.fromEntries(Object.entries(found).map(([id, m]) => [id, { ids: ids(m).filter(Boolean), hand: Boolean(m.manual) }]));
   const said = (s) => ({ source: s.tokenSource ?? s.keySource ?? s.source ?? '', who: s.login || '', error: s.lastError || s.error || '' });
   return {
@@ -43,6 +45,14 @@ function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, clou
       choices: async (o) => (await netlify.sites(o)).map((s) => ({ id: s.id, name: s.name, hosts: netlifyHosts(s) })),
       picked: async (sites) => bySite(await netlify.matches(sites), (m) => m.siteIds || []),
       match: (site, id) => netlify.setMatch(site, id ? [id] : []),
+    },
+    cloudflarepages: {
+      name: 'Cloudflare Pages', needs: ['token'],
+      status: async () => said(await pages.status()),
+      save: (v) => pages.saveToken(v.token), off: () => pages.saveToken(''),
+      choices: async (o) => (await pages.projects(o)).map((p) => ({ id: p.id, name: p.name, hosts: pagesHosts(p) })),
+      picked: async (sites) => bySite(await pages.matches(sites), (m) => m.projects || []),
+      match: (site, id) => pages.setMatch(site, id ? [id] : []),
     },
     fly: {
       name: 'Fly.io', needs: ['token'],
@@ -94,6 +104,14 @@ function servicesOf({ store, env, vercel, netlify, fly, plausible, posthog, clou
       picked: async (sites) => bySite(await cloudflare.matches(sites), (m) => [m.siteId]),
       match: (site, id) => cloudflare.setMatch(site, id),
     },
+    // What each website sells there, in place of which project it is.
+    ...Object.fromEntries(Object.entries(PROVIDERS).map(([key, p]) => [key, {
+      name: p.name, needs: ['token'],
+      status: async () => said(await payments.status(key)),
+      save: (v) => payments.connect(key, v.token), off: () => payments.disconnect(key),
+      page: () => payments.page(key),
+      match: (site, ids) => payments.setMatch(key, site, ids), many: true,
+    }])),
   };
 }
 
@@ -130,7 +148,7 @@ export function createPhoneConnect({ store, connect, metrics, posts, env = {}, s
     const named = (id) => found.choices.find((c) => c.id === id)?.name || id;
     const usedBy = Object.fromEntries(Object.entries(found.picked).map(([id, m]) => [id, m.ids]));
     const more = placed(found.choices, sites, usedBy, (c) => c.hosts || []).filter((c) => c.host && !c.sites.length).map(({ id, name, host }) => ({ id, name, host }));
-    return { ...now, always: Boolean(it.always), choices: found.choices.map(({ id, name }) => ({ id, name })), more, sites: sites.map((s) => ({ id: s.id, name: s.label || s.host, ids: found.picked[s.id]?.ids || [], as: (found.picked[s.id]?.ids || []).map(named) })) };
+    return { ...now, always: Boolean(it.always), many: Boolean(it.many), looking: Boolean(found.looking), made: found.made || null, choices: found.choices.map(({ id, name }) => ({ id, name })), more, sites: sites.map((s) => ({ id: s.id, name: s.label || s.host, ids: found.picked[s.id]?.ids || [], as: (found.picked[s.id]?.ids || []).map(named) })) };
   }
 
   async function save(key, given = {}) {
@@ -142,12 +160,13 @@ export function createPhoneConnect({ store, connect, metrics, posts, env = {}, s
     return one(key, true);
   }
 
-  async function match(key, { site, id = '' } = {}) {
+  async function match(key, { site, id = '', ids = [id] } = {}) {
     const it = the(key);
     if (!it.match || !(await own()).some((s) => s.id === site)) throw new ValidationError('That website was removed.');
     const now = await one(key);
-    if (id ? !now.choices.some((c) => c.id === id) : it.always) throw new ValidationError(`Pick one ${it.name} has.`);
-    await it.match(site, text(id));
+    const wanted = [ids].flat().map(text).filter(Boolean);
+    if (wanted.length ? wanted.some((x) => !now.choices.some((c) => c.id === x)) || (wanted.length > 1 && !it.many) : it.always) throw new ValidationError(`Pick one ${it.name} has.`);
+    await it.match(site, it.many ? wanted : wanted[0] || '');
     return one(key);
   }
 

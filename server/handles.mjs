@@ -37,7 +37,7 @@ export function eventHandles({ kind, source = '', label = '', url = '' }) {
   if (kind === 'claude') return ['claude'];
   if (kind === 'note' || kind === 'custom') return ['you'];
   if (kind === 'ad') return known([slug(/^(\w+) Ads:/.exec(label)?.[1] ? `${/^(\w+) Ads:/.exec(label)[1]}ads` : '')]);
-  if (['vercel', 'netlify', 'fly', 'firebase', 'github'].includes(source)) return [source];
+  if (['vercel', 'netlify', 'cloudflarepages', 'fly', 'firebase', 'github'].includes(source)) return [source];
   if ((kind === 'post' || kind === 'mention') && !url && /^(Show|Ask|Tell|Launch) HN: /.test(label)) return ['hackernews'];
   if (kind === 'post' || kind === 'mention') return known([ofUrl(url) || slug(/^(?:Your )?([\w. ]+?)(?: post)?: /.exec(label)?.[1] || '')]);
   // A deploy's own address is your site's, so only a service we know counts.

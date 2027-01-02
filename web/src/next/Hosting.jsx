@@ -32,10 +32,10 @@ export function Hosting({ range, params }) {
     return site ? (
       <div class="state">
         <h3>No host linked to this site</h3>
-        <p>Link its Vercel, Netlify, Fly.io or Firebase project to see its deploys and cost here.</p>
+        <p>Link its Vercel, Netlify, Cloudflare Pages, Fly.io or Firebase project to see its deploys and cost here.</p>
         <a class="btn" href={settings(site)}>Link a host</a> <a class="btn ghost" href="#/hosting">All hosting</a>
       </div>
-    ) : <Empty title="No hosting yet">Link a site’s Vercel, Netlify, Fly.io or Firebase project in the site’s settings, and it shows here.</Empty>;
+    ) : <Empty title="No hosting yet">Link a site’s Vercel, Netlify, Cloudflare Pages, Fly.io or Firebase project in the site’s settings, and it shows here.</Empty>;
   }
 
   const item = params.get('item') || '';

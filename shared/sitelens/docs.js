@@ -28,6 +28,29 @@ const GOOGLE_COMMANDS = [
 
 const stop = (where, what = 'a sign-in') => ({ title: 'To stop it', text: `Press Disconnect or Remove on its page in Kauzl. Then take ${what} away in ${where} too.` });
 
+// A payment service's guide: what differs between them is how to make the key.
+const payments = ({ key, slug, title, steps, reads, fixes = [] }) => ({
+  key, slug, group: 'Your numbers', brand: key, title,
+  intro: `What people pay you each day through ${title}, next to the visits that led there.`,
+  gets: [
+    'Money that came in each day, less refunds, on Home and in Trends',
+    'A post when a day brings far more than usual',
+    'Each site’s own money, if you have several',
+  ],
+  sample: { title: 'You made $240', text: '$90 more than the week before.', line: [20, 25, 15, 30, 40, 50, 60] },
+  ways: [{ title: 'With a read-only key', sub: 'About two minutes.', steps: [...steps, { title: 'Paste it in Kauzl', body: 'Kauzl checks the key, then reads the last 90 days.' }, { title: 'Say what each site sells', body: 'With one site, everything is its. With several, a product named like a site is matched to it, and you pick the rest.' }] }],
+  sees: [
+    { title: 'It reads', text: reads },
+    { title: 'It keeps', text: 'How much came in each day, for each product and currency. Payments come with names and emails. Kauzl throws those away and never stores them.' },
+    { title: 'To stop it', text: `Press Remove on this page: the key and its numbers are deleted from Kauzl. Then delete the key in ${title} too.` },
+  ],
+  fixes: [
+    ...fixes,
+    { title: `The total isn’t what ${title} pays out`, text: 'Kauzl shows what people paid, less refunds. Fees and tax come off later.' },
+    { title: 'A payment is on another day', text: 'Days are counted in UTC, so a late-night payment can be on the day before or after yours.' },
+  ],
+});
+
 export const DOC_GROUPS = ['Start here', 'Your numbers', 'What you ship', 'Search and AI', 'Everything else'];
 
 export const DOCS = [
@@ -354,6 +377,35 @@ export const DOCS = [
     ],
   },
   {
+    key: 'cloudflarepages', slug: 'cloudflare-pages', group: 'What you ship', brand: 'cloudflarepages', title: 'Cloudflare Pages',
+    intro: 'Production deploys, including the ones that failed, next to the traffic that followed.',
+    gets: [
+      'Every production deploy as a moment in the site’s Trends',
+      'Failed deploys too, so you notice before your visitors do',
+      'Your Pages projects, matched to your sites by domain',
+    ],
+    sample: { title: 'A deploy failed', text: '“Update the pricing page” didn’t build. Your site still shows the version before it.' },
+    ways: [
+      {
+        title: 'With an API token', sub: 'About two minutes.',
+        steps: [
+          { title: 'Create a custom token', body: 'My Profile → API Tokens → Create Token → Custom token.', href: 'https://dash.cloudflare.com/profile/api-tokens', cta: 'Cloudflare tokens' },
+          { title: 'Give it two permissions', body: 'Account → Cloudflare Pages → Read, and Account → Account Settings → Read. The second is how Kauzl finds your projects.' },
+          { title: 'Paste it in Kauzl', body: 'Press Save. Each project is matched to a site by domain. Pick one by hand if it guessed wrong.' },
+        ],
+      },
+    ],
+    sees: [
+      { title: 'It can read', text: 'Your accounts’ names, and your Pages projects and their deploys.' },
+      { title: 'It can’t', text: 'Deploy, or change a project, your DNS or any setting. Both permissions are read-only.' },
+      stop('Cloudflare', 'the token'),
+    ],
+    fixes: [
+      { title: 'I already connected Cloudflare', text: 'That one is for Web Analytics, and can’t read Pages. Add the Cloudflare Pages permission to its token and you can use the same one here.' },
+      { title: 'My previews don’t show', text: 'Only production deploys do. Previews stay out, so Trends shows what visitors saw.' },
+    ],
+  },
+  {
     key: 'netlify', slug: 'netlify', group: 'What you ship', brand: 'netlify', title: 'Netlify',
     intro: 'Production deploys, including the ones that failed, next to the traffic that followed.',
     gets: [
@@ -481,6 +533,25 @@ export const DOCS = [
     ],
     more: { href: 'https://kauzl.com/guides/multiple-apps-app-store-connect/', label: 'Seeing all your apps in one place' },
   },
+  payments({
+    key: 'stripe', slug: 'stripe', title: 'Stripe', reads: 'Charges, refunds, paid invoices, checkouts and your list of products.',
+    steps: [{ title: 'Create a restricted key', body: 'Developers → API keys → Create restricted key, with test mode off. Set Charges and Refunds, Invoices, Checkout Sessions, and Products to Read.', href: 'https://dashboard.stripe.com/apikeys', cta: 'Stripe API keys' }],
+    fixes: [{ title: 'Money isn’t on the right product', text: 'A payment made without an invoice or a checkout doesn’t say what it was for. It counts for the site that has everything in Stripe.' }],
+  }),
+  payments({
+    key: 'dodo', slug: 'dodo-payments', title: 'Dodo Payments', reads: 'Payments, refunds and your list of products.',
+    steps: [{ title: 'Create an API key', body: 'Switch to Live Mode, then Developer → API Keys. Choose Read-only reporting.', href: 'https://app.dodopayments.com/developer/api-keys', cta: 'Dodo Payments keys' }],
+    fixes: [{ title: 'It says the key isn’t accepted', text: 'Keys made in Test Mode don’t work here. Make one in Live Mode.' }],
+  }),
+  payments({
+    key: 'polar', slug: 'polar', title: 'Polar', reads: 'Orders, refunds and your list of products.',
+    steps: [{ title: 'Create an access token', body: 'In your organization’s settings. Turn on `orders:read`, `products:read` and `refunds:read`.', href: 'https://polar.sh/to/dashboard/settings/access-tokens', cta: 'Polar tokens' }],
+  }),
+  payments({
+    key: 'paddle', slug: 'paddle', title: 'Paddle', reads: 'Transactions, refunds, chargebacks and your list of products.',
+    steps: [{ title: 'Create an API key', body: 'Developer Tools → Authentication → API keys, in your live account. Set Transactions, Adjustments and Products to Read.', href: 'https://vendors.paddle.com', cta: 'Paddle' }],
+    fixes: [{ title: 'It stopped working after a while', text: 'Paddle’s keys have an expiry date. Make a new key and press Replace here. Your numbers stay.' }],
+  }),
   {
     key: 'bing', slug: 'bing-webmaster-tools', group: 'Search and AI', brand: 'bing', title: 'Bing Webmaster Tools',
     intro: 'Bing clicks and searches. DuckDuckGo, Copilot and ChatGPT search use Bing’s index too.',

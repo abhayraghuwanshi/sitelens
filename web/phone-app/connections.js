@@ -2,6 +2,12 @@
 // Order here is the order in the list. `server/phone-connect.mjs` does the rest.
 const token = (label = 'Access token', more = {}) => ({ key: 'token', label, secret: true, ...more });
 
+// A service people pay you through. `there`: what its websites' list and picker say, in place of a project's words.
+const paid = (name, key) => ({
+  group: 'Payments', about: 'What people pay you each day', gives: 'See what people pay you each day, beside your visits, so you can see what brought it. Kauzl keeps the amounts, never who paid.', key,
+  there: { title: 'What each website sells', note: 'Tap a website to change what it sells.', ask: `What does it sell in ${name}?`, none: 'Nothing here' },
+});
+
 export const SERVICES = {
   plausible: {
     group: 'Visits', about: 'Visits, for websites that use Plausible', gives: 'See who visits your websites, where they come from and what they read, for websites without Google Analytics.', signIn: 'Continue with Plausible', after: 'Plausible asks if Kauzl may read your websites and their numbers.',
@@ -29,10 +35,19 @@ export const SERVICES = {
     group: 'Hosting', about: 'When your website went live', gives: 'Each time you put out a new version, it shows up beside your numbers, so you can see what it changed.', signIn: 'Continue with Netlify', after: 'Netlify asks if Kauzl may see your websites.',
     key: { steps: ['In Netlify, open User settings, then Applications.', 'Under Personal access tokens, make a new one.'], href: 'https://app.netlify.com/user/applications#personal-access-tokens', open: 'Open Netlify', fields: [token()] },
   },
+  cloudflarepages: {
+    group: 'Hosting', about: 'When your website went live', gives: 'Each time you put out a new version, it shows up beside your numbers, so you can see what it changed.',
+    key: { steps: ['In Cloudflare, open My Profile, then API Tokens, and create a custom token.', 'Give it two permissions, both Read: Cloudflare Pages and Account Settings.'], href: 'https://dash.cloudflare.com/profile/api-tokens', open: 'Open Cloudflare', fields: [token('API token')] },
+    none: 'Cloudflare Pages has no projects for this account yet.',
+  },
   fly: {
     group: 'Hosting', about: 'When your app went live', gives: 'Each time you put out a new version, it shows up beside your numbers, so you can see what it changed.',
     key: { steps: ['In Fly.io, open Tokens and make one.', 'A read-only token is enough. In a terminal: fly tokens create readonly personal'], href: 'https://fly.io/dashboard/personal/tokens', open: 'Open Fly.io', fields: [token('Token')] },
   },
+  stripe: paid('Stripe', { steps: ['In Stripe, open Developers, then API keys, and create a restricted key.', 'Set these to Read: Charges and Refunds, Invoices, Checkout Sessions, and Products.'], href: 'https://dashboard.stripe.com/apikeys', open: 'Open Stripe', fields: [token('Restricted key', { hint: 'rk_live_…' })] }),
+  dodo: paid('Dodo Payments', { steps: ['In Dodo Payments, switch to Live Mode. Then open Developer, and API Keys.', 'Make a key and choose Read-only reporting.'], href: 'https://app.dodopayments.com/developer/api-keys', open: 'Open Dodo Payments', fields: [token('API key')] }),
+  polar: paid('Polar', { steps: ['In Polar, open your organization’s settings and make an access token.', 'Turn on three scopes: orders:read, products:read and refunds:read.'], href: 'https://polar.sh/to/dashboard/settings/access-tokens', open: 'Open Polar', fields: [token('Access token', { hint: 'polar_oat_…' })] }),
+  paddle: paid('Paddle', { steps: ['In Paddle, open Developer Tools, then Authentication, and make an API key.', 'Set these to Read: Transactions, Adjustments and Products. It stops working on its expiry date, so pick a late one.'], href: 'https://vendors.paddle.com', open: 'Open Paddle', fields: [token('API key', { hint: 'pdl_live_…' })] }),
   appstore: {
     group: 'Stores', about: 'Downloads and sales from Apple', gives: 'See how many people download your iPhone apps each day. Apple sends each day’s number the day after.',
     none: 'Apple’s reports have no apps yet. An app shows up here the day after its first download.',
@@ -56,7 +71,13 @@ export const keyIdOf = (name) => /AuthKey_([A-Z0-9]{8,14})(?![A-Z0-9])/i.exec(na
 export const stateOf = (s, about) => (s.on ? (s.error ? 'Needs another look' : 'Connected') : about);
 
 // What one of your websites is over there: "tabs", "tabs and 1 more", or that it isn't.
-export const thereAs = (site) => (!site.as.length ? 'Not found there' : site.as.length === 1 ? site.as[0] : `${site.as[0]} and ${site.as.length - 1} more`);
+export const thereAs = (site, none = 'Not found there') => (!site.as.length ? none : site.as.length === 1 ? site.as[0] : `${site.as[0]} and ${site.as.length - 1} more`);
+
+// What's picked after a tap, where a website can have several: everything, or some, or nothing.
+export const tapped = (ids, id) => (!id ? [] : id === 'all' ? ['all'] : ids.includes(id) ? ids.filter((x) => x !== id) : [...ids.filter((x) => x !== 'all'), id]);
+
+// What came in lately, from a payment service: null until it's read.
+export const madeSaid = (made) => (!made ? '' : made.length ? `${made.join(' and ')} in the last 28 days.` : 'No payments in the last 28 days.');
 
 // What's asked for now: some things only when nothing else answers them.
 export const asked = (fields, values) => fields.filter((f) => !f.when || f.when(values));

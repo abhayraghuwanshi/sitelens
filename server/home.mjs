@@ -57,7 +57,8 @@ const CONNECTIONS = [
     ['GitHub', [['github', 'GitHub']]],
   ],
   [
-    ['Hosting', [['vercel', 'Vercel'], ['netlify', 'Netlify'], ['fly', 'Fly.io'], ['firebase', 'Firebase App Hosting']]],
+    ['Hosting', [['vercel', 'Vercel'], ['netlify', 'Netlify'], ['cloudflarepages', 'Cloudflare Pages'], ['fly', 'Fly.io'], ['firebase', 'Firebase App Hosting']]],
+    ['Payments', [['stripe', 'Stripe'], ['dodo', 'Dodo Payments'], ['polar', 'Polar'], ['paddle', 'Paddle']]],
     ['Databases', [['postgres', 'PostgreSQL'], ['mysql', 'MySQL'], ['cloudflare', 'Cloudflare D1']]],
   ],
   [

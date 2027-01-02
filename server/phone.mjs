@@ -213,7 +213,7 @@ export function createPhone({ calendar, history = null, engines, store, customMe
     const ids = new Set(list.filter((s) => !s.demo).map((s) => s.id));
     const all = (await customMetrics?.list().catch(() => [])) || [];
     const own = await added?.([...ids]).catch(() => []) || [];
-    return [...all.filter((m) => ids.has(m.siteId)).map((m) => ({ id: `metric:${m.id}`, name: m.label })), ...own.map((n) => ({ id: `job:${n.id}`, name: n.label }))];
+    return [...all.filter((m) => ids.has(m.siteId)).map((m) => ({ id: `metric:${m.id}`, name: m.label })), ...own.map((n) => ({ id: `job:${n.id}`, name: (list.length > 1 && n.name) || n.label }))];
   }
 
   // One number per day: [{ date, v }], oldest first. v is null where nothing has been reported yet.

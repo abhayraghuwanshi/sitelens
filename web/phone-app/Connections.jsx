@@ -1,7 +1,7 @@
 // Every other service Kauzl reads from: the list, one of them, and which of your websites is which there.
 import { useState } from 'preact/hooks';
 import { api } from '../src/api.js';
-import { asked, GROUPS, keyIdOf, ready, SERVICES, stateOf, thereAs } from './connections.js';
+import { asked, GROUPS, keyIdOf, madeSaid, ready, SERVICES, stateOf, tapped, thereAs } from './connections.js';
 import { forget, useData } from './data.js';
 import { Databases } from './Databases.jsx';
 import { Glyph, ICON } from './looks.jsx';
@@ -105,16 +105,17 @@ function On({ it, say, go, learned, again }) {
   };
   return (
     <>
-      <p class="set-done" role="status"><b>Connected.</b> {it.who ? `As ${it.who}.` : it.have ? 'Its numbers come in the day after.' : ''}</p>
+      <p class="set-done" role="status"><b>Connected.</b> {it.who ? `As ${it.who}.` : it.have ? 'Its numbers come in the day after.' : madeSaid(it.made)}</p>
+      {it.looking && !it.apps && <p class="note" role="status">Reading your payments. This can take a minute.</p>}
       {it.error && <><Fail say={it.error} /><button type="button" class="wide" onClick={again}>Try again</button></>}
       {it.apps && <Apps it={it} say={say} go={go} />}
       {it.sites && (
         <>
-          <h2>Your websites there</h2>
-          {it.sites.length ? it.choices.length ? <ul>{it.sites.map((s) => <Row key={s.id} name={s.name} sub={thereAs(s)} onClick={() => go('there', { service: it.key, site: s.id })} />)}</ul>
+          <h2>{say.there?.title || 'Your websites there'}</h2>
+          {it.sites.length ? it.choices.length ? <ul>{it.sites.map((s) => <Row key={s.id} name={s.name} sub={thereAs(s, say.there?.none)} onClick={() => go('there', { service: it.key, site: s.id })} />)}</ul>
             : <p class="note">{say.none || `${it.name} has no websites for this account yet.`}</p>
-            : <p class="note">Add a website to Kauzl first, and it’s matched here by its address.</p>}
-          {it.sites.length > 0 && it.choices.length > 0 && <p class="note">Kauzl matched these by address. Tap one that’s wrong.</p>}
+            : <p class="note">{say.there ? 'Add a website to Kauzl, and its money shows beside its visits. Until then it’s on Home.' : 'Add a website to Kauzl first, and it’s matched here by its address.'}</p>}
+          {it.sites.length > 0 && it.choices.length > 0 && <p class="note">{say.there?.note || 'Kauzl matched these by address. Tap one that’s wrong.'}</p>}
         </>
       )}
       {it.more?.length > 0 && (
@@ -153,23 +154,33 @@ export function There({ here: { service, site }, back, changed }) {
   const load = useData(path);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const mine = load.data?.sites?.find((s) => s.id === site);
+  const [now, setNow] = useState(null); // after a tap, where it can be several
+  const many = load.data?.many;
+  const { there } = SERVICES[service];
+  const mine = (now || load.data)?.sites?.find((s) => s.id === site);
   const pick = async (id) => {
     if (busy) return;
     setBusy(id || 'none');
     setError('');
-    try { await api.post(`${path}/match`, { site, id }); forget(path); changed(''); back(); } catch (err) { setError(err.message); setBusy(''); }
+    try {
+      const got = await api.post(`${path}/match`, many ? { site, ids: tapped(mine.ids, id) } : { site, id });
+      forget(path);
+      changed('');
+      if (many) setNow(got); else back();
+    } catch (err) { setError(err.message); }
+    setBusy('');
   };
   const tick = (on) => (on ? <Glyph d={ICON.tick} size={20} width={2.2} /> : <span />);
   return (
     <Page title={mine?.name || ''} back={back}>
       {!mine ? <Wait of={load} what="your websites" /> : (
         <>
-          <h2>Which one is it in {load.data.name}?</h2>
+          <h2>{there?.ask || `Which one is it in ${load.data.name}?`}</h2>
+          {many && load.data.choices.length > 2 && <p class="note">Pick as many as you like.</p>}
           <Fail say={error} />
           <ul>
             {load.data.choices.map((c) => <Row key={c.id} name={c.name} aria-pressed={mine.ids.includes(c.id)} disabled={Boolean(busy)} end={tick(mine.ids.includes(c.id))} onClick={() => pick(c.id)} />)}
-            {!load.data.always && <Row name="None of these" aria-pressed={!mine.ids.length} disabled={Boolean(busy)} end={tick(!mine.ids.length)} onClick={() => pick('')} />}
+            {!load.data.always && <Row name={there?.none || 'None of these'} aria-pressed={!mine.ids.length} disabled={Boolean(busy)} end={tick(!mine.ids.length)} onClick={() => pick('')} />}
           </ul>
         </>
       )}

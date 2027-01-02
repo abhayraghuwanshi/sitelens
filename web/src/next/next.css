@@ -2352,6 +2352,9 @@ label.tl-check input { width: auto; margin: 0; }
   --brand-fly: #7B3BE2;
   --brand-netlify: #00AD9F;
   --brand-plausible: #5850EC;
+  --brand-stripe: #635BFF;
+  --brand-dodo: #C6FE1E;
+  --brand-paddle: #FDDD35;
   --brand-appstore: #0D96F6;
   --brand-firebase: #DD2C00;
   --brand-mongodb: #47A248;
@@ -2661,6 +2664,8 @@ table.data.site-table th:first-child { width: 42%; }
 .cx-list-row + .cx-list-row { border-top: 1px solid var(--border); }
 .cx-list-name { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .cx-repo-end { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.cx-picks { display: grid; justify-items: end; gap: 6px; min-width: 0; }
+.cx-picks select { max-width: 100%; }
 .cx-repo-on { align-items: center; min-width: 134px; padding-top: 0; }
 @media (max-width: 640px) { .cx-repo-end { width: 100%; justify-content: space-between; } }
 /* Pages not yet rebuilt from these parts: their card loses its frame and its title (the header says it). */

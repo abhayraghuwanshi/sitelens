@@ -7,7 +7,7 @@ import { VISITS_FROM } from './visits.mjs';
 const MIN = 60_000;
 export const SYNC_EVERY = { analytics: 30 * MIN, search: 30 * MIN, bing: 12 * 60 * MIN, github: 60 * MIN, extensions: 6 * 60 * MIN, firebase: 30 * MIN };
 
-export function createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly = null, netlify = null }) {
+export function createTimelineSources({ store, history, auth, github, githubSource, firebase, vercel, bing, fly = null, netlify = null, pages = null, payments = null }) {
   return async function automaticJobs(siteId) {
     const site = await store.site(siteId);
     if (!site || site.demo) return [];
@@ -104,13 +104,26 @@ export function createTimelineSources({ store, history, auth, github, githubSour
         });
       }
     }
+    if (pages && (await pages.status()).tokenSource) {
+      const matched = await pages.matches([site]).catch(() => ({}));
+      if (matched[siteId]?.projects?.length) rows.push({
+        id: 'cloudflarepages', label: 'Cloudflare Pages', output: 'Each deploy, failed ones too',
+        status: (await pages.status()).lastError ? 'Connection needs attention' : 'On',
+        settings: '#/account?i=cloudflarepages', timeline: {},
+      });
+    }
+    for (const p of await payments?.sources(siteId) || []) rows.push({
+      id: p.key, label: p.name, output: 'What people paid you each day, less what you gave back',
+      status: p.error ? 'Sync needs attention' : p.syncing ? 'Syncing' : 'Synced', lastSync: p.syncedAt,
+      settings: `#/account?i=${p.key}`, timeline: { by: 'job' }, every: payments.every,
+    });
     // Yours, not one site's: what you post is matched to a product by its link.
     const accounts = state.posts?.accounts || [];
     if (accounts.length) rows.push({
       id: 'posts', brand: accounts[0].platform, label: 'Your accounts', output: 'What you post, and what people say under it',
       status: 'On', settings: `#/site/${encodeURIComponent(siteId)}/traffic?add=accounts`, timeline: null,
     });
-    // vercel, fly, netlify and your accounts have no timer here (every: null).
-    return rows.map((row) => ({ ...row, every: SYNC_EVERY[row.id] ?? null }));
+    // vercel, fly, netlify, Cloudflare Pages and your accounts have no timer here (every: null).
+    return rows.map((row) => ({ ...row, every: row.every ?? SYNC_EVERY[row.id] ?? null }));
   };
 }

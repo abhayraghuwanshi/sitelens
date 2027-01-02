@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPhoneConnect, phoneConnectRoutes } from '../server/phone-connect.mjs';
-import { asked, GROUPS, keyIdOf, ready, reposFor, SERVICES, signInLink, stateOf, thereAs } from '../web/phone-app/connections.js';
+import { asked, GROUPS, keyIdOf, madeSaid, ready, reposFor, SERVICES, signInLink, stateOf, tapped, thereAs } from '../web/phone-app/connections.js';
 
 function phone({ always = false, status = null, metrics = {} } = {}) {
   let source = '';
@@ -84,7 +84,7 @@ test('every address has one route', () => {
 });
 
 test('the phone knows what to say about each service', () => {
-  assert.deepEqual(GROUPS, ['Visits', 'Search', 'Hosting', 'Stores']);
+  assert.deepEqual(GROUPS, ['Visits', 'Search', 'Hosting', 'Payments', 'Stores']);
   for (const [key, s] of Object.entries(SERVICES)) {
     assert.ok(s.about && s.gives && s.key.fields.length, key);
     assert.ok(s.key.steps.length ? /^https:/.test(s.key.href) : s.key.intro && s.key.fields.every((f) => f.say) && s.key.fields.some((f) => /^https:/.test(f.href)), key);
@@ -100,6 +100,11 @@ test('the phone knows what to say about each service', () => {
   assert.deepEqual([labels({}), labels({ key: 'k', keyName: 'AuthKey_2X9R4HXF34.p8' }), labels({ key: 'k', keyName: 'key.p8' })], [['key', 'issuerId', 'vendor'], ['key', 'issuerId', 'vendor'], ['key', 'keyId', 'issuerId', 'vendor']]);
   const { fields } = SERVICES.vercel.key;
   assert.deepEqual([ready(fields, {}), ready(fields, { token: ' ' }), ready(fields, { token: 'x' })], [false, false, true]);
+});
+
+test('a website can sell several things: a tap adds or takes out one, and everything stands alone', () => {
+  assert.deepEqual([tapped([], 'a'), tapped(['a'], 'b'), tapped(['a', 'b'], 'a'), tapped(['a', 'b'], 'all'), tapped(['all'], 'a'), tapped(['a'], '')], [['a'], ['a', 'b'], ['b'], ['all'], ['a'], []]);
+  assert.deepEqual([madeSaid(null), madeSaid([]), madeSaid(['$95', '€12'])], ['', 'No payments in the last 28 days.', '$95 and €12 in the last 28 days.']);
 });
 
 test('signing in goes through Kauzl’s own sign-in where the browser is another one', () => {
